@@ -74,8 +74,12 @@ cd backend
 npm install                # también genera el cliente de Prisma (postinstall)
 npm run db:deploy          # aplica las migraciones a la base de datos
 npm run db:seed            # crea el SUPER_ADMIN (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD del .env)
-npm run start:dev          # http://localhost:3000  ·  salud: http://localhost:3000/health
+npm run start:dev          # API: http://localhost:3000/api  ·  salud: /api/health
+npm test                   # tests unitarios (Vitest)
+npm run test:e2e           # tests e2e (necesitan Docker levantado y el seed ejecutado)
 ```
+
+Documentación interactiva (Swagger): **<http://localhost:3000/api/docs>**
 
 Comandos de Prisma útiles (desde `backend/`):
 
@@ -90,6 +94,21 @@ Comandos de Prisma útiles (desde `backend/`):
 - Configuración: `backend/prisma.config.ts` (lee `DATABASE_URL` del `.env` de la raíz)
 - El cliente generado (`backend/src/generated/`) no se sube a git.
 
+### Autenticación y roles
+
+| Rol           | Puede…                                                                 |
+|---------------|------------------------------------------------------------------------|
+| `SUPER_ADMIN` | Todo lo de un ADMIN + crear torneos y gestionar admins                 |
+| `ADMIN`       | Registrar jugadores y cargar resultados                                |
+| `PLAYER`      | Ver su rendimiento                                                     |
+| Visitante     | Ver torneos, jugadores y estadísticas (rutas públicas)                 |
+
+- Todas las rutas requieren `Authorization: Bearer <token>` salvo las marcadas como públicas.
+- `POST /api/auth/login` → devuelve `accessToken` (dura `JWT_EXPIRES_IN`, por defecto 8 h). Máximo **5 intentos por minuto por IP**.
+- Los usuarios creados por un admin reciben una **contraseña temporal** y deben cambiarla (`POST /api/auth/change-password`) antes de usar cualquier otra ruta.
+- Cambiar o resetear una contraseña, o desactivar un usuario, invalida al instante sus tokens anteriores.
+- Los errores siempre tienen el formato `{ statusCode, error, code, message, details?, path, timestamp }`; `code` es estable (p. ej. `INVALID_CREDENTIALS`, `PASSWORD_CHANGE_REQUIRED`) para que el frontend reaccione.
+
 ## 5. Frontend (Angular + SSR)
 
 ```bash
@@ -102,7 +121,21 @@ npm run build
 npm run serve:ssr:frontend # http://localhost:4000
 ```
 
+## Despliegue (producción)
+
+- Define `NODE_ENV=production`. Swagger queda **desactivado** salvo que pongas `SWAGGER_ENABLED=true`.
+- Usa un `JWT_SECRET` propio de ese entorno (largo y aleatorio) y contraseñas distintas a las de desarrollo.
+- Ajusta `CORS_ORIGIN` al dominio real del frontend (admite varios separados por coma).
+- Aplica las migraciones con `npm run db:deploy` (nunca `migrate dev` en producción).
+- **Proxy / balanceador ("trust proxy")**: si el backend está detrás de un proxy inverso o balanceador (Nginx, Traefik, un load balancer del proveedor cloud, Cloudflare…), todas las peticiones llegan con la IP del proxy. Sin configurarlo, el límite de intentos de login por IP bloquearía a **todos** los usuarios a la vez. Configura la variable `TRUST_PROXY` para que Express lea la IP real de la cabecera `X-Forwarded-For`:
+  - `TRUST_PROXY=1` → hay exactamente **un** proxy delante (lo más habitual).
+  - `TRUST_PROXY=2` → dos saltos (p. ej. Cloudflare + Nginx).
+  - También acepta los valores de Express como `loopback` o una lista de IPs/subredes de confianza.
+  - **No** pongas `TRUST_PROXY=true` si la API es accesible directamente desde internet: cualquiera podría falsificar `X-Forwarded-For` y saltarse el límite.
+- El límite de intentos se guarda en memoria: si se ejecutan varias instancias del backend, cada una cuenta por separado (para compartirlo haría falta un almacenamiento como Redis).
+
 ## Próximos pasos
 
-- Conectar el backend a PostgreSQL con **Prisma**.
-- Modelar torneos, jugadores, partidas y resultados de tres bandas.
+- Módulo de jugadores (los ADMIN también podrán resetear la contraseña de usuarios PLAYER).
+- Módulo de torneos (con validación del `config` del formato mediante DTO).
+- Partidas, resultados y estadísticas.

@@ -24,11 +24,11 @@ docker compose down -v      # also deletes volumes billar_pgdata / billar_pgadmi
 
 Backend (`cd backend`):
 ```bash
-npm run start:dev           # http://localhost:3000, GET /health checks the DB
+npm run start:dev           # http://localhost:3000/api, GET /api/health checks the DB, Swagger at /api/docs
 npm run build               # nest build -> dist/
 npm test                    # Vitest unit tests (*.spec.ts)
 npx vitest run src/app.controller.spec.ts   # single file; add -t "name" for a single test
-npm run test:e2e            # vitest.config.e2e.ts
+npm run test:e2e            # needs docker compose up + db:seed; logs in with SUPER_ADMIN_* from .env (counts toward the 5/min login limit)
 npm run lint                # oxlint --type-aware (not ESLint)
 npm run db:migrate -- --name <name>   # prisma migrate dev
 npm run prisma:generate     # MUST run after migrate: Prisma 7 no longer auto-generates
@@ -56,7 +56,31 @@ npx ng test --include src/app/app.spec.ts   # single spec
   - Seeding never runs automatically.
 - **Generated client:** the `prisma-client` generator (ESM, `.js` extensions) writes to `src/generated/prisma/`. That folder is gitignored and recreated by the `postinstall` script. Import from `../generated/prisma/client.js`, never from `@prisma/client`.
 - **Using the DB:** `PrismaModule` is `@Global`, so inject `PrismaService` (which extends `PrismaClient`) directly in any service.
-- **Planned (not yet built):** `Tournament.config` (Json) must be validated with a DTO before saving. Nest 12 supports Standard Schema validation (Zod/Valibot via `StandardSchemaValidationPipe`) as well as `class-validator`.
+- **App setup:** `src/app.setup.ts` `configureApp()` holds the global prefix `/api`, CORS, `ValidationPipe` (whitelist + forbidNonWhitelisted + transform), `trust proxy` and Swagger (`/api/docs`). It is shared by `main.ts` and the e2e tests, so app-level setup goes there, not in `main.ts`.
+- **Config:** env vars are validated at startup in `src/config/env.validation.ts`. Inject config as `ConfigService<Env, true>` and read with `{ infer: true }`.
+
+### Auth model (read before adding endpoints)
+
+- **Everything is private by default.** Three `APP_GUARD`s in `app.module.ts` run in order: `ThrottlerGuard` → `JwtAuthGuard` → `RolesGuard`. Mark open routes with `@Public()` (e.g. the upcoming public GETs for tournaments/players/stats).
+- **Roles:** `@Roles(Role.ADMIN)` also admits `SUPER_ADMIN` (the hierarchy lives in `roleSatisfies()` in `roles.guard.ts`). `PLAYER` inherits nothing. Without `@Roles`, any authenticated user passes.
+- **Per-request checks:** `JwtAuthGuard` re-reads the user from the DB on every request. It rejects:
+  - inactive users;
+  - tokens whose `iat` (seconds) is older than `passwordChangedAt`;
+  - users with `mustChangePassword` on any route not marked `@AllowPendingPasswordChange()`.
+
+  Use `@CurrentUser()` to get the `AuthUser`.
+- **Password changes:** any operation that changes a password must set `passwordChangedAt = new Date()`, which revokes old JWTs. Use `UsersService.issueTemporaryPassword()` for admin-issued temporary passwords. Never select `passwordHash` outside auth code; use the `*_SELECT` constants.
+- **Throttling:** login and change-password are limited to 5/min/IP via `@Throttle`. The throttler store is in memory.
+- **Errors:** `AllExceptionsFilter` (an `APP_FILTER`) returns `{ statusCode, error, code, message, details?, path, timestamp }`.
+  - Throw Nest HTTP exceptions with `{ code: ErrorCode.X, message: '<Spanish>' }`, using codes from `src/common/errors/error-codes.ts`.
+  - Prisma errors P2002/P2025/P2003 are mapped to 409/404/409.
+  - Validation messages in DTOs are written in Spanish.
+- **DTOs** use `class-validator` plus explicit `@ApiProperty` decorators. The Swagger CLI plugin is not enabled.
+
+### Pending decisions already agreed with the owner
+
+- **Players module:** `ADMIN`s must be able to reset passwords of `PLAYER` users. Reuse `UsersService.issueTemporaryPassword()`. Admin management (`/api/admins`) stays SUPER_ADMIN-only and only touches role `ADMIN`.
+- **Tournaments module:** validate `Tournament.config` (Json) with a DTO before saving, so an invalid format is never persisted.
 
 ## Data model (`backend/prisma/schema.prisma`)
 

@@ -55,6 +55,9 @@ model User {
   mustChangePassword Boolean @default(false)
   isActive           Boolean @default(true) // permite desactivar sin borrar
 
+  /// Último cambio de contraseña: los JWT emitidos antes de esta fecha dejan de ser válidos
+  passwordChangedAt DateTime?
+
   /// Solo para role = PLAYER: enlace 1 a 1 con su ficha de jugador
   playerId Int?    @unique
   player   Player? @relation(fields: [playerId], references: [id], onDelete: Cascade)

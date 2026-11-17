@@ -1,0 +1,56 @@
+/**
+ * Valida las variables de entorno al arrancar.
+ * Si falta algo crítico, la app no arranca y muestra qué corregir.
+ */
+export interface Env {
+  NODE_ENV: string;
+  PORT: number;
+  DATABASE_URL: string;
+  JWT_SECRET: string;
+  JWT_EXPIRES_IN: string;
+  CORS_ORIGIN: string;
+  SWAGGER_ENABLED?: string;
+  TRUST_PROXY?: string;
+}
+
+const DURATION = /^\d+(ms|s|m|h|d)?$/;
+
+export function validateEnv(raw: Record<string, unknown>): Env {
+  const errors: string[] = [];
+  const str = (key: string) =>
+    typeof raw[key] === 'string' ? raw[key].trim() : undefined;
+
+  const databaseUrl = str('DATABASE_URL');
+  if (!databaseUrl) errors.push('DATABASE_URL es obligatoria');
+
+  const jwtSecret = str('JWT_SECRET');
+  if (!jwtSecret || jwtSecret.length < 32) {
+    errors.push('JWT_SECRET es obligatoria y debe tener al menos 32 caracteres');
+  }
+
+  const jwtExpiresIn = str('JWT_EXPIRES_IN') ?? '8h';
+  if (!DURATION.test(jwtExpiresIn)) {
+    errors.push('JWT_EXPIRES_IN debe ser una duración como 30m, 8h o 1d');
+  }
+
+  const port = Number(str('PORT') ?? 3000);
+  if (!Number.isInteger(port) || port <= 0) errors.push('PORT debe ser un número');
+
+  if (errors.length) {
+    throw new Error(
+      `Configuración inválida en el .env:\n  - ${errors.join('\n  - ')}`,
+    );
+  }
+
+  return {
+    ...(raw as Record<string, string>),
+    NODE_ENV: str('NODE_ENV') ?? 'development',
+    PORT: port,
+    DATABASE_URL: databaseUrl!,
+    JWT_SECRET: jwtSecret!,
+    JWT_EXPIRES_IN: jwtExpiresIn,
+    CORS_ORIGIN: str('CORS_ORIGIN') ?? 'http://localhost:4200',
+    SWAGGER_ENABLED: str('SWAGGER_ENABLED'),
+    TRUST_PROXY: str('TRUST_PROXY'),
+  };
+}
