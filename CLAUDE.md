@@ -37,6 +37,7 @@ npm run db:migrate -- --name <name>   # prisma migrate dev
 npm run prisma:generate     # MUST run after migrate: Prisma 7 no longer auto-generates
 npm run db:seed             # idempotent SUPER_ADMIN seed (never overwrites an existing password)
 npm run db:seed:demo        # 6 demo players (3 with accounts, temp passwords printed once); refuses NODE_ENV=production
+npm run db:seed:tournaments # 16 demo players + 2 demo tournaments (groups+KO EN_CURSO, 6-player KO PROGRAMADO); idempotent
 npm run db:deploy           # prisma migrate deploy
 npm run db:studio
 ```
@@ -99,9 +100,43 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 - **Paginated responses** are `{ items, total, page, limit, totalPages }` (`Page<T>`), with `limit` ≤ 50.
 - **Players with history** (enrollments or matches) cannot be deleted: the API returns 409 `PLAYER_HAS_HISTORY`, and the UI suggests deactivating the account instead.
 
-### Pending decisions already agreed with the owner
+### Tournaments (`src/tournaments/`)
 
-- **Tournaments module:** validate `Tournament.config` (Json) with a DTO before saving, so an invalid format is never persisted.
+- **`engine/` is pure TypeScript** (no Nest, no Prisma), so it is unit-testable and the seeds can reuse it:
+  - `config.types.ts`: format types and `resolveRules`.
+  - `config-validator.ts`: coherence checks + summary; `ALLOWED_NEXT_PHASE`.
+  - `groups.ts`: layout, seed order, snake distribution.
+  - `round-robin.ts`: circle method.
+  - `bracket.ts`: seeded brackets with byes, `groupCrossLines`.
+  - `build-fixture.ts`: config + entrants → `FixturePlan` with symbolic refs.
+  - `tournament-policy.ts`: which action is allowed in which status, plus state transitions.
+  - `templates.ts`.
+- **Persistence:** `fixture-writer.ts` turns a plan into rows inside a transaction (Phase, Group, GroupPlayer, Match, MatchSlot). `TournamentsService` and `prisma/seed-tournaments.ts` both use it.
+- **Validation layers:** `TournamentConfigDto` checks the **shape** (it uses a class-transformer discriminator on `phases[].type`). `validateTournamentConfig(config, playerCount?)` checks **coherence** and returns `{ valid, errors, warnings, summary }`. It runs on create/update without `playerCount`, and with it in `validate-config` and when generating the fixture.
+- **Policy is the single source of truth:** every mutating service method calls `assertPolicy(action, status, playedMatches)`, and status changes go through `checkTransition`. `findAdmin` returns `allowedActions` so the UI shows only the buttons that are valid. Never hard-code status checks elsewhere.
+- **Fixture model:**
+  - A knockout is **one** phase with rounds (`Match.round`/`roundName`).
+  - Every match has two `MatchSlot`s describing where each side comes from; `Match.playerAId/B` holds the resolved player.
+  - There are no bye matches: an entrant with a bye goes straight into the next round's slot.
+  - Leagues are stored as a single group.
+  - Changing the config or enrollments in BORRADOR deletes the fixture (`fixtureDiscarded: true` in the response).
+- **Chaining phases (future, e.g. groups → second group round → knockout):** the engine passes entrants between phases as `SlotSource` refs, so the design already allows it. Steps:
+  1. Add `'GRUPOS'` to `ALLOWED_NEXT_PHASE.GRUPOS`.
+  2. Make `buildRoundRobinPhase` accept qualifier refs instead of players. Distribute them with `groupCrossLines`/snake over ref ranks.
+  3. Add a `GroupSlot` table (or let `GroupPlayer.tournamentPlayerId` be null and add source columns like `MatchSlot`), so a group's members can be "por definir" until the previous phase ends. Second-round group matches are then created with slots that point to `GroupSlot`s, or created when the first phase closes.
+  4. Extend `checkGroups` in the validator to use `incoming` from the previous phase (it already flows `qualifiers` → `incoming`).
+
+  Brackets and slot resolution do not change.
+
+### Pending for the matches/results step (agreed with the owner)
+
+- **Slot resolution:** when a group or league ends, or a match finishes, fill `Match.playerAId/B` for the slots that point to it (`MatchSlot.sourceMatchId` / `sourceGroupId` / `sourcePhaseId`). `QUALIFIER` ranks qualifiers across groups (position first, then the phase tiebreakers).
+- **W.O. (walkover) and withdrawal of a player while EN_CURSO:**
+  - In groups/league, their pending matches are scored as losses.
+  - In a knockout, the opponent advances.
+  - Keep a reason on the match, e.g. status/flag `WO` or `RETIRO`.
+- **Status changes driven by results:** possibly auto-switch to EN_CURSO on the first result. EN_CURSO → FINALIZADO already requires every match FINALIZADA (409 `PENDING_MATCHES` with the count).
+- **Standings tables:** compute them from `Phase.settings.rules` (points, tiebreakers). They are not stored.
 
 ## Data model (`backend/prisma/schema.prisma`)
 
@@ -112,7 +147,8 @@ Tables are mapped to snake_case plurals (`@@map`), but **columns stay camelCase*
 - `Tournament` → `TournamentPlayer` (enrollment; holds per-tournament `seed` and `targetPoints` handicap) → `GroupPlayer` (group membership).
 - `Tournament` → `Phase` (ordered by `order`, typed `GRUPOS | TODOS_CONTRA_TODOS | ELIMINACION`) → `Group` → `Match`.
 - `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished match means a draw.
-- Knockout progression: `Match.nextMatchId` + `nextMatchSlot` (`A|B`) say where the winner advances, with a unique constraint on that pair.
+- Match origins: `MatchSlot` (one per side, unique `[matchId, side]`) with `sourceType` PLAYER | GROUP_POSITION | STANDING | QUALIFIER | MATCH_WINNER | MATCH_LOSER and a display `label`. To find where a match's winner goes, query the slots with `sourceMatchId = match.id`. (This replaced the old `nextMatchId`/`nextMatchSlot`.)
+- `TournamentStatus`: BORRADOR (private) → PROGRAMADO (published, "Próximos") → EN_CURSO → FINALIZADO. `Phase.settings` stores the resolved rules plus qualification/bracket metadata.
 - Averages (caroms ÷ innings) are computed, never stored.
 - Delete rules:
   - Deleting a tournament cascades to its whole structure.

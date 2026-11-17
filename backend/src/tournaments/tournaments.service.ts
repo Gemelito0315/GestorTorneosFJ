@@ -1,0 +1,509 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import type { AuthUser } from '../auth/auth.types.js';
+import { ErrorCode } from '../common/errors/error-codes.js';
+import { Prisma, MatchStatus } from '../generated/prisma/client.js';
+import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
+import { PrismaService } from '../prisma/prisma.service.js';
+import { StorageService } from '../storage/storage.service.js';
+import { type EnrolledEntrant, FixtureConfigError, type GroupPlan, buildFixture, groupMatches } from './engine/build-fixture.js';
+import type { TournamentConfig } from './engine/config.types.js';
+import { type ConfigIssue, MIN_GROUP_SIZE, validateTournamentConfig } from './engine/config-validator.js';
+import type { Rng } from './engine/random.js';
+import { TOURNAMENT_TEMPLATES } from './engine/templates.js';
+import {
+  type PolicyViolation,
+  type TournamentAction,
+  type TournamentStatus,
+  checkAction,
+  checkTransition,
+} from './engine/tournament-policy.js';
+import type {
+  AdminTournamentsQueryDto,
+  CreateTournamentDto,
+  EnrollPlayerDto,
+  MovePlayerDto,
+  SwapPlayersDto,
+  TournamentsQueryDto,
+  UpdateEnrollmentDto,
+  UpdateTournamentDto,
+  ValidateConfigDto,
+} from './dto/tournament.dto.js';
+import { createMatches, deleteFixture, writeFixture } from './fixture-writer.js';
+import {
+  TOURNAMENT_DETAIL_INCLUDE,
+  allowedActions,
+  dateOnly,
+  formatSummary,
+  toPublicPlayer,
+  toTournamentDetail,
+} from './tournament-views.js';
+
+const PLAYED: MatchStatus[] = [MatchStatus.EN_JUEGO, MatchStatus.FINALIZADA];
+const PUBLIC_STATUSES: TournamentStatus[] = ['PROGRAMADO', 'EN_CURSO', 'FINALIZADO'];
+
+const toDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
+
+@Injectable()
+export class TournamentsService {
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+  ) {}
+
+  // ─────────────── Formato ───────────────
+
+  templates() {
+    return TOURNAMENT_TEMPLATES;
+  }
+
+  validateConfig({ config, playerCount }: ValidateConfigDto) {
+    return validateTournamentConfig(config as TournamentConfig, playerCount ?? null);
+  }
+
+  // ─────────────── Público ───────────────
+
+  async listPublic(query: TournamentsQueryDto) {
+    return this.list(
+      { status: query.status ? query.status : { in: PUBLIC_STATUSES } },
+      query,
+      // Próximos: el más cercano primero; en curso y finalizados: el más reciente primero
+      query.status === 'PROGRAMADO' ? 'asc' : 'desc',
+    );
+  }
+
+  async findPublic(id: number) {
+    const t = await this.prisma.tournament.findUnique({ where: { id }, include: TOURNAMENT_DETAIL_INCLUDE });
+    if (!t || t.status === 'BORRADOR') throw this.notFound(id);
+    return toTournamentDetail(this.storage, t);
+  }
+
+  // ─────────────── Panel ───────────────
+
+  listAdmin(query: AdminTournamentsQueryDto) {
+    return this.list(query.status ? { status: query.status } : {}, query, 'desc');
+  }
+
+  async findAdmin(id: number) {
+    const t = await this.prisma.tournament.findUnique({ where: { id }, include: TOURNAMENT_DETAIL_INCLUDE });
+    if (!t) throw this.notFound(id);
+    const [enrollments, counts] = await Promise.all([
+      this.prisma.tournamentPlayer.findMany({
+        where: { tournamentId: id },
+        select: { id: true, seed: true, targetPoints: true, createdAt: true, player: { select: PUBLIC_PLAYER_SELECT } },
+      }),
+      this.matchCounts(id),
+    ]);
+    const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts };
+    return {
+      ...toTournamentDetail(this.storage, t),
+      fixtureGeneratedAt: t.fixtureGeneratedAt,
+      matchCounts: counts,
+      allowedActions: allowedActions(t.status, ctx),
+      enrollments: enrollments
+        .map((e) => ({
+          id: e.id,
+          seed: e.seed,
+          targetPoints: e.targetPoints,
+          createdAt: e.createdAt,
+          player: toPublicPlayer(this.storage, e.player),
+        }))
+        .sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.player.name.localeCompare(b.player.name, 'es')),
+    };
+  }
+
+  async create(dto: CreateTournamentDto, user: AuthUser) {
+    const config = dto.config as TournamentConfig;
+    this.assertConfig(config);
+    this.assertDates(dto.startDate, dto.endDate ?? null);
+    const t = await this.prisma.tournament.create({
+      data: {
+        name: dto.name,
+        description: dto.description ?? null,
+        venue: dto.venue ?? null,
+        startDate: toDate(dto.startDate),
+        endDate: dto.endDate ? toDate(dto.endDate) : null,
+        config: config as unknown as Prisma.InputJsonValue,
+        createdById: user.id,
+      },
+      select: { id: true },
+    });
+    return this.findAdmin(t.id);
+  }
+
+  async update(id: number, dto: UpdateTournamentDto) {
+    const t = await this.getOrThrow(id);
+    const infoChanged = ['name', 'description', 'venue', 'startDate', 'endDate'].some(
+      (k) => dto[k as keyof UpdateTournamentDto] !== undefined,
+    );
+    if (infoChanged) this.assertPolicy('editInfo', t.status);
+    if (dto.config) {
+      this.assertPolicy('editConfig', t.status);
+      this.assertConfig(dto.config as TournamentConfig);
+    }
+    const startDate = dto.startDate ?? dateOnly(t.startDate)!;
+    const endDate = dto.endDate !== undefined ? dto.endDate : dateOnly(t.endDate);
+    this.assertDates(startDate, endDate);
+
+    const fixtureDiscarded = !!dto.config && t.fixtureGeneratedAt !== null;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.tournament.update({
+        where: { id },
+        data: {
+          name: dto.name,
+          description: dto.description,
+          venue: dto.venue,
+          startDate: dto.startDate ? toDate(dto.startDate) : undefined,
+          endDate: dto.endDate === undefined ? undefined : dto.endDate ? toDate(dto.endDate) : null,
+          config: dto.config ? (dto.config as unknown as Prisma.InputJsonValue) : undefined,
+        },
+      });
+      // Cambiar el formato invalida el fixture generado
+      if (fixtureDiscarded) await deleteFixture(tx, id);
+    });
+    return { ...(await this.findAdmin(id)), fixtureDiscarded };
+  }
+
+  async remove(id: number) {
+    const t = await this.getOrThrow(id);
+    this.assertPolicy('delete', t.status, (await this.matchCounts(id)).playedMatches);
+    await this.prisma.tournament.delete({ where: { id } });
+  }
+
+  // ─────────────── Fixture ───────────────
+
+  async generateFixture(id: number, rng?: Rng) {
+    const t = await this.getOrThrow(id);
+    this.assertPolicy('generateFixture', t.status, (await this.matchCounts(id)).playedMatches);
+
+    const enrollments = await this.prisma.tournamentPlayer.findMany({
+      where: { tournamentId: id },
+      select: { id: true, playerId: true, seed: true, player: { select: { name: true } } },
+    });
+    const entrants: EnrolledEntrant[] = enrollments.map((e) => ({
+      tournamentPlayerId: e.id,
+      playerId: e.playerId,
+      name: e.player.name,
+      seed: e.seed,
+    }));
+    if (entrants.length < 2) {
+      throw new BadRequestException({
+        code: ErrorCode.INVALID_CONFIG,
+        message: `Se necesitan al menos 2 jugadores inscritos (hay ${entrants.length}).`,
+      });
+    }
+
+    let plan;
+    try {
+      plan = buildFixture(t.config as unknown as TournamentConfig, entrants, rng);
+    } catch (error) {
+      if (error instanceof FixtureConfigError) throw this.invalidConfig(error.issues, entrants.length);
+      throw error;
+    }
+    await this.prisma.$transaction((tx) => writeFixture(tx, id, plan), { timeout: 30_000 });
+    return this.findAdmin(id);
+  }
+
+  async discardFixture(id: number) {
+    const t = await this.getOrThrow(id);
+    this.assertPolicy('discardFixture', t.status);
+    await this.prisma.$transaction((tx) => deleteFixture(tx, id));
+    return this.findAdmin(id);
+  }
+
+  async changeStatus(id: number, to: TournamentStatus) {
+    const t = await this.getOrThrow(id);
+    const counts = await this.matchCounts(id);
+    const violation = checkTransition(t.status, to, { hasFixture: t.fixtureGeneratedAt !== null, ...counts });
+    if (violation) throw this.policyError(violation);
+    await this.prisma.tournament.update({ where: { id }, data: { status: to } });
+    return this.findAdmin(id);
+  }
+
+  // ─────────────── Inscripciones (ADMIN+) ───────────────
+
+  async enroll(id: number, dto: EnrollPlayerDto) {
+    const t = await this.getOrThrow(id);
+    this.assertPolicy('enroll', t.status);
+    const player = await this.prisma.player.findUnique({ where: { id: dto.playerId }, select: { name: true } });
+    if (!player) {
+      throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: `No existe un jugador con id ${dto.playerId}` });
+    }
+    const existing = await this.prisma.tournamentPlayer.findUnique({
+      where: { tournamentId_playerId: { tournamentId: id, playerId: dto.playerId } },
+      select: { id: true },
+    });
+    if (existing) {
+      throw new ConflictException({ code: ErrorCode.ALREADY_ENROLLED, message: `${player.name} ya está inscrito en este torneo.` });
+    }
+    await this.assertSeedFree(id, dto.seed ?? null);
+    this.assertHandicap(t.config as unknown as TournamentConfig, dto.targetPoints ?? null);
+
+    return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) =>
+      tx.tournamentPlayer.create({
+        data: { tournamentId: id, playerId: dto.playerId, seed: dto.seed ?? null, targetPoints: dto.targetPoints ?? null },
+      }),
+    );
+  }
+
+  async updateEnrollment(id: number, enrollmentId: number, dto: UpdateEnrollmentDto) {
+    const t = await this.getOrThrow(id);
+    this.assertPolicy('enroll', t.status);
+    await this.getEnrollmentOrThrow(id, enrollmentId);
+    if (dto.seed !== undefined) await this.assertSeedFree(id, dto.seed, enrollmentId);
+    if (dto.targetPoints !== undefined) this.assertHandicap(t.config as unknown as TournamentConfig, dto.targetPoints);
+
+    return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) =>
+      tx.tournamentPlayer.update({
+        where: { id: enrollmentId },
+        data: { seed: dto.seed, targetPoints: dto.targetPoints },
+      }),
+    );
+  }
+
+  async withdraw(id: number, enrollmentId: number) {
+    const t = await this.getOrThrow(id);
+    this.assertPolicy('enroll', t.status);
+    await this.getEnrollmentOrThrow(id, enrollmentId);
+    return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) =>
+      tx.tournamentPlayer.delete({ where: { id: enrollmentId } }),
+    );
+  }
+
+  // ─────────────── Grupos (SUPER_ADMIN, antes de la primera partida) ───────────────
+
+  async movePlayer(id: number, dto: MovePlayerDto) {
+    return this.rearrangeGroups(id, (groups) => {
+      const from = groups.find((g) => g.members.some((m) => m.tournamentPlayerId === dto.enrollmentId));
+      const to = groups.find((g) => g.id === dto.toGroupId);
+      if (!from) throw this.badGroups('Ese jugador no está en ningún grupo de este torneo.');
+      if (!to) throw this.badGroups('El grupo destino no pertenece a la fase de grupos de este torneo.');
+      if (from === to) throw this.badGroups('El jugador ya está en ese grupo.');
+      const member = from.members.find((m) => m.tournamentPlayerId === dto.enrollmentId)!;
+      from.members = from.members.filter((m) => m !== member);
+      to.members.push(member);
+    });
+  }
+
+  async swapPlayers(id: number, dto: SwapPlayersDto) {
+    return this.rearrangeGroups(id, (groups) => {
+      const find = (enrollmentId: number) => {
+        const group = groups.find((g) => g.members.some((m) => m.tournamentPlayerId === enrollmentId));
+        if (!group) throw this.badGroups('Ese jugador no está en ningún grupo de este torneo.');
+        return { group, member: group.members.find((m) => m.tournamentPlayerId === enrollmentId)! };
+      };
+      const a = find(dto.enrollmentIdA);
+      const b = find(dto.enrollmentIdB);
+      if (a.group === b.group) throw this.badGroups('Los dos jugadores ya están en el mismo grupo.');
+      a.group.members = a.group.members.map((m) => (m === a.member ? b.member : m));
+      b.group.members = b.group.members.map((m) => (m === b.member ? a.member : m));
+    });
+  }
+
+  /**
+   * Aplica un cambio de grupos y regenera las partidas de la fase de grupos.
+   * El cuadro posterior no cambia: sus lugares apuntan a "1º Grupo A", etc.
+   */
+  private async rearrangeGroups(id: number, change: (groups: (GroupPlan & { id: number })[]) => void) {
+    const t = await this.getOrThrow(id);
+    this.assertPolicy('moveGroupPlayers', t.status, (await this.matchCounts(id)).playedMatches);
+
+    const phase = await this.prisma.phase.findFirst({
+      where: { tournamentId: id, type: 'GRUPOS' },
+      include: {
+        groups: {
+          orderBy: { name: 'asc' },
+          include: {
+            players: {
+              include: { tournamentPlayer: { select: { id: true, playerId: true, seed: true, player: { select: { name: true } } } } },
+            },
+          },
+        },
+      },
+    });
+    if (!phase) throw this.badGroups('Este torneo no tiene fase de grupos (o aún no se generó el fixture).');
+
+    const groups = phase.groups.map((g) => ({
+      id: g.id,
+      key: g.name.replace(/^Grupo /, ''),
+      name: g.name,
+      members: g.players.map(({ tournamentPlayer: tp }) => ({
+        tournamentPlayerId: tp.id,
+        playerId: tp.playerId,
+        seed: tp.seed,
+        name: tp.player.name,
+      })),
+    }));
+    change(groups);
+
+    const settings = phase.settings as { legs?: 1 | 2; qualification?: { qualifiersPerGroup?: number; bestRanked?: { position: number } | null } };
+    const minSize = Math.min(...groups.map((g) => g.members.length));
+    if (minSize < MIN_GROUP_SIZE) throw this.badGroups(`Cada grupo debe tener al menos ${MIN_GROUP_SIZE} jugadores.`);
+    const q = settings.qualification?.qualifiersPerGroup ?? 0;
+    if (q >= minSize) throw this.badGroups(`Clasifican ${q} por grupo: ningún grupo puede quedar con ${minSize} jugadores.`);
+    const bestPosition = settings.qualification?.bestRanked?.position;
+    if (bestPosition && bestPosition > minSize) {
+      throw this.badGroups(`Hay "mejores ${bestPosition}º": todos los grupos necesitan al menos ${bestPosition} jugadores.`);
+    }
+
+    // Orden dentro del grupo: por siembra y nombre (partidas reproducibles)
+    for (const g of groups) {
+      g.members.sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.name.localeCompare(b.name, 'es'));
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      for (const g of groups) {
+        await tx.groupPlayer.deleteMany({ where: { groupId: g.id } });
+        await tx.groupPlayer.createMany({ data: g.members.map((m) => ({ groupId: g.id, tournamentPlayerId: m.tournamentPlayerId })) });
+      }
+      await tx.match.deleteMany({ where: { phaseId: phase.id } });
+      const phaseIndex = phase.order - 1;
+      await createMatches(tx, phase.id, phaseIndex, groupMatches(phaseIndex, groups, settings.legs ?? 1), {
+        phaseIds: new Map([[phaseIndex, phase.id]]),
+        groupIds: new Map(groups.map((g) => [`${phaseIndex}:${g.key}`, g.id])),
+        matchIds: new Map(),
+      });
+    });
+    return this.findAdmin(id);
+  }
+
+  // ─────────────── Ayudantes ───────────────
+
+  private async list(
+    where: Prisma.TournamentWhereInput,
+    query: { page?: number; limit?: number },
+    direction: 'asc' | 'desc',
+  ) {
+    const limit = query.limit ?? 12;
+    const page = query.page ?? 1;
+    const [total, rows] = await this.prisma.$transaction([
+      this.prisma.tournament.count({ where }),
+      this.prisma.tournament.findMany({
+        where,
+        orderBy: [{ startDate: direction }, { id: 'desc' }],
+        skip: (page - 1) * limit,
+        take: limit,
+        include: { _count: { select: { players: true } } },
+      }),
+    ]);
+    return {
+      items: rows.map((t) => ({
+        id: t.id,
+        name: t.name,
+        venue: t.venue,
+        startDate: dateOnly(t.startDate),
+        endDate: dateOnly(t.endDate),
+        status: t.status,
+        playerCount: t._count.players,
+        formatSummary: formatSummary(t.config as unknown as TournamentConfig, t._count.players),
+        hasFixture: t.fixtureGeneratedAt !== null,
+      })),
+      total,
+      page,
+      limit,
+      totalPages: Math.max(1, Math.ceil(total / limit)),
+    };
+  }
+
+  private async matchCounts(tournamentId: number) {
+    const [total, played, finished] = await this.prisma.$transaction([
+      this.prisma.match.count({ where: { phase: { tournamentId } } }),
+      this.prisma.match.count({ where: { phase: { tournamentId }, status: { in: PLAYED } } }),
+      this.prisma.match.count({ where: { phase: { tournamentId }, status: MatchStatus.FINALIZADA } }),
+    ]);
+    return { totalMatches: total, playedMatches: played, pendingMatches: total - finished };
+  }
+
+  /** Ejecuta un cambio de inscripciones y, si había fixture, lo descarta (quedaría desactualizado). */
+  private async withFixtureReset<T>(id: number, hadFixture: boolean, op: (tx: Prisma.TransactionClient) => Promise<T>) {
+    const result = await this.prisma.$transaction(async (tx) => {
+      const r = await op(tx);
+      if (hadFixture) await deleteFixture(tx, id);
+      return r;
+    });
+    return { enrollment: result, fixtureDiscarded: hadFixture };
+  }
+
+  private async getOrThrow(id: number) {
+    const t = await this.prisma.tournament.findUnique({ where: { id } });
+    if (!t) throw this.notFound(id);
+    return t;
+  }
+
+  private async getEnrollmentOrThrow(tournamentId: number, enrollmentId: number) {
+    const e = await this.prisma.tournamentPlayer.findFirst({ where: { id: enrollmentId, tournamentId }, select: { id: true } });
+    if (!e) {
+      throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: 'Esa inscripción no existe en este torneo.' });
+    }
+    return e;
+  }
+
+  private async assertSeedFree(tournamentId: number, seed: number | null, exceptEnrollmentId?: number) {
+    if (seed === null) return;
+    const taken = await this.prisma.tournamentPlayer.findFirst({
+      where: { tournamentId, seed, ...(exceptEnrollmentId ? { id: { not: exceptEnrollmentId } } : {}) },
+      select: { player: { select: { name: true } } },
+    });
+    if (taken) {
+      throw new ConflictException({
+        code: ErrorCode.SEED_TAKEN,
+        message: `La siembra ${seed} ya la tiene ${taken.player.name}.`,
+      });
+    }
+  }
+
+  private assertHandicap(config: TournamentConfig, targetPoints: number | null) {
+    if (targetPoints !== null && !config.rules.handicap) {
+      throw new BadRequestException({
+        code: ErrorCode.HANDICAP_DISABLED,
+        message: 'Este torneo no usa hándicap: no se puede asignar una distancia propia.',
+      });
+    }
+  }
+
+  private assertConfig(config: TournamentConfig) {
+    const result = validateTournamentConfig(config);
+    if (!result.valid) throw this.invalidConfig(result.errors);
+  }
+
+  private assertDates(start: string, end: string | null) {
+    if (end && end.slice(0, 10) < start.slice(0, 10)) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: 'La fecha de fin no puede ser anterior a la de inicio.',
+      });
+    }
+  }
+
+  private assertPolicy(action: TournamentAction, status: TournamentStatus, playedMatches = 0) {
+    const violation = checkAction(action, status, { playedMatches });
+    if (violation) throw this.policyError(violation);
+  }
+
+  private policyError(v: PolicyViolation) {
+    return new ConflictException({ code: v.code, message: v.message });
+  }
+
+  private invalidConfig(issues: ConfigIssue[], playerCount?: number) {
+    return new BadRequestException({
+      code: ErrorCode.INVALID_CONFIG,
+      message:
+        playerCount !== undefined
+          ? `El formato no funciona con los ${playerCount} jugadores inscritos.`
+          : 'El formato del torneo no es válido.',
+      details: issues.map((i) => i.message),
+    });
+  }
+
+  private badGroups(message: string) {
+    return new BadRequestException({ code: ErrorCode.INVALID_GROUPS, message });
+  }
+
+  private notFound(id: number) {
+    return new NotFoundException({ code: ErrorCode.NOT_FOUND, message: `No existe un torneo con id ${id}` });
+  }
+}

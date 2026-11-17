@@ -199,6 +199,45 @@ Reglas del efecto vidrio:
 - Para **quitar el efecto** en toda la app: añade la clase `no-glass` al `<html>` o pon `--glass-blur: 0px` y opacidades a 1 en `_tokens.scss`.
 - Contraste WCAG AA: el amarillo y el verde azulado claros son solo decorativos; para texto se usan sus variantes oscuras (`--color-yellow-ink`, `--color-teal-strong`).
 
+### Torneos
+
+**Formato configurable** (`Tournament.config`): reglas generales (distancia, límite de entradas, empate, puntos, desempates, hándicap) y una lista de fases, cada una con sus parámetros y reglas propias opcionales. Hoy se admite: `[GRUPOS o TODOS_CONTRA_TODOS]` seguida opcionalmente de `ELIMINACION`, o una `ELIMINACION` sola. Plantillas: `GET /api/tournaments/templates`. Validación con resumen: `POST /api/tournaments/validate-config`.
+
+Ejemplo "4 grupos de 4, clasifican 2, cuartos, semifinal y final":
+
+```json
+{
+  "version": 1,
+  "rules": { "distance": 30, "inningsLimit": 50, "allowDraws": true,
+             "points": { "win": 2, "draw": 1, "loss": 0 },
+             "tiebreakers": ["POINTS", "HEAD_TO_HEAD", "GENERAL_AVERAGE", "HIGH_RUN", "CAROM_DIFFERENCE"],
+             "handicap": false },
+  "phases": [
+    { "type": "GRUPOS", "name": "Fase de grupos", "groups": { "mode": "GROUP_COUNT", "value": 4 },
+      "legs": 1, "qualifiersPerGroup": 2, "bestRanked": null },
+    { "type": "ELIMINACION", "name": "Fase final", "entrants": 8, "pairing": "GROUP_CROSS",
+      "thirdPlaceMatch": false, "overrides": { "distance": 35 } }
+  ]
+}
+```
+
+**Qué se puede hacer en cada estado**
+
+| Acción | BORRADOR | PROGRAMADO | EN_CURSO | FINALIZADO |
+|---|---|---|---|---|
+| Visible al público | ❌ | ✅ (Próximos) | ✅ | ✅ |
+| Editar datos generales | ✅ | ✅ | ✅ | ❌ |
+| Editar formato | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
+| Inscribir / retirar / siembra / hándicap (ADMIN+) | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
+| Generar / regenerar fixture, mover jugadores entre grupos | ✅ | ✅ sin partidas jugadas | ❌ | ❌ |
+| Eliminar torneo | ✅ | ✅ | ❌ | ❌ |
+
+Cambios de estado (SUPER_ADMIN): BORRADOR → PROGRAMADO (requiere fixture) · PROGRAMADO → BORRADOR o EN_CURSO · EN_CURSO → PROGRAMADO (sin partidas jugadas) o FINALIZADO (**todas las partidas finalizadas**; si no, error indicando cuántas faltan) · FINALIZADO → EN_CURSO (reabrir para corregir).
+
+**Fixture**: grupos repartidos en serpiente por siembra (o al azar sin siembra), todos contra todos por el método del círculo, cuadro con byes para los mejores sembrados y partidas de fases siguientes "por definir" (`1º Grupo A`, `Ganador P3`…), guardadas en la tabla `match_slots`.
+
+**Torneos de demostración**: `npm --prefix backend run db:seed:tournaments` (crea 16 jugadores de prueba y dos torneos; no duplica).
+
 ## Despliegue (producción)
 
 - Define `NODE_ENV=production`. Swagger queda **desactivado** salvo que pongas `SWAGGER_ENABLED=true`.
@@ -221,5 +260,5 @@ Reglas del efecto vidrio:
 
 ## Próximos pasos
 
-- Módulo de torneos (con validación del `config` del formato mediante DTO).
-- Partidas, resultados y estadísticas.
+- Frontend del módulo de torneos (asistente, inscripciones, páginas públicas con cuadro).
+- Partidas, resultados y estadísticas (incluye W.O. y retiro de jugadores con el torneo en curso).

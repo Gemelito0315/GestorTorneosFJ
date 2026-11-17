@@ -1,0 +1,113 @@
+/**
+ * Guarda un FixturePlan en la base de datos (fases, grupos, partidas y MatchSlots).
+ * Sin NestJS: lo usan TournamentsService y los seeds. Debe llamarse dentro de una transacción.
+ */
+import type { Prisma } from '../generated/prisma/client.js';
+import type { FixturePlan, GroupPlan, MatchPlan, SlotPlan } from './engine/build-fixture.js';
+
+type Tx = Prisma.TransactionClient;
+
+/** Borra el fixture actual (en cascada: grupos, partidas y slots). */
+export async function deleteFixture(tx: Tx, tournamentId: number): Promise<void> {
+  await tx.phase.deleteMany({ where: { tournamentId } });
+  await tx.tournament.update({ where: { id: tournamentId }, data: { fixtureGeneratedAt: null } });
+}
+
+/** Reemplaza el fixture del torneo por `plan`. */
+export async function writeFixture(tx: Tx, tournamentId: number, plan: FixturePlan): Promise<void> {
+  await tx.phase.deleteMany({ where: { tournamentId } });
+
+  const phaseIds = new Map<number, number>(); // índice de fase → id
+  const groupIds = new Map<string, number>(); // "fase:grupo" → id
+  const matchIds = new Map<string, number>(); // clave de partida → id
+
+  for (const phase of plan.phases) {
+    const created = await tx.phase.create({
+      data: {
+        tournamentId,
+        order: phase.order,
+        name: phase.name,
+        type: phase.type,
+        settings: phase.settings as unknown as Prisma.InputJsonValue,
+      },
+      select: { id: true },
+    });
+    phaseIds.set(phase.index, created.id);
+
+    for (const group of phase.groups) {
+      groupIds.set(`${phase.index}:${group.key}`, await createGroup(tx, created.id, group));
+    }
+
+    await createMatches(tx, created.id, phase.index, phase.matches, { phaseIds, groupIds, matchIds });
+  }
+
+  await tx.tournament.update({ where: { id: tournamentId }, data: { fixtureGeneratedAt: new Date() } });
+}
+
+async function createGroup(tx: Tx, phaseId: number, group: GroupPlan): Promise<number> {
+  const { id } = await tx.group.create({ data: { phaseId, name: group.name }, select: { id: true } });
+  await tx.groupPlayer.createMany({
+    data: group.members.map((m) => ({ groupId: id, tournamentPlayerId: m.tournamentPlayerId })),
+  });
+  return id;
+}
+
+interface IdMaps {
+  phaseIds: Map<number, number>;
+  groupIds: Map<string, number>;
+  matchIds: Map<string, number>;
+}
+
+/**
+ * Crea las partidas de una fase y sus slots. Las partidas vienen ordenadas por ronda,
+ * así que cuando un slot apunta a "Ganador P3", P3 ya existe.
+ */
+export async function createMatches(
+  tx: Tx,
+  phaseId: number,
+  phaseIndex: number,
+  matches: readonly MatchPlan[],
+  maps: IdMaps,
+): Promise<void> {
+  if (!matches.length) return;
+  const created = await tx.match.createManyAndReturn({
+    data: matches.map((m) => ({
+      phaseId,
+      groupId: m.groupKey ? maps.groupIds.get(`${phaseIndex}:${m.groupKey}`) : null,
+      order: m.order,
+      round: m.round,
+      roundName: m.roundName,
+      leg: m.leg,
+      playerAId: m.a.source.type === 'PLAYER' ? m.a.source.entrant.playerId : null,
+      playerBId: m.b.source.type === 'PLAYER' ? m.b.source.entrant.playerId : null,
+    })),
+    select: { id: true, order: true },
+  });
+  const idByOrder = new Map(created.map((c) => [c.order, c.id]));
+  for (const m of matches) maps.matchIds.set(m.key, idByOrder.get(m.order)!);
+
+  await tx.matchSlot.createMany({
+    data: matches.flatMap((m) => [
+      slotData(maps.matchIds.get(m.key)!, 'A', m.a, maps),
+      slotData(maps.matchIds.get(m.key)!, 'B', m.b, maps),
+    ]),
+  });
+}
+
+function slotData(matchId: number, side: 'A' | 'B', slot: SlotPlan, maps: IdMaps): Prisma.MatchSlotCreateManyInput {
+  const s = slot.source;
+  const base = { matchId, side, sourceType: s.type, label: slot.label };
+  switch (s.type) {
+    case 'PLAYER':
+      return base;
+    case 'GROUP_POSITION':
+      return { ...base, sourceGroupId: maps.groupIds.get(`${s.phaseIndex}:${s.groupKey}`), position: s.position };
+    case 'STANDING':
+      return { ...base, sourcePhaseId: maps.phaseIds.get(s.phaseIndex), position: s.position };
+    case 'QUALIFIER':
+      return { ...base, sourcePhaseId: maps.phaseIds.get(s.phaseIndex), rank: s.rank };
+    case 'MATCH_WINNER':
+    case 'MATCH_LOSER':
+      return { ...base, sourceMatchId: maps.matchIds.get(s.matchKey) };
+  }
+}

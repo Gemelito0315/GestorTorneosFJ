@@ -1,0 +1,130 @@
+/**
+ * Qué se puede hacer en cada estado del torneo. Fuente única de verdad:
+ * el servicio la consulta antes de cada acción y el README la documenta.
+ */
+
+export const TOURNAMENT_STATUSES = ['BORRADOR', 'PROGRAMADO', 'EN_CURSO', 'FINALIZADO'] as const;
+export type TournamentStatus = (typeof TOURNAMENT_STATUSES)[number];
+
+export type TournamentAction =
+  | 'editInfo' // nombre, fechas, sede, descripción
+  | 'editConfig' // formato
+  | 'enroll' // inscribir / retirar / siembra / hándicap
+  | 'generateFixture' // generar o regenerar
+  | 'discardFixture'
+  | 'moveGroupPlayers'
+  | 'delete';
+
+const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
+  editInfo: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
+  editConfig: ['BORRADOR'],
+  enroll: ['BORRADOR'],
+  generateFixture: ['BORRADOR', 'PROGRAMADO'],
+  discardFixture: ['BORRADOR'],
+  moveGroupPlayers: ['BORRADOR', 'PROGRAMADO'],
+  delete: ['BORRADOR', 'PROGRAMADO'],
+};
+
+/** Acciones que además exigen que no se haya jugado ninguna partida. */
+const REQUIRES_NO_PLAYED_MATCHES: readonly TournamentAction[] = ['generateFixture', 'moveGroupPlayers', 'delete'];
+
+export const STATUS_LABEL: Record<TournamentStatus, string> = {
+  BORRADOR: 'en BORRADOR',
+  PROGRAMADO: 'PROGRAMADO',
+  EN_CURSO: 'EN CURSO',
+  FINALIZADO: 'FINALIZADO',
+};
+
+const ACTION_LABEL: Record<TournamentAction, string> = {
+  editInfo: 'editar los datos generales',
+  editConfig: 'cambiar el formato',
+  enroll: 'cambiar las inscripciones',
+  generateFixture: 'generar el fixture',
+  discardFixture: 'descartar el fixture',
+  moveGroupPlayers: 'mover jugadores entre grupos',
+  delete: 'eliminar el torneo',
+};
+
+export class PolicyViolation extends Error {
+  constructor(
+    readonly code: 'INVALID_STATE' | 'PENDING_MATCHES' | 'FIXTURE_REQUIRED' | 'MATCHES_PLAYED',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+export interface PolicyContext {
+  /** Partidas EN_JUEGO o FINALIZADA. */
+  playedMatches?: number;
+}
+
+/** Devuelve el motivo si la acción no está permitida, o null si se puede. */
+export function checkAction(
+  action: TournamentAction,
+  status: TournamentStatus,
+  ctx: PolicyContext = {},
+): PolicyViolation | null {
+  if (!ALLOWED[action].includes(status)) {
+    const allowedIn = ALLOWED[action].map((s) => STATUS_LABEL[s]).join(' o ');
+    return new PolicyViolation(
+      'INVALID_STATE',
+      `No se puede ${ACTION_LABEL[action]} con el torneo ${STATUS_LABEL[status]} (solo ${allowedIn}).`,
+    );
+  }
+  if (REQUIRES_NO_PLAYED_MATCHES.includes(action) && (ctx.playedMatches ?? 0) > 0) {
+    return new PolicyViolation(
+      'MATCHES_PLAYED',
+      `No se puede ${ACTION_LABEL[action]}: ya hay ${ctx.playedMatches} partida(s) jugada(s) o en juego.`,
+    );
+  }
+  return null;
+}
+
+export interface TransitionContext {
+  hasFixture: boolean;
+  playedMatches: number;
+  /** Partidas que no están FINALIZADA (incluye las "por definir"). */
+  pendingMatches: number;
+}
+
+/** Cambios de estado permitidos y sus condiciones. */
+export const TRANSITIONS: Record<TournamentStatus, readonly TournamentStatus[]> = {
+  BORRADOR: ['PROGRAMADO'],
+  PROGRAMADO: ['BORRADOR', 'EN_CURSO'],
+  EN_CURSO: ['PROGRAMADO', 'FINALIZADO'],
+  FINALIZADO: ['EN_CURSO'],
+};
+
+export function checkTransition(
+  from: TournamentStatus,
+  to: TournamentStatus,
+  ctx: TransitionContext,
+): PolicyViolation | null {
+  if (from === to) {
+    return new PolicyViolation('INVALID_STATE', `El torneo ya está ${STATUS_LABEL[to]}.`);
+  }
+  if (!TRANSITIONS[from].includes(to)) {
+    const options = TRANSITIONS[from].map((s) => STATUS_LABEL[s]).join(' o ');
+    return new PolicyViolation(
+      'INVALID_STATE',
+      `Un torneo ${STATUS_LABEL[from]} no puede pasar a ${STATUS_LABEL[to]} (solo a ${options}).`,
+    );
+  }
+  if (from === 'BORRADOR' && to === 'PROGRAMADO' && !ctx.hasFixture) {
+    return new PolicyViolation('FIXTURE_REQUIRED', 'Para publicar el torneo primero genera el fixture.');
+  }
+  if ((to === 'BORRADOR' || (from === 'EN_CURSO' && to === 'PROGRAMADO')) && ctx.playedMatches > 0) {
+    return new PolicyViolation(
+      'MATCHES_PLAYED',
+      `No se puede volver a ${STATUS_LABEL[to]}: ya hay ${ctx.playedMatches} partida(s) jugada(s) o en juego.`,
+    );
+  }
+  if (to === 'FINALIZADO' && ctx.pendingMatches > 0) {
+    return new PolicyViolation(
+      'PENDING_MATCHES',
+      `No se puede finalizar: faltan ${ctx.pendingMatches} ${ctx.pendingMatches === 1 ? 'partida' : 'partidas'} por terminar.`,
+    );
+  }
+  return null;
+}

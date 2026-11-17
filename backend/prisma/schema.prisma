@@ -20,8 +20,10 @@ enum Role {
   PLAYER
 }
 
+/// Ciclo de vida (reglas por estado: backend/src/tournaments/tournament-policy.ts)
 enum TournamentStatus {
-  BORRADOR
+  BORRADOR // privado: se edita todo
+  PROGRAMADO // publicado ("Próximos"), fixture listo, aún sin empezar
   EN_CURSO
   FINALIZADO
 }
@@ -39,10 +41,20 @@ enum MatchStatus {
   FINALIZADA
 }
 
-/// Posición que ocupa el ganador en la siguiente partida
-enum MatchSlot {
+/// Lado de una partida (jugador A o B)
+enum MatchSide {
   A
   B
+}
+
+/// De dónde sale el jugador de un lado de la partida (ver MatchSlot)
+enum SlotSourceType {
+  PLAYER // jugador concreto desde el inicio
+  GROUP_POSITION // "1º Grupo A"
+  STANDING // "2º de la liga"
+  QUALIFIER // "Clasificado nº3" (ranking de todos los clasificados de la fase anterior)
+  MATCH_WINNER // "Ganador P3"
+  MATCH_LOSER // "Perdedor P5" (partido por el tercer puesto)
 }
 
 // ─────────────────────────────── Usuarios ───────────────────────────────
@@ -109,17 +121,12 @@ model Tournament {
   endDate     DateTime?        @db.Date
   status      TournamentStatus @default(BORRADOR)
 
-  /// Formato del torneo, libre para adaptarlo a cada cliente. Ejemplo:
-  /// {
-  ///   "tipo": "GRUPOS_Y_ELIMINACION",   // o "ELIMINACION_DIRECTA" | "TODOS_CONTRA_TODOS"
-  ///   "distancia": 30,                   // carambolas para ganar
-  ///   "limiteEntradas": 50,              // null = sin límite
-  ///   "clasificadosPorGrupo": 2,
-  ///   "jugadoresPorGrupo": 4,
-  ///   "puntosVictoria": 2, "puntosEmpate": 1, "puntosDerrota": 0,
-  ///   "desempate": ["puntos", "promedioGeneral", "mayorSerie"]
-  /// }
+  /// Formato: { version, rules, phases[] }. Estructura validada por TournamentConfigDto
+  /// y coherencia por validateTournamentConfig() (backend/src/tournaments/engine).
   config Json
+
+  /// Cuándo se generó el fixture (null = sin fixture o descartado)
+  fixtureGeneratedAt DateTime?
 
   createdById Int?
   createdBy   User? @relation("TournamentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
@@ -157,7 +164,8 @@ model TournamentPlayer {
 
 // ─────────────────────────────── Estructura ───────────────────────────────
 
-/// Fase de un torneo: "Grupos", "Octavos", "Cuartos", "Semifinal", "Final"…
+/// Fase de un torneo ("Fase de grupos", "Fase final"…). Una eliminación es UNA fase
+/// con varias rondas (Match.round): cuartos, semifinal y final.
 model Phase {
   id           Int       @id @default(autoincrement())
   tournamentId Int
@@ -165,9 +173,14 @@ model Phase {
   type         PhaseType
   order        Int // 1, 2, 3… orden en que se juegan
 
-  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-  groups     Group[]
-  matches    Match[]
+  /// Reglas ya combinadas (generales + sobrescrituras de la fase) y metadatos
+  /// de clasificación/cuadro, copiadas al generar el fixture.
+  settings Json
+
+  tournament  Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  groups      Group[]
+  matches     Match[]
+  sourceSlots MatchSlot[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -182,9 +195,10 @@ model Group {
   phaseId Int
   name    String
 
-  phase   Phase         @relation(fields: [phaseId], references: [id], onDelete: Cascade)
-  players GroupPlayer[]
-  matches Match[]
+  phase       Phase         @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  players     GroupPlayer[]
+  matches     Match[]
+  sourceSlots MatchSlot[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -210,10 +224,13 @@ model GroupPlayer {
 // ─────────────────────────────── Partidas ───────────────────────────────
 
 model Match {
-  id      Int  @id @default(autoincrement())
-  phaseId Int
-  groupId Int?
-  order   Int? // número de partida dentro de la fase (posición en el cuadro)
+  id        Int     @id @default(autoincrement())
+  phaseId   Int
+  groupId   Int?
+  order     Int? // número de partida dentro de la fase ("P3")
+  round     Int? // jornada (grupos/liga) o ronda del cuadro (1 = primera)
+  roundName String? // "Jornada 2", "Cuartos de final", "Tercer puesto"…
+  leg       Int? // 1 = ida, 2 = vuelta
 
   // Opcionales para poder crear el cuadro de eliminación antes de saber quién juega
   playerAId Int?
@@ -232,12 +249,10 @@ model Match {
   playedAt    DateTime? // fecha y hora en que terminó
   tableNumber Int? // mesa donde se juega
 
-  // Eliminación directa: a qué partida avanza el ganador y en qué posición (A o B)
-  nextMatchId   Int?
-  nextMatchSlot MatchSlot?
-
-  nextMatch       Match?  @relation("MatchProgression", fields: [nextMatchId], references: [id], onDelete: SetNull)
-  previousMatches Match[] @relation("MatchProgression")
+  /// Origen de cada lado (A y B). Para saber a dónde avanza el ganador de esta
+  /// partida: slots con sourceMatchId = esta partida (MATCH_WINNER / MATCH_LOSER).
+  slots          MatchSlot[] @relation("MatchSlots")
+  dependentSlots MatchSlot[] @relation("SlotSourceMatch")
 
   phase   Phase   @relation(fields: [phaseId], references: [id], onDelete: Cascade)
   group   Group?  @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -248,11 +263,37 @@ model Match {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@unique([nextMatchId, nextMatchSlot]) // dos partidas no pueden alimentar la misma posición
   @@index([phaseId])
   @@index([groupId])
   @@index([playerAId])
   @@index([playerBId])
   @@index([status])
   @@map("matches")
+}
+
+/// De dónde sale el jugador de cada lado de una partida. Permite crear partidas
+/// "por definir" (1º Grupo A vs 2º Grupo B, Ganador P3…). Match.playerAId/B
+/// guarda el jugador cuando ya se conoce (al generar o al resolverse el origen).
+model MatchSlot {
+  id            Int            @id @default(autoincrement())
+  matchId       Int
+  side          MatchSide
+  sourceType    SlotSourceType
+  sourcePhaseId Int? // STANDING / QUALIFIER: fase de la que sale
+  sourceGroupId Int? // GROUP_POSITION
+  sourceMatchId Int? // MATCH_WINNER / MATCH_LOSER
+  position      Int? // posición en el grupo/liga
+  rank          Int? // QUALIFIER: puesto en el ranking de clasificados
+  label         String // texto listo para mostrar
+
+  match       Match  @relation("MatchSlots", fields: [matchId], references: [id], onDelete: Cascade)
+  sourcePhase Phase? @relation(fields: [sourcePhaseId], references: [id], onDelete: Cascade)
+  sourceGroup Group? @relation(fields: [sourceGroupId], references: [id], onDelete: Cascade)
+  sourceMatch Match? @relation("SlotSourceMatch", fields: [sourceMatchId], references: [id], onDelete: Cascade)
+
+  @@unique([matchId, side])
+  @@index([sourceMatchId])
+  @@index([sourceGroupId])
+  @@index([sourcePhaseId])
+  @@map("match_slots")
 }

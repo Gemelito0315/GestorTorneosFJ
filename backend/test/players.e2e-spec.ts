@@ -117,7 +117,9 @@ describe('Jugadores (e2e)', () => {
         startDate: new Date(),
         config: {},
         players: { create: { playerId } },
-        phases: { create: { name: 'Final', type: 'ELIMINACION', order: 1, matches: { create: { playerAId: playerId } } } },
+        phases: {
+          create: { name: 'Final', type: 'ELIMINACION', order: 1, settings: {}, matches: { create: { playerAId: playerId } } },
+        },
       },
     });
     tournamentId = tournament.id;

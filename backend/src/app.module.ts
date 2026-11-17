@@ -11,6 +11,7 @@ import { HealthController } from './health/health.controller.js';
 import { PlayersModule } from './players/players.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { StorageModule } from './storage/storage.module.js';
+import { TournamentsModule } from './tournaments/tournaments.module.js';
 import { UsersModule } from './users/users.module.js';
 
 @Module({
@@ -28,6 +29,7 @@ import { UsersModule } from './users/users.module.js';
     AuthModule,
     UsersModule,
     PlayersModule,
+    TournamentsModule,
   ],
   controllers: [HealthController],
   providers: [
