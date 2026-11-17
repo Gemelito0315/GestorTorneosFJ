@@ -18,33 +18,51 @@ import {
 
 type Tx = Prisma.TransactionClient;
 
-/** Lo mínimo que hace falta leer para calcular el estado (el detalle del torneo incluye esto y más). */
-export const STATE_INCLUDE = {
-  players: {
-    select: {
-      id: true,
-      playerId: true,
-      seed: true,
-      targetPoints: true,
-      withdrawnAt: true,
-      player: { select: { name: true } },
-    },
-  },
-  phases: {
-    orderBy: { order: 'asc' },
-    include: {
-      groups: { orderBy: { name: 'asc' }, include: { players: { select: { tournamentPlayerId: true } } } },
-      matches: { orderBy: [{ order: 'asc' }], include: { slots: true } },
-      tiebreaks: { orderBy: { id: 'asc' } },
-    },
-  },
-} as const satisfies Prisma.TournamentInclude;
+/**
+ * Lee lo que hace falta para calcular el estado, con consultas SECUENCIALES y planas.
+ *
+ * No se usa un único `include` anidado a propósito: dentro de una transacción interactiva, Prisma 7
+ * resuelve las relaciones hermanas (jugadores, fases → grupos/partidas/desempates) en paralelo sobre
+ * la única conexión de la transacción, y `pg` avisa "Calling client.query() when the client is
+ * already executing a query" (en pg@9 será un error). Cada consulta de aquí tiene como mucho una
+ * relación encadenada, así que se ejecuta de a una.
+ */
+export async function loadStateRow(tx: Tx, tournamentId: number) {
+  await tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, select: { id: true } });
+  const players = await tx.tournamentPlayer.findMany({
+    where: { tournamentId },
+    select: { id: true, playerId: true, seed: true, targetPoints: true, withdrawnAt: true, player: { select: { name: true } } },
+  });
+  const phases = await tx.phase.findMany({ where: { tournamentId }, orderBy: { order: 'asc' } });
+  const groups = await tx.group.findMany({
+    where: { phase: { tournamentId } },
+    orderBy: { name: 'asc' },
+    include: { players: { select: { tournamentPlayerId: true } } },
+  });
+  const matches = await tx.match.findMany({
+    where: { phase: { tournamentId } },
+    orderBy: [{ order: 'asc' }, { id: 'asc' }],
+    include: { slots: true },
+  });
+  const tiebreaks = await tx.standingTiebreak.findMany({ where: { phase: { tournamentId } }, orderBy: { id: 'asc' } });
 
-/** Forma estructural mínima: sirve tanto para STATE_INCLUDE como para el include del detalle. */
+  return {
+    players,
+    phases: phases.map((ph) => ({
+      ...ph,
+      groups: groups.filter((g) => g.phaseId === ph.id),
+      matches: matches.filter((m) => m.phaseId === ph.id),
+      tiebreaks: tiebreaks.filter((t) => t.phaseId === ph.id),
+    })),
+  } satisfies StateRow;
+}
+
+/** Forma estructural mínima: sirve tanto para loadStateRow() como para el include del detalle. */
 export interface StateRow {
   players: { id: number; playerId: number; seed: number | null; withdrawnAt: Date | null; player: { name: string } }[];
   phases: {
     id: number;
+    name: string;
     order: number;
     type: 'GRUPOS' | 'TODOS_CONTRA_TODOS' | 'ELIMINACION';
     settings: Prisma.JsonValue;
@@ -132,7 +150,7 @@ export interface SyncResult {
 }
 
 export async function syncTournament(tx: Tx, tournamentId: number): Promise<SyncResult> {
-  const row = await tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, include: STATE_INCLUDE });
+  const row = await loadStateRow(tx, tournamentId);
   const input = toStateInput(row);
   const state = computeTournamentState(input);
   const plan = planSync(input, state);

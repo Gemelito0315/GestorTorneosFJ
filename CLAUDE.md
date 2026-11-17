@@ -176,7 +176,12 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - An ADMIN fixes the order manually through `POST /admin/tournaments/:id/tiebreaks`, with a note. The note is stored in `StandingTiebreak`, which is never deleted and is applied when the tied set matches exactly.
   - Seed order is only a provisional visual reference.
 - **Concurrency:** result writes accept `expectedUpdatedAt`. A stale value returns 409 `STALE_MATCH`.
-- **Known noise:** Prisma 7 + `pg` print `DeprecationWarning: Calling client.query() when the client is already executing a query` inside interactive transactions. It comes from Prisma's query interpreter running nested includes concurrently, not from project code; it's harmless until `pg@9`.
+- **Queries inside interactive transactions must be sequential.** In pg@9, `pg`'s `DeprecationWarning: Calling client.query() when the client is already executing a query` becomes an error. It fires when two queries run at once on the transaction's single connection, which happens in two cases:
+  - `Promise.all` with `tx`;
+  - **a single Prisma query whose `include` has sibling relations**, because Prisma 7 resolves siblings concurrently. A single chained relation is fine.
+
+  So inside a `tx`, do not `Promise.all`, and load nested data with flat queries one after another, like `loadStateRow()` in `tournament-sync.ts`. Outside transactions, large includes and `Promise.all` are fine, because each query gets its own pool connection.
+- `pg` arrives through `@prisma/adapter-pg` (pinned at 7.10.1), which asks for `pg ^8.16.3`, so pg@9 never installs by itself. To check after upgrading Prisma, run the e2e with `NODE_OPTIONS=--trace-deprecation` and grep for `DeprecationWarning`.
 - **Frontend:**
   - `features/matches/result-rules.ts` is a copy of the backend validator.
   - `match-format.ts` formats dates in `America/Bogota`, so SSR and browser match.

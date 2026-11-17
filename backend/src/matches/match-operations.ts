@@ -12,8 +12,8 @@ import { playerSetKey } from '../tournaments/engine/standings.js';
 import { computeTournamentState } from '../tournaments/engine/tournament-state.js';
 import { type TournamentAction, type TournamentStatus, checkAction } from '../tournaments/engine/tournament-policy.js';
 import {
-  STATE_INCLUDE,
   conflictMessage,
+  loadStateRow,
   lockTournament,
   syncTournament,
   toStateInput,
@@ -304,7 +304,7 @@ export interface RetirementPreview {
 /** Qué pasaría si el jugador se retira ahora (sin guardar nada). */
 export async function previewRetirement(tx: Tx, tournamentId: number, enrollmentId: number): Promise<RetirementPreview> {
   const e = await enrollmentOrThrow(tx, tournamentId, enrollmentId);
-  const row = await tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, include: STATE_INCLUDE });
+  const row = await loadStateRow(tx, tournamentId);
   const input = toStateInput(row);
   const now = computeTournamentState(input);
   input.enrollments = input.enrollments.map((x) => (x.playerId === e.playerId ? { ...x, withdrawn: true, withdrawnAt: new Date() } : x));
@@ -367,7 +367,7 @@ export interface TiebreakInput {
 /** Fija a mano el orden de un empate que ningún criterio separó (sorteo o partida extra). */
 export async function resolveTie(tx: Tx, tournamentId: number, input: TiebreakInput, userId: number | null) {
   await lockTournamentFor(tx, tournamentId, 'enterResults');
-  const row = await tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, include: STATE_INCLUDE });
+  const row = await loadStateRow(tx, tournamentId);
   const phase = row.phases.find((p) => p.id === input.phaseId);
   if (!phase) throw new MatchOpError(404, ErrorCode.NOT_FOUND, 'Esa fase no pertenece a este torneo.');
   if (input.groupId !== null && !phase.groups.some((g) => g.id === input.groupId)) {
