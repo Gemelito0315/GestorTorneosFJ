@@ -1,0 +1,250 @@
+// Modelo de datos – Torneos de billar a tres bandas
+// Documentación: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider            = "prisma-client"
+  output              = "../src/generated/prisma"
+  moduleFormat        = "esm"
+  importFileExtension = "js"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+// ─────────────────────────────── Enums ───────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  PLAYER
+}
+
+enum TournamentStatus {
+  BORRADOR
+  EN_CURSO
+  FINALIZADO
+}
+
+/// Cómo se juega una fase
+enum PhaseType {
+  GRUPOS // grupos (todos contra todos dentro de cada grupo)
+  TODOS_CONTRA_TODOS // liga: todos contra todos en una sola tabla
+  ELIMINACION // eliminación directa (octavos, cuartos, semifinal, final…)
+}
+
+enum MatchStatus {
+  PENDIENTE
+  EN_JUEGO
+  FINALIZADA
+}
+
+/// Posición que ocupa el ganador en la siguiente partida
+enum MatchSlot {
+  A
+  B
+}
+
+// ─────────────────────────────── Usuarios ───────────────────────────────
+
+model User {
+  id                 Int     @id @default(autoincrement())
+  email              String  @unique
+  passwordHash       String
+  role               Role
+  mustChangePassword Boolean @default(false)
+  isActive           Boolean @default(true) // permite desactivar sin borrar
+
+  /// Solo para role = PLAYER: enlace 1 a 1 con su ficha de jugador
+  playerId Int?    @unique
+  player   Player? @relation(fields: [playerId], references: [id], onDelete: Cascade)
+
+  createdTournaments Tournament[] @relation("TournamentCreatedBy")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([role])
+  @@map("users")
+}
+
+// ─────────────────────────────── Jugadores ───────────────────────────────
+
+model Player {
+  id       Int     @id @default(autoincrement())
+  name     String
+  photoUrl String?
+  city     String // ciudad por la que juega
+
+  user        User?
+  enrollments TournamentPlayer[]
+  matchesAsA  Match[]            @relation("MatchPlayerA")
+  matchesAsB  Match[]            @relation("MatchPlayerB")
+  matchesWon  Match[]            @relation("MatchWinner")
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([name])
+  @@index([city])
+  @@map("players")
+}
+
+// ─────────────────────────────── Torneos ───────────────────────────────
+
+model Tournament {
+  id          Int              @id @default(autoincrement())
+  name        String
+  description String?
+  venue       String? // sede / club donde se juega
+  startDate   DateTime         @db.Date
+  endDate     DateTime?        @db.Date
+  status      TournamentStatus @default(BORRADOR)
+
+  /// Formato del torneo, libre para adaptarlo a cada cliente. Ejemplo:
+  /// {
+  ///   "tipo": "GRUPOS_Y_ELIMINACION",   // o "ELIMINACION_DIRECTA" | "TODOS_CONTRA_TODOS"
+  ///   "distancia": 30,                   // carambolas para ganar
+  ///   "limiteEntradas": 50,              // null = sin límite
+  ///   "clasificadosPorGrupo": 2,
+  ///   "jugadoresPorGrupo": 4,
+  ///   "puntosVictoria": 2, "puntosEmpate": 1, "puntosDerrota": 0,
+  ///   "desempate": ["puntos", "promedioGeneral", "mayorSerie"]
+  /// }
+  config Json
+
+  createdById Int?
+  createdBy   User? @relation("TournamentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  players TournamentPlayer[]
+  phases  Phase[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([status])
+  @@index([startDate])
+  @@map("tournaments")
+}
+
+/// Inscripción de un jugador en un torneo
+model TournamentPlayer {
+  id           Int  @id @default(autoincrement())
+  tournamentId Int
+  playerId     Int
+  seed         Int? // siembra / cabeza de serie (1 = mejor sembrado)
+  targetPoints Int? // distancia propia (hándicap); null = usa la del torneo
+
+  tournament Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  player     Player        @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  groups     GroupPlayer[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tournamentId, playerId]) // un jugador solo se inscribe una vez por torneo
+  @@index([playerId])
+  @@map("tournament_players")
+}
+
+// ─────────────────────────────── Estructura ───────────────────────────────
+
+/// Fase de un torneo: "Grupos", "Octavos", "Cuartos", "Semifinal", "Final"…
+model Phase {
+  id           Int       @id @default(autoincrement())
+  tournamentId Int
+  name         String
+  type         PhaseType
+  order        Int // 1, 2, 3… orden en que se juegan
+
+  tournament Tournament @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  groups     Group[]
+  matches    Match[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([tournamentId, order])
+  @@map("phases")
+}
+
+/// Grupo dentro de una fase de grupos ("Grupo A", "Grupo B"…)
+model Group {
+  id      Int    @id @default(autoincrement())
+  phaseId Int
+  name    String
+
+  phase   Phase         @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  players GroupPlayer[]
+  matches Match[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([phaseId, name])
+  @@map("groups")
+}
+
+/// Qué jugadores (inscritos) están en cada grupo
+model GroupPlayer {
+  id                 Int @id @default(autoincrement())
+  groupId            Int
+  tournamentPlayerId Int
+
+  group            Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  tournamentPlayer TournamentPlayer @relation(fields: [tournamentPlayerId], references: [id], onDelete: Cascade)
+
+  @@unique([groupId, tournamentPlayerId])
+  @@index([tournamentPlayerId])
+  @@map("group_players")
+}
+
+// ─────────────────────────────── Partidas ───────────────────────────────
+
+model Match {
+  id      Int  @id @default(autoincrement())
+  phaseId Int
+  groupId Int?
+  order   Int? // número de partida dentro de la fase (posición en el cuadro)
+
+  // Opcionales para poder crear el cuadro de eliminación antes de saber quién juega
+  playerAId Int?
+  playerBId Int?
+
+  caromsA  Int? // carambolas del jugador A
+  caromsB  Int? // carambolas del jugador B
+  innings  Int? // entradas (las juegan ambos jugadores)
+  highRunA Int? // mayor serie del jugador A
+  highRunB Int? // mayor serie del jugador B
+
+  winnerId Int? // null = sin ganador aún, o empate (si el formato lo permite)
+
+  status      MatchStatus @default(PENDIENTE)
+  scheduledAt DateTime? // fecha y hora programada
+  playedAt    DateTime? // fecha y hora en que terminó
+  tableNumber Int? // mesa donde se juega
+
+  // Eliminación directa: a qué partida avanza el ganador y en qué posición (A o B)
+  nextMatchId   Int?
+  nextMatchSlot MatchSlot?
+
+  nextMatch       Match?  @relation("MatchProgression", fields: [nextMatchId], references: [id], onDelete: SetNull)
+  previousMatches Match[] @relation("MatchProgression")
+
+  phase   Phase   @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  group   Group?  @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  playerA Player? @relation("MatchPlayerA", fields: [playerAId], references: [id], onDelete: Restrict)
+  playerB Player? @relation("MatchPlayerB", fields: [playerBId], references: [id], onDelete: Restrict)
+  winner  Player? @relation("MatchWinner", fields: [winnerId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([nextMatchId, nextMatchSlot]) // dos partidas no pueden alimentar la misma posición
+  @@index([phaseId])
+  @@index([groupId])
+  @@index([playerAId])
+  @@index([playerBId])
+  @@index([status])
+  @@map("matches")
+}

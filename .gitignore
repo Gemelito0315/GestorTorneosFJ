@@ -34,3 +34,6 @@ Thumbs.db
 !.vscode/tasks.json
 !.vscode/launch.json
 !.vscode/extensions.json
+
+# --- Prisma (cliente generado con: npx prisma generate) ---
+backend/src/generated/

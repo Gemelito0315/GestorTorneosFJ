@@ -67,13 +67,28 @@ Los datos se guardan en los volúmenes de Docker `billar_pgdata` y `billar_pgadm
 
 > Dentro de Docker, pgAdmin se conecta a Postgres con el host `postgres` (nombre del servicio), no `localhost`.
 
-## 4. Backend (NestJS)
+## 4. Backend (NestJS + Prisma)
 
 ```bash
 cd backend
-npm install
-npm run start:dev          # http://localhost:3000
+npm install                # también genera el cliente de Prisma (postinstall)
+npm run db:deploy          # aplica las migraciones a la base de datos
+npm run db:seed            # crea el SUPER_ADMIN (SUPER_ADMIN_EMAIL / SUPER_ADMIN_PASSWORD del .env)
+npm run start:dev          # http://localhost:3000  ·  salud: http://localhost:3000/health
 ```
+
+Comandos de Prisma útiles (desde `backend/`):
+
+| Comando                      | Qué hace                                                        |
+|------------------------------|-----------------------------------------------------------------|
+| `npm run db:migrate -- --name x` | Crea y aplica una migración nueva tras cambiar `prisma/schema.prisma` |
+| `npm run prisma:generate`    | Regenera el cliente (Prisma 7 no lo hace solo tras migrar)      |
+| `npm run db:seed`            | Ejecuta `prisma/seed.ts` (idempotente)                          |
+| `npm run db:studio`          | Abre Prisma Studio para ver/editar datos en el navegador        |
+
+- Esquema: `backend/prisma/schema.prisma` · Migraciones: `backend/prisma/migrations/`
+- Configuración: `backend/prisma.config.ts` (lee `DATABASE_URL` del `.env` de la raíz)
+- El cliente generado (`backend/src/generated/`) no se sube a git.
 
 ## 5. Frontend (Angular + SSR)
 
