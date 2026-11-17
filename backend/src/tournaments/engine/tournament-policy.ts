@@ -13,7 +13,10 @@ export type TournamentAction =
   | 'generateFixture' // generar o regenerar
   | 'discardFixture'
   | 'moveGroupPlayers'
-  | 'delete';
+  | 'delete'
+  | 'scheduleMatches' // fecha/hora y mesa de cada partida
+  | 'enterResults' // en juego, cargar/corregir/anular resultados, W.O., desempates manuales
+  | 'retirePlayers'; // retiro de un jugador con el torneo en curso
 
 const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   editInfo: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
@@ -23,6 +26,9 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   discardFixture: ['BORRADOR'],
   moveGroupPlayers: ['BORRADOR', 'PROGRAMADO'],
   delete: ['BORRADOR', 'PROGRAMADO'],
+  scheduleMatches: ['PROGRAMADO', 'EN_CURSO'],
+  enterResults: ['EN_CURSO'],
+  retirePlayers: ['EN_CURSO'],
 };
 
 /** Acciones que además exigen que no se haya jugado ninguna partida. */
@@ -43,6 +49,9 @@ const ACTION_LABEL: Record<TournamentAction, string> = {
   discardFixture: 'descartar el fixture',
   moveGroupPlayers: 'mover jugadores entre grupos',
   delete: 'eliminar el torneo',
+  scheduleMatches: 'programar partidas',
+  enterResults: 'cargar resultados',
+  retirePlayers: 'retirar jugadores',
 };
 
 export class PolicyViolation extends Error {

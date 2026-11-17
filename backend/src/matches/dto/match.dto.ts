@@ -1,0 +1,160 @@
+import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { Transform, Type } from 'class-transformer';
+import {
+  ArrayMinSize,
+  IsArray,
+  IsDateString,
+  IsIn,
+  IsInt,
+  IsOptional,
+  IsString,
+  Max,
+  MaxLength,
+  Min,
+  MinLength,
+  ValidateIf,
+} from 'class-validator';
+
+const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+const emptyToNull = ({ value }: { value: unknown }) =>
+  value === '' || (typeof value === 'string' && value.trim() === '') ? null : value;
+
+const count = (field: string) => [
+  Type(() => Number),
+  IsInt({ message: `${field} debe ser un número entero` }),
+  Min(0, { message: `${field} no puede ser negativo` }),
+  Max(9999, { message: `${field} es demasiado grande` }),
+];
+const apply = (...decorators: PropertyDecorator[]): PropertyDecorator => (target, key) => {
+  for (const d of decorators) d(target, key);
+};
+
+export class ScheduleMatchDto {
+  @ApiPropertyOptional({ nullable: true, example: '2026-11-20T19:30:00-05:00', description: 'Fecha y hora (ISO). null = sin programar' })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @IsDateString({}, { message: 'scheduledAt debe ser una fecha y hora válida' })
+  scheduledAt?: string | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 3 })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @Type(() => Number)
+  @IsInt({ message: 'La mesa debe ser un número entero' })
+  @Min(1, { message: 'La mesa debe ser 1 o más' })
+  @Max(999, { message: 'La mesa debe ser como máximo 999' })
+  tableNumber?: number | null;
+}
+
+export class MatchStatusDto {
+  @ApiProperty({ enum: ['EN_JUEGO', 'PENDIENTE'] })
+  @IsIn(['EN_JUEGO', 'PENDIENTE'], { message: 'status debe ser EN_JUEGO o PENDIENTE' })
+  status: 'EN_JUEGO' | 'PENDIENTE';
+}
+
+export class MatchResultDto {
+  @ApiProperty({ example: 30, description: 'Carambolas reales del jugador A (sin la ventaja del hándicap)' })
+  @apply(...count('caromsA'))
+  caromsA: number;
+
+  @ApiProperty({ example: 24 })
+  @apply(...count('caromsB'))
+  caromsB: number;
+
+  @ApiProperty({ example: 41, description: 'Entradas (las juegan ambos jugadores)' })
+  @apply(...count('innings'))
+  innings: number;
+
+  @ApiProperty({ example: 6 })
+  @apply(...count('highRunA'))
+  highRunA: number;
+
+  @ApiProperty({ example: 4 })
+  @apply(...count('highRunB'))
+  highRunB: number;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Tiros de desempate (solo si terminan igualados y la fase no admite empate)' })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('tiebreakA'))
+  tiebreakA?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('tiebreakB'))
+  tiebreakB?: number | null;
+
+  @ApiPropertyOptional({ description: 'updatedAt de la partida que vio el admin (evita pisar cambios de otro admin)' })
+  @IsOptional()
+  @IsDateString({}, { message: 'expectedUpdatedAt debe ser una fecha válida' })
+  expectedUpdatedAt?: string;
+}
+
+export class WalkoverDto {
+  @ApiProperty({ enum: ['A', 'B'], description: 'Lado que gana por W.O.' })
+  @IsIn(['A', 'B'], { message: 'winnerSide debe ser A o B' })
+  winnerSide: 'A' | 'B';
+
+  @ApiPropertyOptional({ example: 'No se presentó' })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200, { message: 'La nota puede tener como máximo 200 caracteres' })
+  note?: string;
+
+  @ApiPropertyOptional()
+  @IsOptional()
+  @IsDateString({}, { message: 'expectedUpdatedAt debe ser una fecha válida' })
+  expectedUpdatedAt?: string;
+}
+
+export class AnnulResultDto {
+  @ApiPropertyOptional({ example: 'Se cargó al revés' })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(200, { message: 'La nota puede tener como máximo 200 caracteres' })
+  note?: string;
+}
+
+export class RetirePlayerDto {
+  @ApiProperty({ example: 'Lesión en la muñeca' })
+  @Transform(trim)
+  @IsString({ message: 'reason debe ser texto' })
+  @MinLength(3, { message: 'Escribe el motivo del retiro (al menos 3 caracteres)' })
+  @MaxLength(200, { message: 'El motivo puede tener como máximo 200 caracteres' })
+  reason: string;
+}
+
+export class ResolveTieDto {
+  @ApiProperty()
+  @Type(() => Number)
+  @IsInt({ message: 'phaseId debe ser un número entero' })
+  phaseId: number;
+
+  @ApiPropertyOptional({ nullable: true, description: 'null = empate entre jugadores de distintos grupos' })
+  @IsOptional()
+  @ValidateIf((_, v) => v !== null)
+  @Type(() => Number)
+  @IsInt({ message: 'groupId debe ser un número entero' })
+  groupId: number | null = null;
+
+  @ApiProperty({ type: [Number], description: 'Orden final (ids de jugador), del mejor al peor' })
+  @IsArray({ message: 'playerIds debe ser una lista' })
+  @ArrayMinSize(2, { message: 'Un empate tiene al menos 2 jugadores' })
+  @Type(() => Number)
+  @IsInt({ each: true, message: 'playerIds debe tener ids enteros' })
+  playerIds: number[];
+
+  @ApiProperty({ example: 'Sorteo con moneda frente a ambos jugadores' })
+  @Transform(trim)
+  @IsString({ message: 'note debe ser texto' })
+  @MinLength(3, { message: 'Explica cómo se resolvió (sorteo, partida extra…)' })
+  @MaxLength(300, { message: 'La nota puede tener como máximo 300 caracteres' })
+  note: string;
+}

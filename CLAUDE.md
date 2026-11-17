@@ -128,15 +128,52 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 
   Brackets and slot resolution do not change.
 
-### Pending for the matches/results step (agreed with the owner)
+### Matches & results (`src/matches/` + `tournaments/engine/`)
 
-- **Slot resolution:** when a group or league ends, or a match finishes, fill `Match.playerAId/B` for the slots that point to it (`MatchSlot.sourceMatchId` / `sourceGroupId` / `sourcePhaseId`). `QUALIFIER` ranks qualifiers across groups (position first, then the phase tiebreakers).
-- **W.O. (walkover) and withdrawal of a player while EN_CURSO:**
-  - In groups/league, their pending matches are scored as losses.
-  - In a knockout, the opponent advances.
-  - Keep a reason on the match, e.g. status/flag `WO` or `RETIRO`.
-- **Status changes driven by results:** possibly auto-switch to EN_CURSO on the first result. EN_CURSO → FINALIZADO already requires every match FINALIZADA (409 `PENDING_MATCHES` with the count).
-- **Standings tables:** compute them from `Phase.settings.rules` (points, tiebreakers). They are not stored.
+- **Handicap rule (defined by the owner; do not change it without asking):**
+  - Each player's distance is their own `TournamentPlayer.targetPoints` when the phase has `rules.handicap`, otherwise the phase `distance`.
+  - **Advantage** of each player = (the higher distance of the two in that match) − (their own distance). Example: A plays to 20 and B to 15 → B starts with +5, A with 0.
+  - **Score** = real caroms + advantage.
+  - The first to reach **their own** distance wins. If the innings limit is reached and nobody got there, the higher score wins (A 16, B 12 → A = 16, B = 12 + 5 = 17 → B wins). Equal scores = draw, or a mandatory tiebreak if the phase does not allow draws.
+  - The advantage **never** counts for stats: average, high run, caroms for/against and carom difference use real caroms only.
+  - The UI shows the score with the advantage apart, e.g. "12 (+5) = 17", and the result form shows each player's advantage.
+- **Pure engine:**
+  - `match-result.ts`: `evaluateResult()` validates a result and computes the winner. Errors are per field. The frontend keeps a copy for live validation; keep both in sync.
+  - `standings.ts`: standings, tiebreakers, qualifiers and best-ranked.
+  - `tournament-state.ts`:
+    - `computeTournamentState()` derives, from the full tournament, the players of every `MatchSlot`, the automatic results (withdrawals, vacant places), the standings and the unresolved ties.
+    - `planSync()` diffs that against what is stored.
+- **Sync:** `tournament-sync.ts` `syncTournament()` recomputes **everything** after every change and applies the diff.
+  - Run it inside a transaction, after `lockTournament()` (`SELECT … FOR UPDATE`).
+  - It never changes the players of an EN_JUEGO or manually finished match. That is a conflict, and the operation is rolled back with 409 `RESULT_LOCKED`.
+  - **Correcting a result** is therefore allowed if it doesn't change anything already played; otherwise the admin annuls backwards (final → semis → …) and then corrects.
+- **Operations:** `match-operations.ts` holds plain functions with no Nest, so the seeds use the same validations. Each one:
+  1. locks and checks the policy;
+  2. writes the change and a `MatchResultLog` (audit: user, action, before/after);
+  3. syncs.
+
+  They throw `MatchOpError`, which `MatchesService` maps to HTTP.
+- **Policy:** `scheduleMatches` is allowed in PROGRAMADO and EN_CURSO; `enterResults` (results, W.O., annul, live, manual tie order) and `retirePlayers` only in EN_CURSO. The tournament status never changes automatically.
+- **Outcomes** (`Match.outcome`):
+  - `NORMAL`.
+  - `WO`: manual; winner set; numbers null.
+  - `RETIRO`: always automatic (`isAutomatic = true`), recomputed by the sync and not editable.
+
+  W.O. and withdrawals count for played/won/lost and points, but not for caroms, innings, average or high run. Tiebreak shots (`tiebreakA/B`) never count for stats.
+- **Withdrawal** (`TournamentPlayer.withdrawnAt`):
+  - Matches already played are kept.
+  - Pending group/league matches are won by the opponent.
+  - A player who withdrew during the phase goes to the bottom and never qualifies. A position that falls on such a player is a vacant place: the knockout opponent wins by W.O.
+  - In a knockout, the opponent advances as soon as they are known.
+- **Standings:**
+  - Computed on the fly and embedded in the tournament detail (`groups[].standings`, with `qualification` and `qualificationConfirmed`).
+  - `POINTS` is always the first criterion. `HEAD_TO_HEAD` with 3+ players is a mini-table.
+  - Across groups (best-ranked, `QUALIFIER`), `HEAD_TO_HEAD` is skipped, and the comparison is per match played when group sizes differ.
+- **Unresolved ties:** no seed/name fallback.
+  - A tie that survives every criterion is reported in `unresolvedTies`, and the slots that depend on it stay "por definir".
+  - An ADMIN fixes the order manually through `POST /admin/tournaments/:id/tiebreaks`, with a note. The note is stored in `StandingTiebreak`, which is never deleted and is applied when the tied set matches exactly.
+  - Seed order is only a provisional visual reference.
+- **Concurrency:** result writes accept `expectedUpdatedAt`. A stale value returns 409 `STALE_MATCH`.
 
 ## Data model (`backend/prisma/schema.prisma`)
 
@@ -146,7 +183,7 @@ Tables are mapped to snake_case plurals (`@@map`), but **columns stay camelCase*
 - When `prisma migrate dev` proposes DROP+ADD for a rename, use `--create-only` and hand-edit the SQL (`RENAME COLUMN`, backfill, then `SET NOT NULL`). Then check that `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` is empty.
 - `Tournament` → `TournamentPlayer` (enrollment; holds per-tournament `seed` and `targetPoints` handicap) → `GroupPlayer` (group membership).
 - `Tournament` → `Phase` (ordered by `order`, typed `GRUPOS | TODOS_CONTRA_TODOS | ELIMINACION`) → `Group` → `Match`.
-- `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished match means a draw.
+- `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished `NORMAL` match means a draw. Results also carry `outcome`, `isAutomatic`, `tiebreakA/B`, `startedAt`, and an audit trail in `MatchResultLog`. Manual tie orders live in `StandingTiebreak`.
 - Match origins: `MatchSlot` (one per side, unique `[matchId, side]`) with `sourceType` PLAYER | GROUP_POSITION | STANDING | QUALIFIER | MATCH_WINNER | MATCH_LOSER and a display `label`. To find where a match's winner goes, query the slots with `sourceMatchId = match.id`. (This replaced the old `nextMatchId`/`nextMatchSlot`.)
 - `TournamentStatus`: BORRADOR (private) → PROGRAMADO (published, "Próximos") → EN_CURSO → FINALIZADO. `Phase.settings` stores the resolved rules plus qualification/bracket metadata.
 - Averages (caroms ÷ innings) are computed, never stored.

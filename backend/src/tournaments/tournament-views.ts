@@ -5,8 +5,13 @@
 import type { Prisma } from '../generated/prisma/client.js';
 import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import type { StorageService } from '../storage/storage.service.js';
+import type { PhaseSettings } from './engine/build-fixture.js';
 import type { TournamentConfig } from './engine/config.types.js';
 import { validateTournamentConfig } from './engine/config-validator.js';
+import { advantages, matchContext } from './engine/match-result.js';
+import type { StandingRow } from './engine/standings.js';
+import { type TournamentState, computeTournamentState } from './engine/tournament-state.js';
+import { toStateInput } from './tournament-sync.js';
 import {
   TRANSITIONS,
   type TournamentAction,
@@ -17,6 +22,17 @@ import {
 
 export const TOURNAMENT_DETAIL_INCLUDE = {
   _count: { select: { players: true } },
+  players: {
+    select: {
+      id: true,
+      playerId: true,
+      seed: true,
+      targetPoints: true,
+      withdrawnAt: true,
+      withdrawReason: true,
+      player: { select: { name: true } },
+    },
+  },
   phases: {
     orderBy: { order: 'asc' },
     include: {
@@ -40,6 +56,7 @@ export const TOURNAMENT_DETAIL_INCLUDE = {
           playerB: { select: PUBLIC_PLAYER_SELECT },
         },
       },
+      tiebreaks: { orderBy: { id: 'asc' } },
     },
   },
 } as const satisfies Prisma.TournamentInclude;
@@ -62,6 +79,12 @@ export interface MatchSideView {
   sourceType: string;
   /** Partida de la que sale (Ganador/Perdedor P…), para dibujar el cuadro. */
   sourceMatchId: number | null;
+  /** Distancia de este jugador en la partida (con hándicap, la propia). */
+  target: number | null;
+  /** Ventaja inicial por hándicap (distancia más alta − la propia). Nunca cuenta para estadísticas. */
+  advantage: number;
+  /** El jugador se retiró del torneo. */
+  withdrawn: boolean;
 }
 
 export interface MatchView {
@@ -73,7 +96,11 @@ export interface MatchView {
   groupId: number | null;
   status: string;
   scheduledAt: Date | null;
+  startedAt: Date | null;
+  playedAt: Date | null;
   tableNumber: number | null;
+  /** Para controlar ediciones simultáneas (se envía al cargar el resultado). */
+  updatedAt: Date;
   a: MatchSideView;
   b: MatchSideView;
   result: {
@@ -82,8 +109,22 @@ export interface MatchView {
     innings: number | null;
     highRunA: number | null;
     highRunB: number | null;
+    tiebreakA: number | null;
+    tiebreakB: number | null;
     winnerId: number | null;
+    /** null = sin ganador (empate o partida sin terminar). */
+    winnerSide: 'A' | 'B' | null;
+    outcome: 'NORMAL' | 'WO' | 'RETIRO' | null;
+    outcomeNote: string | null;
+    isAutomatic: boolean;
   };
+}
+
+export interface StandingView extends StandingRow {
+  player: PublicPlayerView;
+  /** Clasifica directo o como "mejor tercero" (provisional mientras no termina el grupo/fase). */
+  qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
+  qualificationConfirmed: boolean;
 }
 
 export const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -97,7 +138,17 @@ export function toPublicPlayer(storage: StorageService, p: PlayerRow): PublicPla
   return { id: p.id, name: p.name, city: p.city, photoUrl: p.photoKey ? storage.publicUrl(p.photoKey) : null };
 }
 
-function toMatchView(storage: StorageService, m: MatchRow): MatchView {
+interface MatchContext {
+  settings: PhaseSettings;
+  ownTarget: Map<number, number | null>;
+  withdrawn: Set<number>;
+}
+
+function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): MatchView {
+  const rules = ctx.settings.rules;
+  const known = m.playerAId !== null && m.playerBId !== null;
+  const mc = matchContext(rules, ctx.ownTarget.get(m.playerAId ?? -1), ctx.ownTarget.get(m.playerBId ?? -1));
+  const adv = advantages(mc);
   const side = (s: 'A' | 'B'): MatchSideView => {
     const slot = m.slots.find((x) => x.side === s);
     const player = s === 'A' ? m.playerA : m.playerB;
@@ -106,8 +157,13 @@ function toMatchView(storage: StorageService, m: MatchRow): MatchView {
       label: player?.name ?? slot?.label ?? 'Por definir',
       sourceType: slot?.sourceType ?? 'PLAYER',
       sourceMatchId: slot?.sourceMatchId ?? null,
+      target: player ? (s === 'A' ? mc.targetA : mc.targetB) : null,
+      advantage: known ? adv[s] : 0,
+      withdrawn: player ? ctx.withdrawn.has(player.id) : false,
     };
   };
+  const winnerSide =
+    m.winnerId === null ? null : m.winnerId === m.playerAId ? 'A' : m.winnerId === m.playerBId ? 'B' : null;
   return {
     id: m.id,
     order: m.order,
@@ -117,7 +173,10 @@ function toMatchView(storage: StorageService, m: MatchRow): MatchView {
     groupId: m.groupId,
     status: m.status,
     scheduledAt: m.scheduledAt,
+    startedAt: m.startedAt,
+    playedAt: m.playedAt,
     tableNumber: m.tableNumber,
+    updatedAt: m.updatedAt,
     a: side('A'),
     b: side('B'),
     result: {
@@ -126,7 +185,13 @@ function toMatchView(storage: StorageService, m: MatchRow): MatchView {
       innings: m.innings,
       highRunA: m.highRunA,
       highRunB: m.highRunB,
+      tiebreakA: m.tiebreakA,
+      tiebreakB: m.tiebreakB,
       winnerId: m.winnerId,
+      winnerSide,
+      outcome: m.outcome,
+      outcomeNote: m.outcomeNote,
+      isAutomatic: m.isAutomatic,
     },
   };
 }
@@ -143,9 +208,20 @@ function toRounds(matches: MatchView[]) {
   return rounds;
 }
 
-/** Detalle público de un torneo: fases, grupos con jugadores, partidas y rondas del cuadro. */
-export function toTournamentDetail(storage: StorageService, t: TournamentDetailRow) {
+/** Detalle público de un torneo: fases, grupos con tabla de posiciones, partidas y rondas del cuadro. */
+export function toTournamentDetail(storage: StorageService, t: TournamentDetailRow, state?: TournamentState) {
   const config = t.config as unknown as TournamentConfig;
+  const st = state ?? computeTournamentState(toStateInput(t));
+  const ownTarget = new Map(t.players.map((p) => [p.playerId, p.targetPoints]));
+  const withdrawn = new Set(t.players.filter((p) => p.withdrawnAt !== null).map((p) => p.playerId));
+  const playerViews = new Map<number, PublicPlayerView>();
+  for (const phase of t.phases) {
+    for (const g of phase.groups) {
+      for (const gp of g.players) playerViews.set(gp.tournamentPlayer.player.id, toPublicPlayer(storage, gp.tournamentPlayer.player));
+    }
+  }
+  const nameOf = new Map(t.players.map((p) => [p.playerId, p.player.name]));
+
   return {
     id: t.id,
     name: t.name,
@@ -158,26 +234,59 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
     formatSummary: formatSummary(config, t._count.players),
     config,
     hasFixture: t.fixtureGeneratedAt !== null,
+    /** Empates que ningún criterio separó: un ADMIN debe fijar el orden (sorteo / partida extra). */
+    unresolvedTies: st.unresolvedTies.map((tie) => ({
+      ...tie,
+      players: tie.playerIds.map((id) => ({ id, name: nameOf.get(id) ?? `Jugador ${id}` })),
+    })),
     phases: t.phases.map((phase) => {
-      const matches = phase.matches.map((m) => toMatchView(storage, m));
+      const settings = phase.settings as unknown as PhaseSettings;
+      const ctx: MatchContext = { settings, ownTarget, withdrawn };
+      const matches = phase.matches.map((m) => toMatchView(storage, m, ctx));
+      const qualification = st.qualification.get(phase.id);
+      const leagueQualifiers = phase.type === 'TODOS_CONTRA_TODOS' ? (settings.qualification?.qualifiers ?? 0) : 0;
       return {
         id: phase.id,
         order: phase.order,
         name: phase.name,
         type: phase.type,
         settings: phase.settings,
-        groups: phase.groups.map((g) => ({
-          id: g.id,
-          name: g.name,
-          players: g.players
-            .map((gp) => ({
-              enrollmentId: gp.tournamentPlayer.id,
-              seed: gp.tournamentPlayer.seed,
-              targetPoints: gp.tournamentPlayer.targetPoints,
-              player: toPublicPlayer(storage, gp.tournamentPlayer.player),
-            }))
-            .sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.player.name.localeCompare(b.player.name, 'es')),
-        })),
+        groups: phase.groups.map((g) => {
+          const standings = st.groups.get(g.id);
+          return {
+            id: g.id,
+            name: g.name,
+            complete: standings?.complete ?? false,
+            players: g.players
+              .map((gp) => ({
+                enrollmentId: gp.tournamentPlayer.id,
+                seed: gp.tournamentPlayer.seed,
+                targetPoints: gp.tournamentPlayer.targetPoints,
+                player: toPublicPlayer(storage, gp.tournamentPlayer.player),
+              }))
+              .sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.player.name.localeCompare(b.player.name, 'es')),
+            standings: (standings?.rows ?? []).map((row): StandingView => {
+              let mark: StandingView['qualification'] = null;
+              let confirmed = false;
+              if (qualification) {
+                mark = qualification.qualified.get(row.playerId) ?? null;
+                confirmed =
+                  mark === 'DIRECTO'
+                    ? !!standings?.complete && !row.tieUnresolved
+                    : qualification.complete && !row.tieUnresolved;
+              } else if (leagueQualifiers > 0 && row.eligible && row.position <= leagueQualifiers) {
+                mark = 'DIRECTO';
+                confirmed = !!standings?.complete && !row.tieUnresolved;
+              }
+              return {
+                ...row,
+                player: playerViews.get(row.playerId) ?? { id: row.playerId, name: nameOf.get(row.playerId) ?? '', city: '', photoUrl: null },
+                qualification: mark,
+                qualificationConfirmed: confirmed,
+              };
+            }),
+          };
+        }),
         matches,
         rounds: toRounds(matches),
       };
@@ -187,9 +296,12 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
 
 /** Qué acciones permite el estado actual (el panel lo usa para mostrar u ocultar botones). */
 export function allowedActions(status: TournamentStatus, ctx: { hasFixture: boolean; playedMatches: number; pendingMatches: number }) {
-  const actions = ['editInfo', 'editConfig', 'enroll', 'generateFixture', 'discardFixture', 'moveGroupPlayers', 'delete'] as const;
+  const actions: TournamentAction[] = [
+    'editInfo', 'editConfig', 'enroll', 'generateFixture', 'discardFixture', 'moveGroupPlayers', 'delete',
+    'scheduleMatches', 'enterResults', 'retirePlayers',
+  ];
   const result = Object.fromEntries(
-    actions.map((a: TournamentAction) => [a, checkAction(a, status, ctx) === null]),
+    actions.map((a) => [a, checkAction(a, status, ctx) === null]),
   ) as Record<TournamentAction, boolean>;
   if (!ctx.hasFixture) result.discardFixture = false;
   return {

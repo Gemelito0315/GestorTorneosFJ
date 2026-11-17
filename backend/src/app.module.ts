@@ -8,6 +8,7 @@ import { RolesGuard } from './auth/guards/roles.guard.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
 import { validateEnv } from './config/env.validation.js';
 import { HealthController } from './health/health.controller.js';
+import { MatchesModule } from './matches/matches.module.js';
 import { PlayersModule } from './players/players.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
 import { StorageModule } from './storage/storage.module.js';
@@ -30,6 +31,7 @@ import { UsersModule } from './users/users.module.js';
     UsersModule,
     PlayersModule,
     TournamentsModule,
+    MatchesModule,
   ],
   controllers: [HealthController],
   providers: [

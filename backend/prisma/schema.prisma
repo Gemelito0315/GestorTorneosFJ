@@ -41,6 +41,23 @@ enum MatchStatus {
   FINALIZADA
 }
 
+/// Cómo terminó una partida FINALIZADA (null mientras no termina)
+enum MatchOutcome {
+  NORMAL // se jugó: carambolas, entradas y series cargadas
+  WO // walkover: no se jugó, gana el rival (no cuenta para promedios)
+  RETIRO // uno de los jugadores se retiró del torneo (automático, no cuenta para promedios)
+}
+
+/// Qué se hizo con el resultado de una partida (auditoría)
+enum MatchLogAction {
+  CARGA
+  CORRECCION
+  WO
+  ANULACION
+  PROGRAMACION
+  ESTADO
+}
+
 /// Lado de una partida (jugador A o B)
 enum MatchSide {
   A
@@ -74,7 +91,10 @@ model User {
   playerId Int?    @unique
   player   Player? @relation(fields: [playerId], references: [id], onDelete: Cascade)
 
-  createdTournaments Tournament[] @relation("TournamentCreatedBy")
+  createdTournaments Tournament[]       @relation("TournamentCreatedBy")
+  matchLogs          MatchResultLog[]   @relation("MatchLogUser")
+  tiebreaks          StandingTiebreak[] @relation("TiebreakCreatedBy")
+  withdrawals        TournamentPlayer[] @relation("WithdrawnBy")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -150,6 +170,12 @@ model TournamentPlayer {
   seed         Int? // siembra / cabeza de serie (1 = mejor sembrado)
   targetPoints Int? // distancia propia (hándicap); null = usa la del torneo
 
+  /// Retiro con el torneo EN_CURSO: sus partidas pendientes las gana el rival (ver CLAUDE.md)
+  withdrawnAt    DateTime?
+  withdrawReason String?
+  withdrawnById  Int?
+  withdrawnBy    User?     @relation("WithdrawnBy", fields: [withdrawnById], references: [id], onDelete: SetNull)
+
   tournament Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   player     Player        @relation(fields: [playerId], references: [id], onDelete: Restrict)
   groups     GroupPlayer[]
@@ -177,10 +203,11 @@ model Phase {
   /// de clasificación/cuadro, copiadas al generar el fixture.
   settings Json
 
-  tournament  Tournament  @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  tournament  Tournament         @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   groups      Group[]
   matches     Match[]
   sourceSlots MatchSlot[]
+  tiebreaks   StandingTiebreak[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -195,10 +222,11 @@ model Group {
   phaseId Int
   name    String
 
-  phase       Phase         @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  phase       Phase              @relation(fields: [phaseId], references: [id], onDelete: Cascade)
   players     GroupPlayer[]
   matches     Match[]
   sourceSlots MatchSlot[]
+  tiebreaks   StandingTiebreak[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -242,10 +270,20 @@ model Match {
   highRunA Int? // mayor serie del jugador A
   highRunB Int? // mayor serie del jugador B
 
+  /// Tiros de desempate (solo si terminan igualados y la fase no admite empate). NO cuentan para promedios.
+  tiebreakA Int?
+  tiebreakB Int?
+
   winnerId Int? // null = sin ganador aún, o empate (si el formato lo permite)
+
+  outcome     MatchOutcome?
+  outcomeNote String? // motivo del W.O. / retiro / lugar vacante
+  /// true = resultado puesto por el sistema (retiro, lugar vacante): se recalcula solo
+  isAutomatic Boolean       @default(false)
 
   status      MatchStatus @default(PENDIENTE)
   scheduledAt DateTime? // fecha y hora programada
+  startedAt   DateTime? // cuándo pasó a EN_JUEGO
   playedAt    DateTime? // fecha y hora en que terminó
   tableNumber Int? // mesa donde se juega
 
@@ -253,6 +291,8 @@ model Match {
   /// partida: slots con sourceMatchId = esta partida (MATCH_WINNER / MATCH_LOSER).
   slots          MatchSlot[] @relation("MatchSlots")
   dependentSlots MatchSlot[] @relation("SlotSourceMatch")
+
+  logs MatchResultLog[]
 
   phase   Phase   @relation(fields: [phaseId], references: [id], onDelete: Cascade)
   group   Group?  @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -296,4 +336,44 @@ model MatchSlot {
   @@index([sourceGroupId])
   @@index([sourcePhaseId])
   @@map("match_slots")
+}
+
+/// Auditoría simple de cada cambio de resultado/programación de una partida
+model MatchResultLog {
+  id      Int            @id @default(autoincrement())
+  matchId Int
+  userId  Int?
+  action  MatchLogAction
+  before  Json? // valores anteriores (correcciones / anulaciones)
+  after   Json? // valores nuevos
+  note    String?
+
+  match Match @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  user  User? @relation("MatchLogUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([matchId])
+  @@map("match_result_logs")
+}
+
+/// Orden fijado a mano para un empate que no resolvió ningún criterio (sorteo o partida extra).
+/// groupId = null: empate entre jugadores de distintos grupos (ranking de clasificados / mejores terceros).
+/// Se aplica si el conjunto de empatados coincide exactamente; nunca se borra (queda como auditoría).
+model StandingTiebreak {
+  id          Int    @id @default(autoincrement())
+  phaseId     Int
+  groupId     Int?
+  playerIds   Int[] // orden final, del mejor al peor
+  note        String
+  createdById Int?
+
+  phase     Phase  @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  group     Group? @relation(fields: [groupId], references: [id], onDelete: Cascade)
+  createdBy User?  @relation("TiebreakCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([phaseId])
+  @@map("standing_tiebreaks")
 }
