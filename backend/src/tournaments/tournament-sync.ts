@@ -1,14 +1,16 @@
 /**
  * Recalcula el estado derivado de un torneo (engine/tournament-state.ts) y lo aplica a la base:
- * jugadores de los lugares "por definir" y resultados automáticos (retiros, lugares vacantes).
+ * jugadores de los lugares "por definir", resultados automáticos (retiros, lugares vacantes) y la
+ * posición final de cada inscrito (TournamentPlayer.placement).
  * Sin NestJS: lo usan MatchesService, TournamentsService y los seeds. Debe llamarse dentro de
  * una transacción, después de lockTournament().
  *
  * Nunca cambia los jugadores de una partida EN_JUEGO o FINALIZADA a mano: eso se devuelve como
  * conflicto y quien llama revierte la transacción (409 RESULT_LOCKED).
  */
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import type { PhaseSettings } from './engine/build-fixture.js';
+import { computePlacements, samePlacement } from './engine/placement.js';
 import {
   type StateInput,
   type TournamentState,
@@ -31,7 +33,10 @@ export async function loadStateRow(tx: Tx, tournamentId: number) {
   await tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, select: { id: true } });
   const players = await tx.tournamentPlayer.findMany({
     where: { tournamentId },
-    select: { id: true, playerId: true, seed: true, targetPoints: true, withdrawnAt: true, player: { select: { name: true } } },
+    select: {
+      id: true, playerId: true, seed: true, targetPoints: true, withdrawnAt: true, placement: true, placementRank: true,
+      player: { select: { name: true } },
+    },
   });
   const phases = await tx.phase.findMany({ where: { tournamentId }, orderBy: { order: 'asc' } });
   const groups = await tx.group.findMany({
@@ -59,7 +64,16 @@ export async function loadStateRow(tx: Tx, tournamentId: number) {
 
 /** Forma estructural mínima: sirve tanto para loadStateRow() como para el include del detalle. */
 export interface StateRow {
-  players: { id: number; playerId: number; seed: number | null; withdrawnAt: Date | null; player: { name: string } }[];
+  players: {
+    id: number;
+    playerId: number;
+    seed: number | null;
+    withdrawnAt: Date | null;
+    player: { name: string };
+    /** Solo en loadStateRow (para escribir la posición final solo si cambió). */
+    placement?: Prisma.JsonValue;
+    placementRank?: number | null;
+  }[];
   phases: {
     id: number;
     name: string;
@@ -84,6 +98,7 @@ export function toStateInput(row: StateRow): StateInput {
     })),
     phases: row.phases.map((ph) => ({
       id: ph.id,
+      name: ph.name,
       order: ph.order,
       type: ph.type,
       settings: ph.settings as unknown as PhaseSettings,
@@ -100,6 +115,7 @@ export function toStateInput(row: StateRow): StateInput {
         groupId: m.groupId,
         order: m.order,
         round: m.round,
+        roundName: m.roundName,
         status: m.status,
         startedAt: m.startedAt,
         playedAt: m.playedAt,
@@ -178,7 +194,28 @@ export async function syncTournament(tx: Tx, tournamentId: number): Promise<Sync
     }
     await tx.match.update({ where: { id: c.matchId }, data });
   }
+  await writePlacements(tx, row, input, state);
   return { state, conflicts, changed: plan.changes.length };
+}
+
+/**
+ * Posición final / fase alcanzada de cada inscrito (PRECALCULADA en TournamentPlayer.placement).
+ * El estado ya incluye los resultados automáticos que se acaban de aplicar. Solo escribe las filas
+ * que cambian, una por una (estamos dentro de la transacción: nada en paralelo).
+ */
+async function writePlacements(tx: Tx, row: StateRow, input: StateInput, state: TournamentState): Promise<void> {
+  const placements = computePlacements(input, state);
+  for (const p of row.players) {
+    const next = placements.get(p.playerId) ?? null;
+    if (samePlacement(p.placement, next) && (p.placementRank ?? null) === (next?.rank ?? null)) continue;
+    await tx.tournamentPlayer.update({
+      where: { id: p.id },
+      data: {
+        placement: next ? (next as unknown as Prisma.InputJsonValue) : Prisma.DbNull,
+        placementRank: next?.rank ?? null,
+      },
+    });
+  }
 }
 
 /** Texto para el 409 RESULT_LOCKED. */

@@ -1,19 +1,13 @@
 /**
  * Tests de resultados, tablas de posiciones y avance del torneo (sin base de datos).
  */
-import { type EnrolledEntrant, type FixturePlan, buildFixture } from './build-fixture.js';
+import { buildFixture } from './build-fixture.js';
 import type { Tiebreaker, TournamentConfig } from './config.types.js';
 import { type MatchRulesContext, type ResultInput, evaluateResult, matchContext } from './match-result.js';
 import { seededRng } from './random.js';
 import { type StandingMatch, type StandingMember, computeGroupStandings, manualOrderLookup } from './standings.js';
-import { TOURNAMENT_TEMPLATES } from './templates.js';
-import {
-  type StateInput,
-  type StateMatch,
-  applySyncPlan,
-  computeTournamentState,
-  planSync,
-} from './tournament-state.js';
+import { entrants, koMatches, pair, planToState, play, playPhase, sync, template, tick } from './state-testing.js';
+import type { StateInput, StateMatch } from './tournament-state.js';
 
 // ═══════════════════════════ Validación de resultados ═══════════════════════════
 
@@ -269,104 +263,6 @@ describe('tabla de posiciones', () => {
 
 // ═══════════════════════════ Avance del torneo ═══════════════════════════
 
-const entrants = (n: number): EnrolledEntrant[] =>
-  Array.from({ length: n }, (_, i) => ({ tournamentPlayerId: 100 + i, playerId: i + 1, name: `J${i + 1}`, seed: i + 1 }));
-
-/** Convierte un FixturePlan en el estado que leería la base (ids ficticios). */
-function planToState(plan: FixturePlan): StateInput & { byKey: Map<string, StateMatch> } {
-  const phaseId = (i: number) => i + 1;
-  const groupIds = new Map<string, number>();
-  const matchIds = new Map<string, number>();
-  let gid = 0;
-  let mid = 0;
-  for (const p of plan.phases) {
-    for (const gr of p.groups) groupIds.set(`${p.index}:${gr.key}`, ++gid);
-    for (const m of p.matches) matchIds.set(m.key, ++mid);
-  }
-  const byKey = new Map<string, StateMatch>();
-  const matches: StateMatch[] = plan.phases.flatMap((p) =>
-    p.matches.map((m) => {
-      const slot = (side: 'A' | 'B', s: (typeof m)['a']) => {
-        const src = s.source;
-        return {
-          side,
-          sourceType: src.type,
-          sourcePhaseId: src.type === 'STANDING' || src.type === 'QUALIFIER' ? phaseId(src.phaseIndex) : null,
-          sourceGroupId: src.type === 'GROUP_POSITION' ? groupIds.get(`${src.phaseIndex}:${src.groupKey}`)! : null,
-          sourceMatchId: src.type === 'MATCH_WINNER' || src.type === 'MATCH_LOSER' ? matchIds.get(src.matchKey)! : null,
-          position: src.type === 'GROUP_POSITION' || src.type === 'STANDING' ? src.position : null,
-          rank: src.type === 'QUALIFIER' ? src.rank : null,
-        };
-      };
-      const sm: StateMatch = {
-        id: matchIds.get(m.key)!,
-        phaseId: phaseId(p.index),
-        groupId: m.groupKey ? groupIds.get(`${p.index}:${m.groupKey}`)! : null,
-        order: m.order,
-        round: m.round,
-        status: 'PENDIENTE',
-        outcome: null,
-        isAutomatic: false,
-        playerAId: m.a.source.type === 'PLAYER' ? m.a.source.entrant.playerId : null,
-        playerBId: m.b.source.type === 'PLAYER' ? m.b.source.entrant.playerId : null,
-        winnerId: null,
-        caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null,
-        slots: [slot('A', m.a), slot('B', m.b)],
-      };
-      byKey.set(m.key, sm);
-      return sm;
-    }),
-  );
-  const names = new Map(plan.phases.flatMap((p) => p.groups.flatMap((gr) => gr.members.map((e) => [e.playerId, e] as const))));
-  return {
-    byKey,
-    phases: plan.phases.map((p) => ({
-      id: phaseId(p.index),
-      order: p.order,
-      type: p.type,
-      settings: p.settings,
-      groups: p.groups.map((gr) => ({ id: groupIds.get(`${p.index}:${gr.key}`)!, name: gr.name, playerIds: gr.members.map((e) => e.playerId) })),
-    })),
-    matches,
-    enrollments: [...names.values()].map((e) => ({ playerId: e.playerId, name: e.name, seed: e.seed, withdrawn: false })),
-    manualOrders: [],
-  };
-}
-
-/** Recalcula y aplica (como hace tournament-sync en la base). Devuelve los conflictos. */
-function sync(state: StateInput) {
-  const computed = computeTournamentState(state);
-  const plan = planSync(state, computed);
-  if (!plan.conflicts.length) applySyncPlan(state, plan);
-  return { computed, conflicts: plan.conflicts };
-}
-
-/** Reloj ficticio: cada evento (partida jugada, retiro) ocurre después del anterior. */
-let clock = 0;
-const tick = () => new Date(Date.UTC(2026, 10, 20) + ++clock * 60_000);
-
-/** Carga un resultado "a mano": gana `winnerId` 30 a `loserCaroms`. */
-function play(m: StateMatch, winnerId: number, o: { loserCaroms?: number; innings?: number } = {}) {
-  const aWins = m.playerAId === winnerId;
-  const at = tick();
-  Object.assign(m, {
-    status: 'FINALIZADA', outcome: 'NORMAL', isAutomatic: false, winnerId, startedAt: at, playedAt: at,
-    caromsA: aWins ? 30 : (o.loserCaroms ?? 20), caromsB: aWins ? (o.loserCaroms ?? 20) : 30,
-    innings: o.innings ?? 30, highRunA: 5, highRunB: 5,
-  });
-}
-
-/** Juega todas las partidas pendientes con jugadores de una fase: gana el de menor id (o la regla dada). */
-function playPhase(state: StateInput, phaseId: number, pick: (m: StateMatch) => number = (m) => Math.min(m.playerAId!, m.playerBId!), filter: (m: StateMatch) => boolean = () => true) {
-  for (const m of state.matches) {
-    if (m.phaseId === phaseId && m.status !== 'FINALIZADA' && m.playerAId && m.playerBId && filter(m)) play(m, pick(m));
-  }
-  return sync(state);
-}
-
-const template = (id: string) => structuredClone(TOURNAMENT_TEMPLATES.find((t) => t.id === id)!.config);
-const koMatches = (s: StateInput) => s.matches.filter((m) => m.phaseId === 2).sort((a, b) => a.order! - b.order!);
-const pair = (m: StateMatch) => [m.playerAId, m.playerBId];
 
 describe('avance: grupos → cuartos (cruce 1A-2B)', () => {
   const setup = () => planToState(buildFixture(template('grupos-eliminacion'), entrants(16), seededRng(7)));

@@ -11,6 +11,7 @@ import { HealthController } from './health/health.controller.js';
 import { MatchesModule } from './matches/matches.module.js';
 import { PlayersModule } from './players/players.module.js';
 import { PrismaModule } from './prisma/prisma.module.js';
+import { StatsModule } from './stats/stats.module.js';
 import { StorageModule } from './storage/storage.module.js';
 import { TournamentsModule } from './tournaments/tournaments.module.js';
 import { UsersModule } from './users/users.module.js';
@@ -32,6 +33,7 @@ import { UsersModule } from './users/users.module.js';
     PlayersModule,
     TournamentsModule,
     MatchesModule,
+    StatsModule,
   ],
   controllers: [HealthController],
   providers: [

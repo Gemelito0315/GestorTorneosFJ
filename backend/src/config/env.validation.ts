@@ -15,6 +15,10 @@ export interface Env {
   UPLOADS_DIR: string;
   /** URL pública con la que se sirven esos archivos. */
   PUBLIC_UPLOADS_URL: string;
+  /** Ranking de promedio general: mínimo de partidas con números (sin W.O. ni retiros). */
+  RANKING_MIN_MATCHES: number;
+  /** Lo mismo, cuando el ranking se filtra por un torneo (se juegan pocas partidas). */
+  RANKING_MIN_MATCHES_TOURNAMENT: number;
 }
 
 const DURATION = /^\d+(ms|s|m|h|d)?$/;
@@ -40,6 +44,14 @@ export function validateEnv(raw: Record<string, unknown>): Env {
   const port = Number(str('PORT') ?? 3000);
   if (!Number.isInteger(port) || port <= 0) errors.push('PORT debe ser un número');
 
+  const minMatches = (key: string, fallback: number) => {
+    const n = Number(str(key) ?? fallback);
+    if (!Number.isInteger(n) || n < 1) errors.push(`${key} debe ser un número entero mayor o igual a 1`);
+    return n;
+  };
+  const rankingMin = minMatches('RANKING_MIN_MATCHES', 5);
+  const rankingMinTournament = minMatches('RANKING_MIN_MATCHES_TOURNAMENT', 3);
+
   if (errors.length) {
     throw new Error(
       `Configuración inválida en el .env:\n  - ${errors.join('\n  - ')}`,
@@ -58,5 +70,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     TRUST_PROXY: str('TRUST_PROXY'),
     UPLOADS_DIR: str('UPLOADS_DIR') ?? 'uploads',
     PUBLIC_UPLOADS_URL: (str('PUBLIC_UPLOADS_URL') ?? `http://localhost:${port}/uploads`).replace(/\/+$/, ''),
+    RANKING_MIN_MATCHES: rankingMin,
+    RANKING_MIN_MATCHES_TOURNAMENT: rankingMinTournament,
   };
 }

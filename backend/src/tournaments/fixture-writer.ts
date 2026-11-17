@@ -2,20 +2,27 @@
  * Guarda un FixturePlan en la base de datos (fases, grupos, partidas y MatchSlots).
  * Sin NestJS: lo usan TournamentsService y los seeds. Debe llamarse dentro de una transacción.
  */
-import type { Prisma } from '../generated/prisma/client.js';
+import { Prisma } from '../generated/prisma/client.js';
 import type { FixturePlan, GroupPlan, MatchPlan, SlotPlan } from './engine/build-fixture.js';
 
 type Tx = Prisma.TransactionClient;
 
+/** Sin fixture no hay posición final (la vuelve a calcular syncTournament). */
+async function clearPlacements(tx: Tx, tournamentId: number): Promise<void> {
+  await tx.tournamentPlayer.updateMany({ where: { tournamentId }, data: { placement: Prisma.DbNull, placementRank: null } });
+}
+
 /** Borra el fixture actual (en cascada: grupos, partidas y slots). */
 export async function deleteFixture(tx: Tx, tournamentId: number): Promise<void> {
   await tx.phase.deleteMany({ where: { tournamentId } });
+  await clearPlacements(tx, tournamentId);
   await tx.tournament.update({ where: { id: tournamentId }, data: { fixtureGeneratedAt: null } });
 }
 
 /** Reemplaza el fixture del torneo por `plan`. */
 export async function writeFixture(tx: Tx, tournamentId: number, plan: FixturePlan): Promise<void> {
   await tx.phase.deleteMany({ where: { tournamentId } });
+  await clearPlacements(tx, tournamentId);
 
   const phaseIds = new Map<number, number>(); // índice de fase → id
   const groupIds = new Map<string, number>(); // "fase:grupo" → id

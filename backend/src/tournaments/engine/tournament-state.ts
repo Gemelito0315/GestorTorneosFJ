@@ -47,6 +47,8 @@ export interface StateMatch {
   order: number | null;
   /** Jornada o ronda del cuadro (informativo). */
   round?: number | null;
+  /** "Semifinal", "Jornada 2"… (informativo). */
+  roundName?: string | null;
   status: MatchStatus;
   /** Cuándo empezó / terminó (para saber si una fase ya arrancó cuando alguien se retiró). */
   startedAt?: Date | null;
@@ -66,6 +68,8 @@ export interface StateMatch {
 
 export interface StatePhase {
   id: number;
+  /** Nombre visible (informativo). */
+  name?: string;
   order: number;
   type: PhaseType;
   settings: PhaseSettings;

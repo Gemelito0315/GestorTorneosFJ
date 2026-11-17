@@ -176,6 +176,12 @@ model TournamentPlayer {
   withdrawnById  Int?
   withdrawnBy    User?     @relation("WithdrawnBy", fields: [withdrawnById], references: [id], onDelete: SetNull)
 
+  /// Posición final / fase alcanzada (Placement de engine/placement.ts). PRECALCULADA: la escribe
+  /// syncTournament() después de cada cambio de resultados (null = sin fixture todavía).
+  placement     Json?
+  /// 1 = campeón, 2 = subcampeón… (null si no aplica). Para ordenar y contar títulos.
+  placementRank Int?
+
   tournament Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   player     Player        @relation(fields: [playerId], references: [id], onDelete: Restrict)
   groups     GroupPlayer[]
