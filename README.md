@@ -26,6 +26,28 @@ docker --version
 docker info
 ```
 
+## Inicio rápido (todo desde la raíz)
+
+```bash
+npm run install:all        # instala raíz + backend + frontend
+npm run db:up              # levanta PostgreSQL y pgAdmin (Docker)
+npm --prefix backend run db:deploy   # migraciones (solo la primera vez o tras cambios)
+npm --prefix backend run db:seed     # crea el SUPER_ADMIN (solo la primera vez)
+npm run dev                # backend (:3000) + frontend (:4200) juntos, con logs en colores
+```
+
+Abre **<http://localhost:4200>**. `Ctrl + C` detiene ambos servidores.
+
+| Script de la raíz      | Qué hace                                             |
+|------------------------|------------------------------------------------------|
+| `npm run dev`          | Backend y frontend en modo desarrollo a la vez       |
+| `npm run install:all`  | `npm install` en raíz, backend y frontend            |
+| `npm run db:up` / `db:down` | Levanta / detiene Docker (los datos se conservan) |
+| `npm run build`        | Compila backend y frontend                           |
+| `npm test`             | Tests unitarios de backend y frontend                |
+
+> Si al arrancar ves `EADDRINUSE` (puerto ocupado), hay otro servidor corriendo en ese puerto. En PowerShell: `Get-NetTCPConnection -LocalPort 3000 -State Listen | % { Get-Process -Id $_.OwningProcess }`.
+
 ## 1. Configurar variables de entorno
 
 ```bash
@@ -115,11 +137,40 @@ Comandos de Prisma útiles (desde `backend/`):
 cd frontend
 npm install
 npm start                  # servidor de desarrollo: http://localhost:4200
+npm test -- --watch=false  # tests unitarios (Vitest)
 
 # Compilar y ejecutar con SSR (producción)
 npm run build
 npm run serve:ssr:frontend # http://localhost:4000
 ```
+
+- **URL de la API**: `src/environments/environment.development.ts` (`http://localhost:3000/api`) y `environment.ts` para producción (`/api`, mismo dominio detrás de un proxy).
+- **Estructura**: `core/` (sesión, interceptores, guards, layouts), `shared/` (componentes reutilizables), `features/` (`public`, `auth`, `admin`, `super-admin`, `player`).
+- **SSR**: las páginas públicas se renderizan en el servidor (SEO y carga rápida); login, cambio de contraseña y paneles se renderizan solo en el navegador (`src/app/app.routes.server.ts`).
+- **Sesión**: el token se guarda en `localStorage` (solo en el navegador). Ante un 401 se cierra la sesión y se vuelve al login; con contraseña temporal solo se puede ir a "Cambiar contraseña".
+
+| Ruta | Acceso |
+|---|---|
+| `/`, `/torneos`, `/jugadores` | Público |
+| `/login` | Sin sesión |
+| `/cambiar-contrasena` | Con sesión |
+| `/admin/**` | ADMIN y SUPER_ADMIN |
+| `/super-admin/**` | Solo SUPER_ADMIN |
+| `/mi-perfil` | Solo PLAYER |
+
+### Diseño ("Tres Bolas" + glassmorfismo)
+
+Todo el diseño se ajusta desde **dos archivos**:
+
+- `frontend/src/styles/_tokens.scss` → colores (bola roja, amarilla, paño verde azulado, tinta), tipografías (**Manrope** títulos, **Inter** texto), espaciados, radios, sombras, breakpoints y las variables del vidrio (`--glass-*`) y de las manchas de fondo (`--blob-*`).
+- `frontend/src/styles/_glass.scss` → la clase/mixin `.glass` (y `.glass--strong`, `.solid`).
+
+Reglas del efecto vidrio:
+- Vidrio en navbar, menú lateral, tarjetas, modales y login. Tablas, listados largos y estadísticas usan superficie **sólida** (`.solid`, `.table-wrap`, `.stat`) para leerse perfectamente.
+- Blur de 8 px en celular y 16 px en escritorio (rendimiento).
+- Fallbacks: fondo casi sólido si el navegador no soporta `backdrop-filter`, con `prefers-reduced-transparency` o en modo de alto contraste; sin animaciones con `prefers-reduced-motion`.
+- Para **quitar el efecto** en toda la app: añade la clase `no-glass` al `<html>` o pon `--glass-blur: 0px` y opacidades a 1 en `_tokens.scss`.
+- Contraste WCAG AA: el amarillo y el verde azulado claros son solo decorativos; para texto se usan sus variantes oscuras (`--color-yellow-ink`, `--color-teal-strong`).
 
 ## Despliegue (producción)
 
@@ -133,6 +184,12 @@ npm run serve:ssr:frontend # http://localhost:4000
   - También acepta los valores de Express como `loopback` o una lista de IPs/subredes de confianza.
   - **No** pongas `TRUST_PROXY=true` si la API es accesible directamente desde internet: cualquiera podría falsificar `X-Forwarded-For` y saltarse el límite.
 - El límite de intentos se guarda en memoria: si se ejecutan varias instancias del backend, cada una cuenta por separado (para compartirlo haría falta un almacenamiento como Redis).
+- **SSR del frontend**: Angular valida el dominio de las peticiones. Agrega tu dominio en `security.allowedHosts` de `frontend/angular.json` (o la variable `NG_ALLOWED_HOSTS`) y ajusta `apiUrl` en `frontend/src/environments/environment.ts` si la API no está en el mismo dominio bajo `/api`.
+
+## Pendientes antes de producción
+
+- [ ] **Migrar la sesión a cookie `httpOnly` con protección CSRF.** Hoy el JWT se guarda en `localStorage` y se envía como `Authorization: Bearer`; un ataque XSS podría leerlo. Con cookie `httpOnly` + `Secure` + `SameSite` el JavaScript no puede acceder al token. Implica: que el backend emita/borre la cookie (login, cambio de contraseña, nuevo endpoint de logout), que `JwtAuthGuard` lea el token de la cookie (manteniendo Bearer para Swagger si se desea), CORS con `credentials: true`, protección CSRF (token doble o cabecera personalizada verificada en el backend) y quitar `localStorage` del frontend (`core/auth/session-storage.ts`).
+- [ ] Revisar `TRUST_PROXY`, `CORS_ORIGIN`, `allowedHosts` y secretos propios del entorno (ver "Despliegue").
 
 ## Próximos pasos
 

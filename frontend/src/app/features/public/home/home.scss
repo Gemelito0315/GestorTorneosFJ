@@ -1,0 +1,99 @@
+@use 'tokens';
+
+.home {
+  gap: var(--space-6);
+}
+
+.hero {
+  padding: var(--space-6) var(--space-5);
+  border-radius: var(--radius-xl);
+
+  h1 {
+    margin-top: var(--space-3);
+    max-width: 16ch;
+  }
+
+  @include tokens.up(md) {
+    padding: var(--space-8) var(--space-7);
+  }
+}
+
+.hero__lead {
+  max-width: 52ch;
+  font-size: var(--fs-lg);
+  color: var(--color-ink-soft);
+}
+
+.section-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-bottom: var(--space-3);
+
+  h2 {
+    margin: 0;
+    font-size: var(--fs-xl);
+  }
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space-3);
+  margin: 0;
+
+  @include tokens.up(md) {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+  dd {
+    margin: 0;
+  }
+}
+
+.tournaments {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-radius: var(--radius-lg);
+
+  li {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: var(--space-2);
+    padding: var(--space-3) var(--space-4);
+    border-bottom: 1px solid var(--color-border);
+
+    &:last-child {
+      border-bottom: 0;
+    }
+    div {
+      display: flex;
+      flex-direction: column;
+    }
+    .text-muted {
+      font-size: var(--fs-sm);
+    }
+  }
+}
+
+.feature h3 {
+  font-size: var(--fs-lg);
+  margin-top: var(--space-3);
+}
+
+.feature__icon {
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  background: var(--color-teal-soft);
+  color: var(--color-teal-strong);
+}
+
+.feature p {
+  margin: 0;
+}

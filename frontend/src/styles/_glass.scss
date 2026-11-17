@@ -1,0 +1,45 @@
+// ═══════════════════════════════════════════════════════════════════════════
+//  EFECTO VIDRIO reutilizable
+//   - Clase:  <div class="glass">  /  <div class="glass glass--strong">
+//   - Mixin:  @use 'glass'; .x { @include glass.glass(); }
+//  Valores en _tokens.scss (--glass-*). Incluye fallbacks de accesibilidad.
+// ═══════════════════════════════════════════════════════════════════════════
+
+@mixin glass($strong: false) {
+  @if $strong {
+    background: var(--glass-bg-strong);
+  } @else {
+    background: var(--glass-bg);
+  }
+  border: var(--glass-border);
+  box-shadow: var(--glass-shadow);
+  -webkit-backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+  backdrop-filter: blur(var(--glass-blur)) saturate(var(--glass-saturate));
+
+  // Navegadores sin backdrop-filter → fondo casi sólido
+  @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+    background: var(--glass-bg-fallback);
+  }
+
+  // El usuario pidió menos transparencia → fondo sólido, sin blur
+  @media (prefers-reduced-transparency: reduce) {
+    background: var(--glass-bg-fallback);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+
+  // Alto contraste (Windows) → sin transparencias
+  @media (forced-colors: active) {
+    background: Canvas;
+    border: 1px solid CanvasText;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+/// Superficie sólida para tablas, listados largos y números: máxima legibilidad.
+@mixin solid {
+  background: var(--solid-bg);
+  border: 1px solid var(--color-border);
+  box-shadow: var(--shadow-sm);
+}

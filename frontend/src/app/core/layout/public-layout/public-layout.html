@@ -1,0 +1,46 @@
+<a class="skip-link" href="#contenido">Saltar al contenido</a>
+
+<header class="navbar glass">
+  <div class="container navbar__inner">
+    <app-brand />
+
+    <button
+      type="button"
+      class="btn btn--ghost btn--icon navbar__toggle"
+      [attr.aria-expanded]="menuOpen()"
+      aria-controls="menu-publico"
+      [attr.aria-label]="menuOpen() ? 'Cerrar menú' : 'Abrir menú'"
+      (click)="toggleMenu()"
+    >
+      <app-icon [name]="menuOpen() ? 'close' : 'menu'" />
+    </button>
+
+    <nav id="menu-publico" class="navbar__menu" [class.is-open]="menuOpen()" aria-label="Principal">
+      <ul class="navbar__links">
+        @for (link of links; track link.path) {
+          <li>
+            <a
+              [routerLink]="link.path"
+              routerLinkActive="is-active"
+              [routerLinkActiveOptions]="{ exact: link.exact }"
+              ariaCurrentWhenActive="page"
+              (click)="closeMenu()"
+            >{{ link.label }}</a>
+          </li>
+        }
+      </ul>
+      <app-auth-menu (click)="closeMenu()" />
+    </nav>
+  </div>
+</header>
+
+<main id="contenido" class="public-main">
+  <router-outlet />
+</main>
+
+<footer class="footer">
+  <div class="container footer__inner">
+    <span class="balls" aria-hidden="true"><i></i><i></i><i></i></span>
+    <p>© {{ year }} Tres Bandas · Gestión de torneos de billar a tres bandas</p>
+  </div>
+</footer>

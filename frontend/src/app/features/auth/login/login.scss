@@ -1,0 +1,37 @@
+// Compartido por login y cambio de contraseña
+:host {
+  display: block;
+  padding-inline: var(--space-4);
+}
+
+.auth-card {
+  width: 100%;
+  max-width: 420px;
+  margin: var(--space-5) auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.auth-card__header {
+  text-align: center;
+
+  h1 {
+    font-size: var(--fs-2xl);
+    margin: var(--space-3) 0 var(--space-1);
+  }
+  p {
+    margin: 0;
+  }
+}
+
+.auth-card__foot {
+  margin: 0;
+  font-size: var(--fs-sm);
+  text-align: center;
+}
+
+form {
+  display: flex;
+  flex-direction: column;
+}

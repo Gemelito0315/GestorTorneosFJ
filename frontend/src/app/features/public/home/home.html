@@ -1,0 +1,57 @@
+<div class="container stack home">
+  <section class="hero card">
+    <span class="balls" aria-hidden="true"><i></i><i></i><i></i></span>
+    <h1>Torneos de billar a tres bandas</h1>
+    <p class="hero__lead">
+      Sigue los torneos, consulta resultados partida a partida y descubre las estadísticas de
+      cada jugador, desde tu celular.
+    </p>
+    <div class="row">
+      <a class="btn btn--primary" routerLink="/torneos"><app-icon name="trophy" [size]="18" /> Ver torneos</a>
+      <a class="btn btn--secondary" routerLink="/jugadores"><app-icon name="users" [size]="18" /> Buscar jugadores</a>
+    </div>
+  </section>
+
+  <section aria-labelledby="stats-title">
+    <div class="section-head">
+      <h2 id="stats-title">En números</h2>
+      <span class="badge badge--warning">Datos de ejemplo</span>
+    </div>
+    <dl class="stats">
+      @for (stat of stats; track stat.label) {
+        <div class="stat">
+          <dt class="stat__label">{{ stat.label }}</dt>
+          <dd class="stat__value">{{ stat.value }}</dd>
+        </div>
+      }
+    </dl>
+  </section>
+
+  <section aria-labelledby="tournaments-title">
+    <div class="section-head">
+      <h2 id="tournaments-title">Próximos torneos</h2>
+      <span class="badge badge--warning">Datos de ejemplo</span>
+    </div>
+    <ul class="tournaments solid">
+      @for (t of tournaments; track t.name) {
+        <li>
+          <div>
+            <strong>{{ t.name }}</strong>
+            <span class="text-muted">{{ t.city }} · {{ t.dates }}</span>
+          </div>
+          <span class="badge" [class]="'badge badge--' + t.kind">{{ t.status }}</span>
+        </li>
+      }
+    </ul>
+  </section>
+
+  <section class="grid features" aria-label="Características">
+    @for (f of features; track f.title) {
+      <article class="card feature">
+        <span class="feature__icon"><app-icon [name]="f.icon" /></span>
+        <h3>{{ f.title }}</h3>
+        <p class="text-muted">{{ f.text }}</p>
+      </article>
+    }
+  </section>
+</div>

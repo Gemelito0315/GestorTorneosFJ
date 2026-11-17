@@ -1,0 +1,16 @@
+{
+  "name": "proyecto-billar",
+  "private": true,
+  "description": "Monorepo: torneos de billar a tres bandas (NestJS + Angular SSR + PostgreSQL)",
+  "scripts": {
+    "install:all": "npm install && npm --prefix backend install && npm --prefix frontend install",
+    "db:up": "docker compose up -d",
+    "db:down": "docker compose down",
+    "dev": "concurrently -k -n api,web -c blue,magenta \"npm --prefix backend run start:dev\" \"npm --prefix frontend start\"",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "test": "npm --prefix backend test && npm --prefix frontend test -- --watch=false"
+  },
+  "devDependencies": {
+    "concurrently": "^10.0.7"
+  }
+}

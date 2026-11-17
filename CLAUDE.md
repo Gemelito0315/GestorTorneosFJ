@@ -16,18 +16,21 @@ Roles:
 
 ## Commands
 
-Infrastructure (repo root):
+Repo root (`package.json` only holds `concurrently` and orchestration scripts):
 ```bash
-docker compose up -d        # PostgreSQL 16 (:5432) + pgAdmin (:5050), pgAdmin waits for postgres healthcheck
+npm run dev                 # backend start:dev + frontend ng serve together (Ctrl+C stops both)
+npm run install:all         # npm install in root, backend and frontend
+npm run db:up               # docker compose up -d: PostgreSQL 16 (:5432) + pgAdmin (:5050)
 docker compose down -v      # also deletes volumes billar_pgdata / billar_pgadmin
 ```
+When you start a dev server for verification, stop it completely when you are done (`TaskStop` on the background task). Killing only the child node process lets `nest --watch` respawn it and leaves port 3000 busy (EADDRINUSE for the owner).
 
 Backend (`cd backend`):
 ```bash
 npm run start:dev           # http://localhost:3000/api, GET /api/health checks the DB, Swagger at /api/docs
 npm run build               # nest build -> dist/
 npm test                    # Vitest unit tests (*.spec.ts)
-npx vitest run src/app.controller.spec.ts   # single file; add -t "name" for a single test
+npx vitest run src/auth/auth.service.spec.ts   # single file; add -t "name" for a single test
 npm run test:e2e            # needs docker compose up + db:seed; logs in with SUPER_ADMIN_* from .env (counts toward the 5/min login limit)
 npm run lint                # oxlint --type-aware (not ESLint)
 npm run db:migrate -- --name <name>   # prisma migrate dev
@@ -42,8 +45,8 @@ Frontend (`cd frontend`):
 npm start                   # ng serve, http://localhost:4200
 npm run build               # SSR build (outputMode: server)
 npm run serve:ssr:frontend  # runs dist/frontend/server/server.mjs on :4000
-npm test                    # ng test (@angular/build:unit-test)
-npx ng test --include src/app/app.spec.ts   # single spec
+npx ng test --watch=false   # Vitest + jsdom via @angular/build:unit-test
+npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # single spec
 ```
 
 ## Backend architecture
@@ -99,9 +102,46 @@ Tables are mapped to snake_case plurals (`@@map`), but **columns stay camelCase*
   - Deleting a creator user only nulls `Tournament.createdById`.
 - Business invariants (A ≠ B, winner ∈ {A, B}, non-negative scores) are **not** DB constraints and must be enforced in services.
 
-## Frontend
+## Frontend architecture
 
-Angular 22 with SSR (`@angular/ssr`, Express server in `src/server.ts`, server routes in `src/app/app.routes.server.ts`), SCSS, standalone components (no NgModules).
+Angular 22, zoneless (no zone.js), standalone components with signals and `OnPush`, file naming without `.component` suffix (`login.ts`, `login.html`). Every new module is built backend + frontend together.
+
+- **Layout:**
+  - `core/` holds the singletons: `api/` (shared API types and `toFriendlyError()`), `auth/`, `interceptors/`, `guards/`, `layout/` (`PublicLayout`, `PanelLayout`) and `ui/` (`ToastService`).
+  - `shared/` holds reusable components: `Icon`, `Alert`, `Modal` (native `<dialog>`), `CopyButton`, `UnderConstruction`, `Brand`.
+  - `features/{public,auth,admin,super-admin,player}` holds the pages, all lazy-loaded with `loadComponent` in `app.routes.ts`.
+- **API URL:** `environment.apiUrl`. Development uses `environment.development.ts` via `fileReplacements`. Production uses `environment.ts` = `/api`.
+- **SSR rules:**
+  - Render modes live in `app.routes.server.ts`. Public pages use `RenderMode.Server`; login, change-password and all panels use `RenderMode.Client`.
+  - Never touch `localStorage`/`window`/`document` directly. Go through `SessionStorage` (it checks `isPlatformBrowser`) or `inject(DOCUMENT)`.
+  - Public pages must render identically on server and browser. Session-dependent UI in public layouts uses `ngSkipHydration` (see `AuthMenu`).
+- **Auth flow:**
+  - `AuthService` keeps the session in signals and restores it synchronously from storage, because guards need it.
+  - `init()`, run via `provideAppInitializer`, refreshes `/auth/me`. It must not run in the constructor, because interceptors inject `AuthService` (circular DI).
+  - `authInterceptor` adds the Bearer only for URLs starting with `apiUrl`.
+  - `errorInterceptor`: a 401 (except on `/auth/login`) triggers logout and a redirect to `/login?returnUrl=…&motivo=expired`. A 403 `PASSWORD_CHANGE_REQUIRED` redirects to `/cambiar-contrasena`.
+  - Guards: `authGuard` (also enforces the forced password change), `roleGuard(...roles)` (same hierarchy as the backend via `roleSatisfies`), `guestGuard`.
+- **Panel menu:** sections per role live in `core/layout/panel-layout/panel-menu.ts`. Add new module entries there.
+- **Errors in UI:** wrap calls in try/catch and show `toFriendlyError(err)` (maps backend `code` → Spanish text, falls back to the backend `message`). Add new codes to `FRIENDLY_MESSAGES` in `core/api/api-error.ts`.
+- **Forms:** use Reactive Forms (`FormBuilder.nonNullable`).
+- **Design system:** style "Tres Bolas" + glassmorphism. All tokens are in `src/styles/_tokens.scss`; the glass mixin/classes are in `src/styles/_glass.scss`. Components can `@use 'tokens'` / `@use 'glass'` thanks to `stylePreprocessorOptions.includePaths`.
+  - Use `.glass`/`.card` for navbar, sidebar, cards, modals and the login form.
+  - Use `.solid`/`.table-wrap`/`.stat` for tables, long lists and numbers.
+  - The light yellow/teal are decorative only. For text use `--color-yellow-ink` / `--color-teal-strong` (WCAG AA).
+  - Mobile-first with `@include tokens.up(md)`.
+  - Global component classes (`.btn`, `.form-control`, `.badge`, `.table`…) live in `_components.scss`. Prefer them over per-component CSS; the component style budget warns at 6 kB.
+- **Modals:** project buttons with `<div modal-actions>…</div>`.
+
+## Pending before production (agreed with the owner)
+
+- Migrate the session from `localStorage` + Bearer to an **httpOnly cookie with CSRF protection**. This involves:
+  - the backend setting and clearing the cookie (plus a logout endpoint), with `JwtAuthGuard` reading the cookie;
+  - CORS `credentials: true`;
+  - a CSRF check;
+  - removing `SessionStorage` from the frontend.
+
+  Also listed in the README.
+- Production SSR needs the real domain in `security.allowedHosts` (`frontend/angular.json`) and `TRUST_PROXY` on the backend if it runs behind a proxy.
 
 ## Environment notes
 
@@ -109,3 +149,5 @@ Angular 22 with SSR (`@angular/ssr`, Express server in `src/server.ts`, server r
 - The pgAdmin server entry in `docker/pgadmin/servers.json` hardcodes db/user `billar`. Update it if `POSTGRES_DB`/`POSTGRES_USER` change.
 - pgAdmin rejects reserved email domains such as `.local` for `PGADMIN_EMAIL`.
 - Line endings are normalized to LF via `.gitattributes`.
+- The shell is Windows PowerShell 5.1. Its `Get-Content`/`Set-Content` default to ANSI, so they corrupt UTF-8 Spanish text (á → Ã¡). Edit files with the Edit/Write tools, never with PowerShell text replacement.
+- The login limit (5/min/IP) also applies to local automated browser/e2e runs; wait 60 s between runs that log in several times.

@@ -1,1 +1,5 @@
-/* You can add global styles to this file, and also import other style files */
+// Estilos globales. Los valores de diseño viven en src/styles/_tokens.scss
+// y el efecto vidrio en src/styles/_glass.scss.
+@use 'tokens';
+@use 'base';
+@use 'components';

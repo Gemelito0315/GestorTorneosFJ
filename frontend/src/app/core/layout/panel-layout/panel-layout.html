@@ -1,0 +1,74 @@
+<a class="skip-link" href="#contenido-panel">Saltar al contenido</a>
+
+<!-- Barra superior (solo celular) -->
+<header class="topbar glass">
+  <button
+    type="button"
+    class="btn btn--ghost btn--icon"
+    [attr.aria-expanded]="sidebarOpen()"
+    aria-controls="menu-panel"
+    [attr.aria-label]="sidebarOpen() ? 'Cerrar menú' : 'Abrir menú'"
+    (click)="toggleSidebar()"
+  >
+    <app-icon [name]="sidebarOpen() ? 'close' : 'menu'" />
+  </button>
+  <app-brand />
+</header>
+
+@if (sidebarOpen()) {
+  <div class="scrim" (click)="sidebarOpen.set(false)" aria-hidden="true"></div>
+}
+
+<aside id="menu-panel" class="sidebar glass--strong" [class.is-open]="sidebarOpen()" aria-label="Menú del panel">
+  <div class="sidebar__brand"><app-brand /></div>
+
+  <div class="sidebar__user">
+    <span class="sidebar__avatar" aria-hidden="true">{{ auth.user()?.email?.charAt(0)?.toUpperCase() }}</span>
+    <div class="sidebar__user-info">
+      <strong class="sidebar__email" [title]="auth.user()?.email">{{ auth.user()?.email }}</strong>
+      <span class="badge badge--neutral">{{ roleLabel() }}</span>
+    </div>
+  </div>
+
+  <nav class="sidebar__nav">
+    @for (section of menu(); track section.title) {
+      <p class="sidebar__section">{{ section.title }}</p>
+      <ul>
+        @for (item of section.items; track item.path) {
+          <li>
+            <a
+              [routerLink]="item.path"
+              routerLinkActive="is-active"
+              [routerLinkActiveOptions]="{ exact: item.exact ?? false }"
+              ariaCurrentWhenActive="page"
+            >
+              <app-icon [name]="item.icon" />
+              {{ item.label }}
+            </a>
+          </li>
+        }
+      </ul>
+    }
+
+    <p class="sidebar__section">Cuenta</p>
+    <ul>
+      <li>
+        <a routerLink="/cambiar-contrasena" routerLinkActive="is-active">
+          <app-icon name="key" /> Cambiar contraseña
+        </a>
+      </li>
+      <li>
+        <a routerLink="/"><app-icon name="globe" /> Ver sitio público</a>
+      </li>
+      <li>
+        <button type="button" class="sidebar__logout" (click)="auth.logout()">
+          <app-icon name="logout" /> Cerrar sesión
+        </button>
+      </li>
+    </ul>
+  </nav>
+</aside>
+
+<main id="contenido-panel" class="panel-main">
+  <router-outlet />
+</main>

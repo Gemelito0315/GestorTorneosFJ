@@ -1,0 +1,199 @@
+<header class="page-head">
+  <div>
+    <h1 class="page-title">Administradores</h1>
+    <p class="page-subtitle">Crea administradores y controla su acceso a la plataforma.</p>
+  </div>
+  <button type="button" class="btn btn--primary" (click)="openCreate()">
+    <app-icon name="plus" [size]="18" /> Nuevo administrador
+  </button>
+</header>
+
+<div class="toolbar">
+  <div class="segmented" role="group" aria-label="Filtrar por estado">
+    @for (f of filters; track f.id) {
+      <button
+        type="button"
+        class="segmented__btn"
+        [class.is-active]="filter() === f.id"
+        [attr.aria-pressed]="filter() === f.id"
+        (click)="filter.set(f.id)"
+      >
+        {{ f.label }} <span class="numeric">({{ counts()[f.id] }})</span>
+      </button>
+    }
+  </div>
+  <button type="button" class="btn btn--ghost btn--sm" (click)="load()" [disabled]="loading()">
+    <app-icon name="refresh" [size]="16" /> Actualizar
+  </button>
+</div>
+
+@if (loadError(); as err) {
+  <app-alert kind="error">{{ err.message }}</app-alert>
+} @else if (loading()) {
+  <p class="text-muted" role="status">Cargando administradores…</p>
+} @else if (visibleAdmins().length === 0) {
+  <div class="empty card">
+    <app-icon name="shield" [size]="32" />
+    <p>
+      @if (counts().all === 0) {
+        Todavía no hay administradores. Crea el primero con “Nuevo administrador”.
+      } @else {
+        No hay administradores en este filtro.
+      }
+    </p>
+  </div>
+} @else {
+  <div class="table-wrap">
+    <table class="table">
+      <caption class="visually-hidden">Lista de administradores</caption>
+      <thead>
+        <tr>
+          <th scope="col">Correo</th>
+          <th scope="col">Estado</th>
+          <th scope="col">Contraseña</th>
+          <th scope="col">Creado</th>
+          <th scope="col"><span class="visually-hidden">Acciones</span></th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (admin of visibleAdmins(); track admin.id) {
+          <tr>
+            <td class="email-cell"><strong>{{ admin.email }}</strong></td>
+            <td data-label="Estado">
+              <span class="badge" [class.badge--success]="admin.isActive" [class.badge--danger]="!admin.isActive">
+                {{ admin.isActive ? 'Activo' : 'Inactivo' }}
+              </span>
+            </td>
+            <td data-label="Contraseña">
+              @if (admin.mustChangePassword) {
+                <span class="badge badge--warning">Temporal</span>
+              } @else {
+                <span class="badge badge--neutral">Personal</span>
+              }
+            </td>
+            <td data-label="Creado" class="numeric">{{ admin.createdAt | date: 'mediumDate' }}</td>
+            <td class="actions-cell">
+              <div class="row">
+                @if (admin.isActive) {
+                  <button type="button" class="btn btn--secondary btn--sm" (click)="ask('deactivate', admin)">
+                    <app-icon name="power" [size]="16" /> Desactivar
+                  </button>
+                } @else {
+                  <button type="button" class="btn btn--success btn--sm" (click)="ask('activate', admin)">
+                    <app-icon name="power" [size]="16" /> Activar
+                  </button>
+                }
+                <button type="button" class="btn btn--ghost btn--sm" (click)="ask('reset', admin)">
+                  <app-icon name="key" [size]="16" /> Resetear contraseña
+                </button>
+              </div>
+            </td>
+          </tr>
+        }
+      </tbody>
+    </table>
+  </div>
+}
+
+<!-- Crear administrador -->
+<app-modal [open]="showCreate()" (closed)="showCreate.set(false)" title="Nuevo administrador">
+  <form id="create-admin" [formGroup]="createForm" (ngSubmit)="create()" novalidate>
+    <p class="text-muted">
+      Se generará una contraseña temporal que el administrador deberá cambiar al ingresar.
+    </p>
+    @if (createError(); as err) {
+      <app-alert kind="error" [details]="err.details">{{ err.message }}</app-alert>
+    }
+    <div class="form-field">
+      <label class="form-label" for="admin-email">Correo electrónico</label>
+      <input
+        id="admin-email"
+        class="form-control"
+        type="email"
+        formControlName="email"
+        autocomplete="off"
+        inputmode="email"
+        [attr.aria-invalid]="invalidEmail()"
+      />
+      @if (invalidEmail()) {
+        <span class="form-error">Escribe un correo válido.</span>
+      }
+    </div>
+  </form>
+  <div modal-actions>
+    <button type="button" class="btn btn--ghost" (click)="showCreate.set(false)">Cancelar</button>
+    <button type="submit" form="create-admin" class="btn btn--primary" [disabled]="creating()">
+      {{ creating() ? 'Creando…' : 'Crear administrador' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Confirmación de acciones -->
+<app-modal
+  [open]="!!pending()"
+  (closed)="pending.set(null)"
+  [title]="
+    pending()?.kind === 'deactivate'
+      ? '¿Desactivar administrador?'
+      : pending()?.kind === 'activate'
+        ? '¿Activar administrador?'
+        : '¿Resetear contraseña?'
+  "
+>
+  @if (pending(); as action) {
+    <p>
+      @switch (action.kind) {
+        @case ('deactivate') {
+          <strong>{{ action.admin.email }}</strong> perderá el acceso de inmediato, aunque tenga
+          la sesión abierta. Podrás volver a activarlo cuando quieras.
+        }
+        @case ('activate') {
+          <strong>{{ action.admin.email }}</strong> podrá volver a ingresar con su contraseña.
+        }
+        @case ('reset') {
+          Se generará una nueva contraseña temporal para <strong>{{ action.admin.email }}</strong>.
+          Su contraseña actual dejará de funcionar y se cerrarán sus sesiones abiertas.
+        }
+      }
+    </p>
+  }
+  <div modal-actions>
+    <button type="button" class="btn btn--ghost" (click)="pending.set(null)">Cancelar</button>
+    <button
+      type="button"
+      class="btn"
+      [class.btn--danger]="pending()?.kind !== 'activate'"
+      [class.btn--success]="pending()?.kind === 'activate'"
+      [disabled]="busy()"
+      (click)="confirm()"
+    >
+      {{ busy() ? 'Procesando…' : 'Confirmar' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Contraseña temporal (se muestra UNA sola vez) -->
+<app-modal
+  [open]="!!credential()"
+  [dismissible]="false"
+  (closed)="closeCredential()"
+  [title]="credential()?.title ?? ''"
+>
+  @if (credential(); as cred) {
+    <app-alert kind="warning">
+      Copia esta contraseña ahora y entrégasela a <strong>{{ cred.email }}</strong> por un canal
+      seguro. <strong>No se volverá a mostrar.</strong>
+    </app-alert>
+    <div class="credential">
+      <span class="credential__label">Contraseña temporal</span>
+      <code class="credential__value">{{ cred.password }}</code>
+      <app-copy-button [text]="cred.password" />
+    </div>
+    <p class="text-muted credential__hint">
+      Al ingresar por primera vez, el sistema le pedirá crear una contraseña personal.
+    </p>
+  }
+  <div modal-actions>
+    <button type="button" class="btn btn--primary" (click)="closeCredential()">Ya la copié</button>
+  </div>
+</app-modal>
