@@ -55,44 +55,8 @@
   }
 }
 
-.upcoming {
-  display: grid;
-  gap: var(--space-3);
-
-  @include tokens.up(md) {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-.upcoming__item {
-  display: flex;
-  gap: var(--space-3);
-  padding: var(--space-4);
-  border-radius: var(--radius-lg);
-
-  h2 {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: var(--space-2);
-    margin: 0 0 var(--space-1);
-    font-size: var(--fs-lg);
-  }
-  p {
-    margin: 0;
-    font-size: var(--fs-sm);
-  }
-}
-
-.upcoming__icon {
-  display: inline-grid;
-  place-items: center;
-  flex-shrink: 0;
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--color-teal-soft);
-  color: var(--color-teal-strong);
+.profile__actions {
+  margin-top: var(--space-3);
 }
 
 .not-found h1 {

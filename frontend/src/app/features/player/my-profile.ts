@@ -8,11 +8,12 @@ import { AuthService } from '../../core/auth/auth.service';
 import { Alert } from '../../shared/alert/alert';
 import { Icon } from '../../shared/icon/icon';
 import { PlayerAvatar } from '../../shared/player-avatar/player-avatar';
+import { PlayerStatsPanel } from '../stats/player-stats-panel';
 
-/** Panel del jugador: su ficha y enlace a su perfil público. */
+/** Panel del jugador: su ficha, sus estadísticas completas y enlace a su perfil público. */
 @Component({
   selector: 'app-my-profile',
-  imports: [RouterLink, Alert, Icon, PlayerAvatar],
+  imports: [RouterLink, Alert, Icon, PlayerAvatar, PlayerStatsPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <h1 class="page-title">Mi perfil</h1>
@@ -31,8 +32,8 @@ import { PlayerAvatar } from '../../shared/player-avatar/player-avatar';
       </section>
       <p class="text-muted hint">
         ¿Tu nombre, ciudad o foto no son correctos? Pídele a un administrador que los actualice.
-        Muy pronto verás aquí tus estadísticas, torneos e historial de partidas.
       </p>
+      <app-player-stats-panel class="stats" [playerId]="p.id" mode="local" />
     } @else if (error(); as err) {
       <app-alert kind="error">{{ err.message }}</app-alert>
     } @else {
@@ -51,14 +52,25 @@ import { PlayerAvatar } from '../../shared/player-avatar/player-avatar';
     @media (min-width: 768px) {
       .mine { flex-direction: row; text-align: left; }
     }
-    .mine__info h2 { margin: 0 0 var(--space-1); }
+    .mine__info {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: var(--space-2);
+    }
+    @media (min-width: 768px) {
+      .mine__info { align-items: flex-start; }
+    }
+    .mine__info h2 { margin: 0; }
     .mine__city {
+      margin: 0;
       display: inline-flex;
       align-items: center;
       gap: var(--space-1);
       color: var(--color-muted);
     }
     .hint { max-width: 640px; margin-top: var(--space-4); font-size: var(--fs-sm); }
+    .stats { margin-top: var(--space-6); }
   `,
 })
 export class MyProfile {

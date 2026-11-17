@@ -12,5 +12,7 @@ export const serverRoutes: ServerRoute[] = [
   { path: 'torneos/:id', renderMode: RenderMode.Server },
   { path: 'jugadores', renderMode: RenderMode.Server },
   { path: 'jugadores/:id', renderMode: RenderMode.Server },
+  { path: 'jugadores/:id/comparar', renderMode: RenderMode.Server },
+  { path: 'ranking', renderMode: RenderMode.Server },
   { path: '**', renderMode: RenderMode.Client },
 ];

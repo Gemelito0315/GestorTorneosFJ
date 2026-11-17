@@ -20,6 +20,7 @@ export class PublicLayout {
     { path: '/', label: 'Inicio', exact: true },
     { path: '/torneos', label: 'Torneos', exact: false },
     { path: '/jugadores', label: 'Jugadores', exact: false },
+    { path: '/ranking', label: 'Ranking', exact: false },
   ];
 
   protected toggleMenu() {

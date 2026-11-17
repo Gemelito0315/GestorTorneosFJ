@@ -1,0 +1,122 @@
+<div class="container">
+  @if (player(); as p) {
+    <a class="back" [routerLink]="['/jugadores', p.id]"><app-icon name="chevron-left" [size]="16" /> {{ p.name }}</a>
+
+    @if (opponentId()) {
+      @if (h2h(); as d) {
+        <h1 class="page-title">Cara a cara</h1>
+        <section class="duel card" aria-label="Marcador">
+          @for (side of [d.a, d.b]; track side.player.id; let first = $first) {
+            <a class="duel__player" [class.duel__player--b]="!first" [routerLink]="['/jugadores', side.player.id]">
+              <app-player-avatar [name]="side.player.name" [photoUrl]="side.player.photoUrl" [size]="64" [decorative]="true" />
+              <strong>{{ side.player.name }}</strong>
+              <span class="text-muted">{{ side.player.city }}</span>
+            </a>
+            @if (first) {
+              <div class="duel__score">
+                <span class="duel__wins numeric" [attr.aria-label]="d.a.stats.won + ' victorias contra ' + d.b.stats.won">
+                  {{ d.a.stats.won }}<span aria-hidden="true">–</span>{{ d.b.stats.won }}
+                </span>
+                <span class="text-muted duel__meta numeric">
+                  {{ d.played }} {{ d.played === 1 ? 'partida' : 'partidas' }}
+                  @if (d.draws) { · {{ d.draws }} {{ d.draws === 1 ? 'empate' : 'empates' }} }
+                </span>
+              </div>
+            }
+          }
+        </section>
+
+        @if (d.played === 0) {
+          <section class="empty card">
+            <app-icon name="users" [size]="32" />
+            <p>Todavía no se han enfrentado.</p>
+          </section>
+        } @else {
+          <section class="compare solid" aria-labelledby="h-compare">
+            <h2 id="h-compare" class="visually-hidden">Estadísticas en sus enfrentamientos</h2>
+            <table class="compare__table">
+              <thead>
+                <tr>
+                  <th scope="col">{{ d.a.player.name }}</th>
+                  <th scope="col"><span class="visually-hidden">Estadística</span></th>
+                  <th scope="col">{{ d.b.player.name }}</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of rows(); track r.label) {
+                  <tr>
+                    <td class="numeric" [class.is-better]="r.better === 'a'">{{ r.a }}</td>
+                    <th scope="row">{{ r.label }}</th>
+                    <td class="numeric" [class.is-better]="r.better === 'b'">{{ r.b }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+            <p class="compare__note text-muted">Solo partidas entre los dos. Sin W.O., retiros, ventaja de hándicap ni desempates en los números.</p>
+          </section>
+
+          @if (matches(); as page) {
+            <section aria-labelledby="h-matches">
+              <h2 id="h-matches" class="section-title">Partidas entre ellos</h2>
+              <app-match-history-list [items]="page.items" />
+              <app-pagination [page]="page.page" [totalPages]="page.totalPages" queryParam="pagina" />
+            </section>
+          }
+        }
+
+        <p class="change">
+          <a class="btn btn--ghost btn--sm" [routerLink]="[]" [queryParams]="{ con: null, pagina: null }">
+            <app-icon name="refresh" [size]="16" /> Comparar con otro jugador
+          </a>
+        </p>
+      } @else if (h2hError(); as err) {
+        <app-alert kind="error">{{ err.message }}</app-alert>
+      } @else {
+        <p class="text-muted" role="status">Cargando cara a cara…</p>
+      }
+    } @else {
+      <h1 class="page-title">Comparar a {{ p.name }}</h1>
+      <p class="page-subtitle">Elige el rival para ver sus enfrentamientos.</p>
+
+      <form class="search card" role="search" method="get" (submit)="onSearch($event)">
+        <label class="search__field">
+          <span class="visually-hidden">Nombre del rival</span>
+          <app-icon name="search" [size]="18" />
+          <input
+            class="form-control"
+            type="search"
+            name="q"
+            placeholder="Nombre del rival"
+            autocomplete="off"
+            enterkeyhint="search"
+            [value]="searchText()"
+            (input)="onType($event)"
+          />
+        </label>
+        <button type="submit" class="btn btn--primary">Buscar</button>
+      </form>
+
+      <ul class="candidates">
+        @for (c of candidates(); track c.id) {
+          <li>
+            <a class="candidate solid" [routerLink]="[]" [queryParams]="{ con: c.id, q: null }">
+              <app-player-avatar [name]="c.name" [photoUrl]="c.photoUrl" [size]="40" [decorative]="true" />
+              <span><strong>{{ c.name }}</strong><br /><span class="text-muted">{{ c.city }}</span></span>
+              <app-icon name="chevron-right" [size]="18" />
+            </a>
+          </li>
+        } @empty {
+          <li class="text-muted">No encontramos jugadores con ese nombre.</li>
+        }
+      </ul>
+    }
+  } @else if (notFound()) {
+    <section class="empty card">
+      <app-icon name="user" [size]="32" />
+      <h1>Jugador no encontrado</h1>
+      <a class="btn btn--primary btn--sm" routerLink="/jugadores">Buscar jugadores</a>
+    </section>
+  } @else {
+    <p class="text-muted" role="status">Cargando…</p>
+  }
+</div>

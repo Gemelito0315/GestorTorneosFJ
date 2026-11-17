@@ -1,0 +1,95 @@
+<div class="container">
+  <header>
+    <h1 class="page-title">Ranking</h1>
+    <p class="page-subtitle">Los mejores números de los torneos. Sin W.O., retiros, ventaja de hándicap ni tiros de desempate.</p>
+  </header>
+
+  <nav class="tabs segmented" aria-label="Tipo de ranking">
+    @for (t of tabs; track t.key) {
+      <a
+        class="segmented__btn"
+        [class.is-active]="t.key === tab().key"
+        [attr.aria-current]="t.key === tab().key ? 'page' : null"
+        [routerLink]="[]"
+        [queryParams]="{ tipo: t.key === 'promedio' ? null : t.key, pagina: null }"
+        queryParamsHandling="merge"
+      >{{ t.label }}</a>
+    }
+  </nav>
+
+  <form class="filters card" method="get" action="/ranking" (submit)="onSubmit($event)">
+    @if (tab().key !== 'promedio') {
+      <input type="hidden" name="tipo" [value]="tab().key" />
+    }
+    <label class="filters__field">
+      <span class="form-label">Torneo</span>
+      <select class="form-control" name="torneo" (change)="onFilter($event)">
+        <option value="" [selected]="!tournamentId()">Todos los torneos</option>
+        @for (t of tournaments(); track t.id) {
+          <option [value]="t.id" [selected]="t.id === tournamentId()">{{ t.name }}</option>
+        }
+      </select>
+    </label>
+    <label class="filters__field">
+      <span class="form-label">Ciudad</span>
+      <select class="form-control" name="ciudad" (change)="onFilter($event)">
+        <option value="" [selected]="!ciudad()">Todas las ciudades</option>
+        @for (c of cities(); track c.name) {
+          <option [value]="c.name" [selected]="c.name === ciudad()">{{ c.name }}</option>
+        }
+      </select>
+    </label>
+    <!-- Con JavaScript filtra al cambiar; el botón sirve sin JavaScript (no usar <noscript>: rompe la hidratación) -->
+    <button type="submit" class="btn btn--secondary">Filtrar</button>
+  </form>
+
+  @if (error(); as err) {
+    <app-alert kind="error">{{ err.message }}</app-alert>
+  } @else if (ranking(); as r) {
+    <h2 class="list-title">{{ tab().title }}</h2>
+    @if (r.minMatches) {
+      <p class="hint text-muted">
+        <app-icon name="info" [size]="14" /> Solo jugadores con al menos {{ r.minMatches }} partidas con números{{ tournamentId() ? ' en este torneo' : '' }}.
+      </p>
+    }
+
+    @if (r.items.length === 0) {
+      <div class="empty card">
+        <app-icon name="bar-chart" [size]="32" />
+        <p>Todavía no hay jugadores en este ranking{{ r.minMatches ? ' (nadie llega al mínimo de partidas)' : '' }}.</p>
+      </div>
+    } @else {
+      <ol class="ranking" [class.is-loading]="loading()">
+        @for (i of r.items; track i.player.id) {
+          <li class="row-item solid">
+            <span class="pos numeric" [class.pos--top]="i.position <= 3">{{ i.position }}</span>
+            <a class="who" [routerLink]="['/jugadores', i.player.id]">
+              <app-player-avatar [name]="i.player.name" [photoUrl]="i.player.photoUrl" [size]="40" [decorative]="true" />
+              <span class="who__text">
+                <strong>{{ i.player.name }}</strong>
+                <span class="text-muted who__sub">
+                  @switch (r.type) {
+                    @case ('PROMEDIO') { {{ i.player.city }} · {{ i.matches }} partidas }
+                    @default { vs {{ i.match?.opponent?.name }} · {{ i.match?.tournament?.name }} }
+                  }
+                </span>
+              </span>
+            </a>
+            <span class="value numeric">
+              @if (r.type === 'SERIE') {
+                <strong>{{ i.highRun }}</strong>
+                <small class="text-muted">serie</small>
+              } @else {
+                <strong>{{ fmt(i.average) }}</strong>
+                <small class="text-muted">{{ i.caroms }}/{{ i.innings }}</small>
+              }
+            </span>
+          </li>
+        }
+      </ol>
+      <app-pagination [page]="r.page" [totalPages]="r.totalPages" queryParam="pagina" />
+    }
+  } @else {
+    <p class="text-muted" role="status">Cargando ranking…</p>
+  }
+</div>

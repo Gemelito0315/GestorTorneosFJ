@@ -10,20 +10,17 @@
           <a class="profile__city" [routerLink]="['/jugadores']" [queryParams]="{ ciudad: p.city }">
             <app-icon name="map-pin" [size]="16" /> {{ p.city }}
           </a>
+          <div class="profile__actions">
+            <a class="btn btn--secondary btn--sm" [routerLink]="['/jugadores', p.id, 'comparar']">
+              <app-icon name="users" [size]="16" /> Comparar con…
+            </a>
+          </div>
         </div>
       </header>
 
-      <section class="upcoming" aria-label="Próximamente">
-        @for (s of upcoming; track s.title) {
-          <div class="upcoming__item solid">
-            <span class="upcoming__icon"><app-icon [name]="s.icon" /></span>
-            <div>
-              <h2>{{ s.title }} <span class="badge badge--warning">Próximamente</span></h2>
-              <p class="text-muted">{{ s.text }}</p>
-            </div>
-          </div>
-        }
-      </section>
+      @if (playerId(); as pid) {
+        <app-player-stats-panel [playerId]="pid" [torneo]="torneo()" [pagina]="pagina()" mode="url" />
+      }
     </article>
   } @else if (notFound()) {
     <section class="empty card not-found">

@@ -39,6 +39,7 @@ npm run db:seed             # idempotent SUPER_ADMIN seed (never overwrites an e
 npm run db:seed:demo        # 6 demo players (3 with accounts, temp passwords printed once); refuses NODE_ENV=production
 npm run db:seed:tournaments # 16 demo players + 2 demo tournaments (groups+KO EN_CURSO, 6-player KO PROGRAMADO); idempotent
 npm run db:seed:results     # Copa Demo: all group results + quarters, semifinal P5 EN_JUEGO (same operations as the API); idempotent
+npm run db:backfill-placements  # runs syncTournament on every tournament with a fixture to fill TournamentPlayer.placement; idempotent, safe in production
 npm run db:deploy           # prisma migrate deploy
 npm run db:studio
 ```
@@ -190,13 +191,38 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
     - `admin/matches/result-page` (`/admin/partidas/:id?volver=`): mobile result form.
   - The public tournament detail reloads every 60 s in the browser while EN_CURSO.
 
+### Player stats (`src/stats/`)
+
+- **Public endpoints:** `GET /players/:id/stats`, `GET /players/:id/matches?tournamentId=&opponentId=&page=&limit=`, `GET /players/:id/head-to-head/:opponentId` and `GET /stats/ranking?type=PROMEDIO|PARTICULAR|SERIE&tournamentId=&city=`.
+- **One definition of what counts:** `playerMatchRows()` in `player-match-rows.ts` is a SQL subquery with one row per player and match. Every stats query (profile, history, head-to-head, ranking) builds on it, so the numbers match everywhere. It mirrors `computeStats()` in `standings.ts`:
+  - only `FINALIZADA` matches with both players, in public tournaments (not BORRADOR);
+  - result G/E/P like the standings: a draw is `NORMAL` without a winner, and anything else without a win is a loss;
+  - `withStats` (caroms, innings, average, high run) is only `NORMAL` with numbers. W.O. and withdrawals count for played/won/lost only;
+  - `caromsA/B` are real caroms, so the handicap advantage never enters, and `tiebreakA/B` are never summed.
+
+  If you change what counts, change `playerMatchRows()` and `computeStats()` together. The e2e test `test/stats.e2e-spec.ts` checks that per-phase stats equal the standings rows.
+- **Everything is aggregated in PostgreSQL** (`GROUP BY`, `DISTINCT ON`, `RANK()`), never by loading all matches into memory. `stats-math.ts` only sums a few already-aggregated rows (one per phase played) and rounds the average exactly like the standings (3 decimals).
+- **Best single-match average** order: exact ratio, then more caroms, then most recent (`BEST_MATCH_ORDER` in SQL = `compareBestMatch()` in TS). **High run:** run, then most recent.
+- **Ranking:**
+  - one row per player with their best mark;
+  - `PROMEDIO` requires a minimum of matches **with numbers**: `RANKING_MIN_MATCHES` (default 5), or `RANKING_MIN_MATCHES_TOURNAMENT` (default 3) when filtered by tournament. Both are validated in `env.validation.ts`;
+  - exact ties share the position (`RANK()`).
+- **Final placement is precalculated** (decided by the owner): `TournamentPlayer.placement` (Json `Placement`) + `placementRank`.
+  - Why: it depends on the whole tournament logic (withdrawals, vacant places, manual tiebreaks, third place), so computing it per profile visit would load every tournament the player played.
+  - `engine/placement.ts` `computePlacements(input, state)` is pure and unit-tested.
+  - `syncTournament()` writes only the rows that change, after every result change. `deleteFixture`/`writeFixture` clear it.
+  - Kinds: `CAMPEON | SUBCAMPEON | TERCERO | CUARTO | ELIMINADO | POSICION | RETIRADO | EN_COMPETENCIA`.
+  - Knockout: losing a round of N players gives rank N/2 + 1. A league or single group as the last phase: 1º–3º are podium, the rest `POSICION`. Several groups as the last phase: position inside the group, no global rank.
+- **Engine test helpers:** `engine/state-testing.ts` (`planToState`, `play`, `playPhase`, `sync`…), shared by `results.spec.ts` and `placement.spec.ts`.
+- **Indexes:** the per-player queries use `matches_playerAId_idx`/`matches_playerBId_idx` (BitmapOr). No extra index was needed.
+
 ## Data model (`backend/prisma/schema.prisma`)
 
 Tables are mapped to snake_case plurals (`@@map`), but **columns stay camelCase**, so raw SQL needs quotes: `SELECT "mustChangePassword" FROM users`.
 
 - `User` ↔ `Player` is an optional 1:1, with the FK `User.playerId` on the user side. Players can exist without login accounts. `Player.photoKey` holds a storage key, not a URL.
 - When `prisma migrate dev` proposes DROP+ADD for a rename, use `--create-only` and hand-edit the SQL (`RENAME COLUMN`, backfill, then `SET NOT NULL`). Then check that `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` is empty.
-- `Tournament` → `TournamentPlayer` (enrollment; holds per-tournament `seed` and `targetPoints` handicap) → `GroupPlayer` (group membership).
+- `Tournament` → `TournamentPlayer` (enrollment; holds per-tournament `seed` and `targetPoints` handicap, plus the precalculated `placement`/`placementRank`) → `GroupPlayer` (group membership).
 - `Tournament` → `Phase` (ordered by `order`, typed `GRUPOS | TODOS_CONTRA_TODOS | ELIMINACION`) → `Group` → `Match`.
 - `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished `NORMAL` match means a draw. Results also carry `outcome`, `isAutomatic`, `tiebreakA/B`, `startedAt`, and an audit trail in `MatchResultLog`. Manual tie orders live in `StandingTiebreak`.
 - Match origins: `MatchSlot` (one per side, unique `[matchId, side]`) with `sourceType` PLAYER | GROUP_POSITION | STANDING | QUALIFIER | MATCH_WINNER | MATCH_LOSER and a display `label`. To find where a match's winner goes, query the slots with `sourceMatchId = match.id`. (This replaced the old `nextMatchId`/`nextMatchSlot`.)
@@ -251,6 +277,14 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - The editor validates through `POST /tournaments/validate-config` with a 400 ms debounce and ignores stale responses.
   - Inputs: `playerCount` = real enrollments; `defaultTestPlayers` = example size for the wizard.
 - **Component tests with `httpResource`:** call `fixture.detectChanges(); TestBed.tick();`, then flush **every** pending request, and only then `await fixture.whenStable()`. Awaiting stability with requests still pending hangs until timeout (see `players-search.spec.ts`).
+- **Stats UI** (`features/stats/`):
+  - `stats-api.ts`: types, URLs and labels.
+  - `ui/`: `StatTiles`, `AverageChart` (own SVG, single series, tooltip, hidden table), `MatchHistoryList`, `TournamentResults`.
+  - `PlayerStatsPanel` combines them. With `mode="url"` the history filter and page live in `?torneo=&pagina=` (public profile, SSR). With `mode="local"` they are signals (`/mi-perfil`).
+  - Public pages: `/jugadores/:id/comparar?con=&q=` (`HeadToHeadPage`) and `/ranking?tipo=&torneo=&ciudad=&pagina=`.
+- **Hydration gotchas found while building stats:**
+  - Never put markup inside `<noscript>`: the browser keeps it as text and hydration fails (NG0500). For forms that must work without JS, use a real submit button and handle `(submit)`.
+  - A `<table>` ignores `.visually-hidden`'s 1px width and causes horizontal scroll. Wrap it in a `<div class="visually-hidden">`.
 - **Design system:** style "Tres Bolas" + glassmorphism. All tokens are in `src/styles/_tokens.scss`; the glass mixin/classes are in `src/styles/_glass.scss`. Components can `@use 'tokens'` / `@use 'glass'` thanks to `stylePreprocessorOptions.includePaths`.
   - Use `.glass`/`.card` for navbar, sidebar, cards, modals and the login form.
   - Use `.solid`/`.table-wrap`/`.stat` for tables, long lists and numbers.
@@ -258,6 +292,10 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - Mobile-first with `@include tokens.up(md)`.
   - Global component classes (`.btn`, `.form-control`, `.badge`, `.table`…) live in `_components.scss`. Prefer them over per-component CSS; the component style budget warns at 6 kB.
 - **Modals:** project buttons with `<div modal-actions>…</div>`.
+
+## Future improvements (agreed with the owner)
+
+- Let the SUPER_ADMIN change the ranking minimum of matches (`RANKING_MIN_MATCHES` / `RANKING_MIN_MATCHES_TOURNAMENT`) from the panel instead of env vars. This needs a settings table and cache invalidation.
 
 ## Pending before production (agreed with the owner)
 

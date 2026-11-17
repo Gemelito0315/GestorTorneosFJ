@@ -13,14 +13,18 @@ import { toFriendlyError } from '../../../core/api/api-error';
 import type { PublicPlayer } from '../../../core/api/api.types';
 import { SeoService } from '../../../core/seo/seo.service';
 import { Alert } from '../../../shared/alert/alert';
-import { Icon, IconName } from '../../../shared/icon/icon';
+import { Icon } from '../../../shared/icon/icon';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { PLAYERS_URL } from '../../players/players-api';
+import { PlayerStatsPanel } from '../../stats/player-stats-panel';
 
-/** Perfil público de un jugador (SSR). Nunca muestra email ni datos de cuenta. */
+/**
+ * Perfil público de un jugador (SSR): datos, estadísticas, torneos, evolución del promedio e
+ * historial. Nunca muestra email ni datos de cuenta.
+ */
 @Component({
   selector: 'app-player-profile',
-  imports: [RouterLink, Alert, Icon, PlayerAvatar],
+  imports: [RouterLink, Alert, Icon, PlayerAvatar, PlayerStatsPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './player-profile.html',
   styleUrl: './player-profile.scss',
@@ -32,8 +36,11 @@ export class PlayerProfile {
 
   /** Parámetro :id de la ruta (withComponentInputBinding) */
   readonly id = input.required<string>();
+  /** Historial: ?torneo=&pagina= (enlaces reales, también sin JavaScript) */
+  readonly torneo = input<string>();
+  readonly pagina = input<string>();
 
-  private readonly playerId = computed(() => {
+  protected readonly playerId = computed(() => {
     const n = Number(this.id());
     return Number.isInteger(n) && n > 0 ? n : null;
   });
@@ -52,12 +59,6 @@ export class PlayerProfile {
     const error = this.player.error();
     return error && !this.notFound() ? toFriendlyError(error) : null;
   });
-
-  protected readonly upcoming: { icon: IconName; title: string; text: string }[] = [
-    { icon: 'bar-chart', title: 'Estadísticas', text: 'Promedio general, mayor serie, partidas ganadas y perdidas.' },
-    { icon: 'trophy', title: 'Torneos', text: 'Torneos en los que ha participado y su posición final.' },
-    { icon: 'list', title: 'Historial de partidas', text: 'Cada partida con rival, carambolas, entradas y promedio.' },
-  ];
 
   constructor() {
     effect(() => {

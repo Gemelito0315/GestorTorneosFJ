@@ -270,12 +270,28 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
 
 Requiere haber corrido antes `db:seed:tournaments`.
 
+### Estadísticas y ranking
+
+Todo es público (con SSR para buscadores) y pensado primero para celular.
+
+- **Perfil del jugador** (`/jugadores/:id`) y **Mi perfil** del PLAYER:
+  - PJ, PG, PE, PP, % de victorias, carambolas, entradas, **promedio general** (carambolas ÷ entradas) y títulos.
+  - **Mejor promedio particular** (el mejor promedio en una sola partida) y **mayor serie**, con el rival y el torneo.
+  - Gráfico de la evolución del promedio por torneo.
+  - Torneos jugados con su **posición final** (campeón, subcampeón, semifinal, eliminado en grupos, retirado…) y sus números en cada torneo.
+  - Historial de partidas paginado, filtrable por torneo (`?torneo=&pagina=`).
+- **Cara a cara** (`/jugadores/:id/comparar?con=:otro`, botón "Comparar con…" en el perfil): victorias de cada uno y sus estadísticas solo en esos enfrentamientos.
+- **Ranking** (`/ranking?tipo=promedio|particular|serie&torneo=&ciudad=`): mejores promedios generales, mejores promedios en una partida y mayores series (una fila por jugador con su mejor marca).
+  - El ranking de promedio general exige un mínimo de partidas **con números**: `RANKING_MIN_MATCHES` (por defecto 5) y `RANKING_MIN_MATCHES_TOURNAMENT` (por defecto 3, al filtrar por torneo) en el `.env`.
+- **Qué cuenta**: lo mismo que en las tablas de posiciones. Los W.O. y los retiros cuentan para PJ/PG/PP, pero **no** para carambolas, entradas, promedio ni serie. La ventaja del hándicap y los tiros de desempate nunca cuentan.
+- La posición final de cada jugador en cada torneo se guarda y se recalcula sola después de cada resultado. Si actualizas una base que ya tenía torneos, ejecuta una vez `npm --prefix backend run db:backfill-placements`.
+
 ## Despliegue (producción)
 
 - Define `NODE_ENV=production`. Swagger queda **desactivado** salvo que pongas `SWAGGER_ENABLED=true`.
 - Usa un `JWT_SECRET` propio de ese entorno (largo y aleatorio) y contraseñas distintas a las de desarrollo.
 - Ajusta `CORS_ORIGIN` al dominio real del frontend (admite varios separados por coma).
-- Aplica las migraciones con `npm run db:deploy` (nunca `migrate dev` en producción).
+- Aplica las migraciones con `npm run db:deploy` (nunca `migrate dev` en producción). Si la base ya tenía torneos al llegar la migración de posiciones finales, ejecuta una vez `npm run db:backfill-placements`.
 - **Proxy / balanceador ("trust proxy")**: si el backend está detrás de un proxy inverso o balanceador (Nginx, Traefik, un load balancer del proveedor cloud, Cloudflare…), todas las peticiones llegan con la IP del proxy. Sin configurarlo, el límite de intentos de login por IP bloquearía a **todos** los usuarios a la vez. Configura la variable `TRUST_PROXY` para que Express lea la IP real de la cabecera `X-Forwarded-For`:
   - `TRUST_PROXY=1` → hay exactamente **un** proxy delante (lo más habitual).
   - `TRUST_PROXY=2` → dos saltos (p. ej. Cloudflare + Nginx).
@@ -292,4 +308,4 @@ Requiere haber corrido antes `db:seed:tournaments`.
 
 ## Próximos pasos
 
-- Estadísticas e historial por jugador (perfil público y "Mi perfil").
+- Que el SUPER_ADMIN pueda cambiar desde el panel el mínimo de partidas del ranking (hoy son variables de entorno).

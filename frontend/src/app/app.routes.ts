@@ -47,6 +47,17 @@ export const routes: Routes = [
           import('./features/public/players/player-profile').then((m) => m.PlayerProfile),
       },
       {
+        path: 'jugadores/:id/comparar',
+        title: title('Cara a cara'),
+        loadComponent: () =>
+          import('./features/public/players/head-to-head').then((m) => m.HeadToHeadPage),
+      },
+      {
+        path: 'ranking',
+        title: title('Ranking'),
+        loadComponent: () => import('./features/public/ranking/ranking').then((m) => m.RankingPageComponent),
+      },
+      {
         path: 'login',
         title: title('Ingresar'),
         canActivate: [guestGuard],
