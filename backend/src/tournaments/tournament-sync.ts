@@ -62,6 +62,7 @@ export function toStateInput(row: StateRow): StateInput {
       name: p.player.name,
       seed: p.seed,
       withdrawn: p.withdrawnAt !== null,
+      withdrawnAt: p.withdrawnAt,
     })),
     phases: row.phases.map((ph) => ({
       id: ph.id,
@@ -82,6 +83,8 @@ export function toStateInput(row: StateRow): StateInput {
         order: m.order,
         round: m.round,
         status: m.status,
+        startedAt: m.startedAt,
+        playedAt: m.playedAt,
         outcome: m.outcome,
         isAutomatic: m.isAutomatic,
         playerAId: m.playerAId,

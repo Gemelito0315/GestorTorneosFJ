@@ -48,6 +48,9 @@ export interface StateMatch {
   /** Jornada o ronda del cuadro (informativo). */
   round?: number | null;
   status: MatchStatus;
+  /** Cuándo empezó / terminó (para saber si una fase ya arrancó cuando alguien se retiró). */
+  startedAt?: Date | null;
+  playedAt?: Date | null;
   outcome: Outcome | null;
   isAutomatic: boolean;
   playerAId: number | null;
@@ -74,6 +77,8 @@ export interface StateEnrollment {
   name: string;
   seed: number | null;
   withdrawn: boolean;
+  /** Cuándo se retiró (null = no se retiró). Sin fecha se toma como "antes de todo". */
+  withdrawnAt?: Date | null;
 }
 
 export interface StateInput {
@@ -153,6 +158,24 @@ export function computeTournamentState(input: StateInput): TournamentState {
   );
 
   const phases = [...input.phases].sort((a, b) => a.order - b.order);
+
+  /** Cuándo empezó una fase: la primera partida jugada a mano o en juego (null = no empezó). */
+  const phaseStart = (phaseId: number): number | null => {
+    const times = input.matches
+      .filter((m) => m.phaseId === phaseId && (isManuallyFinished(m) || m.status === 'EN_JUEGO'))
+      .map((m) => (m.startedAt ?? m.playedAt ?? new Date(0)).getTime());
+    return times.length ? Math.min(...times) : null;
+  };
+  /** ¿Se retiró antes de que empezara la fase siguiente a `phase`? (sin fase siguiente: no) */
+  const withdrewBeforeNext = (phase: StatePhase, playerId: number): boolean => {
+    const e = enrollment.get(playerId);
+    if (!e?.withdrawn) return false;
+    const next = phases.find((p) => p.order === phase.order + 1);
+    if (!next) return false;
+    const start = phaseStart(next.id);
+    return start === null || (e.withdrawnAt?.getTime() ?? 0) < start;
+  };
+
   for (const phase of phases) {
     const matches = input.matches
       .filter((m) => m.phaseId === phase.id)
@@ -181,6 +204,7 @@ export function computeTournamentState(input: StateInput): TournamentState {
         name: nameOf(id),
         seed: enrollment.get(id)?.seed ?? null,
         withdrawn: withdrawn(id),
+        withdrewBeforeNextPhase: withdrewBeforeNext(phase, id),
       }));
       const standings = computeGroupStandings({
         members,

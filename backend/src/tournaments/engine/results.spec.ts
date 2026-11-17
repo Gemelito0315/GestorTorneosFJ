@@ -341,11 +341,16 @@ function sync(state: StateInput) {
   return { computed, conflicts: plan.conflicts };
 }
 
+/** Reloj ficticio: cada evento (partida jugada, retiro) ocurre después del anterior. */
+let clock = 0;
+const tick = () => new Date(Date.UTC(2026, 10, 20) + ++clock * 60_000);
+
 /** Carga un resultado "a mano": gana `winnerId` 30 a `loserCaroms`. */
 function play(m: StateMatch, winnerId: number, o: { loserCaroms?: number; innings?: number } = {}) {
   const aWins = m.playerAId === winnerId;
+  const at = tick();
   Object.assign(m, {
-    status: 'FINALIZADA', outcome: 'NORMAL', isAutomatic: false, winnerId,
+    status: 'FINALIZADA', outcome: 'NORMAL', isAutomatic: false, winnerId, startedAt: at, playedAt: at,
     caromsA: aWins ? 30 : (o.loserCaroms ?? 20), caromsB: aWins ? (o.loserCaroms ?? 20) : 30,
     innings: o.innings ?? 30, highRunA: 5, highRunB: 5,
   });
@@ -540,9 +545,10 @@ describe('empate sin resolver dentro de un grupo', () => {
 describe('retiros', () => {
   const setup = () => planToState(buildFixture(template('grupos-eliminacion'), entrants(16), seededRng(7)));
   const withdraw = (s: StateInput, id: number) => {
-    s.enrollments.find((e) => e.playerId === id)!.withdrawn = true;
+    Object.assign(s.enrollments.find((e) => e.playerId === id)!, { withdrawn: true, withdrawnAt: tick() });
     return sync(s);
   };
+  const autoKo = (s: StateInput) => koMatches(s).filter((m) => m.isAutomatic);
 
   it('en grupos: sus partidas pendientes las gana el rival, las ya jugadas se mantienen y no clasifica', () => {
     const s = setup();
@@ -562,22 +568,85 @@ describe('retiros', () => {
     expect(koMatches(s).some((m) => pair(m).includes(best))).toBe(false);
   });
 
-  it('en eliminación: el rival avanza (también si el retirado ya estaba en una ronda posterior)', () => {
+  it('clasificado que se retira ANTES de la primera partida de la eliminación: el siguiente de su grupo ocupa su lugar', () => {
+    const s = setup();
+    playPhase(s, 1);
+    const groupA = s.phases[0].groups[0];
+    const [first, second, third] = [...groupA.playerIds].sort((a, b) => a - b);
+    const placeOf = (st: StateInput, position: number) => {
+      const m = koMatches(st).find((x) => x.slots.some((sl) => sl.sourceGroupId === groupA.id && sl.position === position))!;
+      const slot = m.slots.find((sl) => sl.sourceGroupId === groupA.id && sl.position === position)!;
+      return slot.side === 'A' ? m.playerAId : m.playerBId;
+    };
+    expect([placeOf(s, 1), placeOf(s, 2)]).toEqual([first, second]);
+
+    const { computed, conflicts } = withdraw(s, first);
+    expect(conflicts).toEqual([]);
+    // Corren las posiciones: el 2º pasa a 1º y el 3º entra como 2º; nadie gana por retiro
+    expect([placeOf(s, 1), placeOf(s, 2)]).toEqual([second, third]);
+    expect(computed.groups.get(groupA.id)!.rows.at(-1)).toMatchObject({ playerId: first, eligible: false, withdrawn: true });
+    expect(autoKo(s)).toEqual([]);
+    expect(koMatches(s).some((m) => pair(m).includes(first))).toBe(false);
+  });
+
+  it('retiro antes de la eliminación con mejores terceros: se recalculan los terceros que clasifican', () => {
+    const config: TournamentConfig = {
+      version: 1,
+      rules: { ...template('grupos-eliminacion').rules },
+      phases: [
+        { type: 'GRUPOS', name: 'Grupos', groups: { mode: 'GROUP_COUNT', value: 3 }, legs: 1, qualifiersPerGroup: 2, bestRanked: { position: 3, count: 2 } },
+        { type: 'ELIMINACION', name: 'Final', entrants: 8, pairing: 'RANKED', thirdPlaceMatch: false },
+      ],
+    };
+    const s = planToState(buildFixture(config, entrants(12), seededRng(3)));
+    const ids = (gi: number) => [...s.phases[0].groups[gi].playerIds].sort((a, b) => a - b);
+    // Los terceros pierden por distinto margen → por promedio: A mejor, B segundo, C queda afuera
+    for (const m of s.matches.filter((x) => x.phaseId === 1)) {
+      const gi = s.phases[0].groups.findIndex((gr) => gr.id === m.groupId);
+      play(m, Math.min(m.playerAId!, m.playerBId!), { loserCaroms: pair(m).includes(ids(gi)[2]) ? [20, 15, 5][gi] : 20 });
+    }
+    let q = sync(s).computed.qualification.get(1)!;
+    expect(q.qualified.get(ids(0)[2])).toBe('MEJOR_POSICION');
+    expect(q.qualified.get(ids(2)[2])).toBeUndefined();
+
+    // Se retira el 2º del grupo A: su 3º pasa a clasificar directo y entra el 3º del grupo C
+    q = withdraw(s, ids(0)[1]).computed.qualification.get(1)!;
+    expect(q.qualified.get(ids(0)[2])).toBe('DIRECTO');
+    expect(q.qualified.get(ids(1)[2])).toBe('MEJOR_POSICION');
+    expect(q.qualified.get(ids(2)[2])).toBe('MEJOR_POSICION');
+    expect(q.qualified.has(ids(0)[1])).toBe(false);
+    expect(q.ranking.every((e) => e.playerId !== null && e.playerId !== ids(0)[1])).toBe(true);
+  });
+
+  it('retiro con la eliminación YA empezada: conserva su lugar y su rival avanza por retiro', () => {
     const s = setup();
     playPhase(s, 1);
     const qf = koMatches(s).filter((m) => m.round === 1);
-    // Retiro antes de jugar su cuarto: el rival lo gana por RETIRO y aparece en la semifinal
+    play(qf[1], Math.min(...(pair(qf[1]) as number[]))); // la eliminación ya empezó
+    sync(s);
+
     const [a, b] = pair(qf[0]) as number[];
-    withdraw(s, a);
+    const { conflicts } = withdraw(s, a);
+    expect(conflicts).toEqual([]);
     expect(qf[0]).toMatchObject({ status: 'FINALIZADA', outcome: 'RETIRO', winnerId: b, isAutomatic: true });
+    expect(pair(qf[0])).toContain(a); // no se corrieron posiciones
     expect(koMatches(s).some((m) => m.round === 2 && pair(m).includes(b))).toBe(true);
 
-    // Otro jugador gana su cuarto y se retira: su semifinal la gana el rival cuando se conozca
-    play(qf[1], Math.min(...(pair(qf[1]) as number[])));
-    sync(s);
-    const semi = koMatches(s).find((m) => m.round === 2 && pair(m).includes(qf[1].winnerId!))!;
-    withdraw(s, qf[1].winnerId!);
+    // El ganador de otro cuarto se retira: su semifinal la gana el rival
+    const winner = qf[1].winnerId!;
+    const semi = koMatches(s).find((m) => m.round === 2 && pair(m).includes(winner))!;
+    withdraw(s, winner);
     expect(semi).toMatchObject({ status: 'FINALIZADA', outcome: 'RETIRO', winnerId: b });
+  });
+
+  it('una partida EN_JUEGO de la eliminación también cuenta como "ya empezó"', () => {
+    const s = setup();
+    playPhase(s, 1);
+    const qf = koMatches(s).filter((m) => m.round === 1);
+    Object.assign(qf[1], { status: 'EN_JUEGO', startedAt: tick() });
+    const [a, b] = pair(qf[0]) as number[];
+    withdraw(s, a);
+    expect(qf[0]).toMatchObject({ outcome: 'RETIRO', winnerId: b });
   });
 });
 

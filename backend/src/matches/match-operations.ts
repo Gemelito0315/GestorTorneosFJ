@@ -297,6 +297,8 @@ export interface RetirementPreview {
   player: string;
   /** Partidas que pasarían a ganarlas el rival (o quedarían sin ganador). */
   affected: { matchId: number; label: string }[];
+  /** Cambios de jugadores en partidas por jugar (p. ej. el siguiente del grupo ocupa su lugar). */
+  replacements: { matchId: number; label: string; description: string }[];
 }
 
 /** Qué pasaría si el jugador se retira ahora (sin guardar nada). */
@@ -305,14 +307,30 @@ export async function previewRetirement(tx: Tx, tournamentId: number, enrollment
   const row = await tx.tournament.findUniqueOrThrow({ where: { id: tournamentId }, include: STATE_INCLUDE });
   const input = toStateInput(row);
   const now = computeTournamentState(input);
-  input.enrollments = input.enrollments.map((x) => (x.playerId === e.playerId ? { ...x, withdrawn: true } : x));
+  input.enrollments = input.enrollments.map((x) => (x.playerId === e.playerId ? { ...x, withdrawn: true, withdrawnAt: new Date() } : x));
   const after = computeTournamentState(input);
-  const affected = row.phases.flatMap((ph) =>
-    ph.matches
-      .filter((m) => after.matches.get(m.id)?.auto && !now.matches.get(m.id)?.auto)
-      .map((m) => ({ matchId: m.id, label: `P${m.order} · ${m.roundName ?? ph.name}` })),
-  );
-  return { player: e.player.name, affected };
+  const names = new Map(row.players.map((p) => [p.playerId, p.player.name]));
+  const name = (id: number | null) => (id === null ? 'por definir' : (names.get(id) ?? `Jugador ${id}`));
+
+  const affected: RetirementPreview['affected'] = [];
+  const replacements: RetirementPreview['replacements'] = [];
+  for (const ph of row.phases) {
+    for (const m of ph.matches) {
+      const label = `P${m.order} · ${m.roundName ?? ph.name}`;
+      const before = now.matches.get(m.id);
+      const next = after.matches.get(m.id);
+      if (!before || !next) continue;
+      if (next.auto && !before.auto) affected.push({ matchId: m.id, label });
+      const changes = (['A', 'B'] as const)
+        .map((side) => {
+          const key = side === 'A' ? 'playerAId' : 'playerBId';
+          return before[key] !== null && before[key] !== next[key] && next[key] !== null ? `entra ${name(next[key])} en lugar de ${name(before[key])}` : null;
+        })
+        .filter((x): x is string => x !== null);
+      if (changes.length) replacements.push({ matchId: m.id, label, description: changes.join('; ') });
+    }
+  }
+  return { player: e.player.name, affected, replacements };
 }
 
 export async function retirePlayer(

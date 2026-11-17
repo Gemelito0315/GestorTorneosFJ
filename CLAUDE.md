@@ -163,7 +163,8 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 - **Withdrawal** (`TournamentPlayer.withdrawnAt`):
   - Matches already played are kept.
   - Pending group/league matches are won by the opponent.
-  - A player who withdrew during the phase goes to the bottom and never qualifies. A position that falls on such a player is a vacant place: the knockout opponent wins by W.O.
+  - **Withdrawal of a player who already finished the group phase** (decided by the owner): if it happens **before the first match of the next phase starts** (`startedAt ?? playedAt` of its first manually played or EN_JUEGO match, compared with `withdrawnAt`), the player leaves the table and positions shift. The next player of the group takes the place, and best-ranked qualifiers are recalculated. If the next phase had already started, the player keeps the position and the knockout opponent advances by `RETIRO`. Comparing timestamps keeps the bracket stable once the knockout has begun.
+  - A player who withdrew during the phase also goes to the bottom and never qualifies. A position that falls on an ineligible player is a vacant place: the knockout opponent wins by W.O.
   - In a knockout, the opponent advances as soon as they are known.
 - **Standings:**
   - Computed on the fly and embedded in the tournament detail (`groups[].standings`, with `qualification` and `qualificationConfirmed`).

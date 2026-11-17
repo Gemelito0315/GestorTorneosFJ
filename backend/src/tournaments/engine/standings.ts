@@ -7,7 +7,9 @@
  *   HEAD_TO_HEAD con 3+ empatados = mini-tabla con los puntos de las partidas entre ellos.
  * - Si después de todos los criterios siguen empatados, el empate queda SIN RESOLVER hasta que un
  *   ADMIN fija el orden (StandingTiebreak). El orden por siembra/nombre es solo una referencia visual.
- * - Un jugador que se retiró durante la fase (perdió partidas por retiro) va al final y no clasifica.
+ * - Un jugador que se retiró durante la fase (perdió partidas por retiro) o antes de que empezara la
+ *   fase siguiente va al final y no clasifica (los demás corren posiciones). Si se retira cuando la
+ *   fase siguiente ya empezó, conserva su lugar y en la eliminación avanza su rival.
  */
 import type { Points, Tiebreaker } from './config.types.js';
 
@@ -32,6 +34,11 @@ export interface StandingMember {
   name: string;
   seed: number | null;
   withdrawn: boolean;
+  /**
+   * Se retiró antes de que empezara la fase siguiente: aunque haya jugado todo su grupo, sale
+   * de la tabla (va al final) y los demás corren posiciones. Lo calcula tournament-state.
+   */
+  withdrewBeforeNextPhase?: boolean;
 }
 
 export interface StandingStats {
@@ -255,12 +262,13 @@ export function computeGroupStandings(input: GroupStandingsInput): GroupStanding
   const { members, finished, points } = input;
   const manual = input.manual ?? NO_MANUAL_ORDER;
 
-  // Retirado durante la fase = perdió alguna partida por retiro → al final, no clasifica
+  // Fuera de la tabla: se retiró durante la fase (perdió partidas por retiro) o antes de la fase siguiente
   const retiredDuringPhase = (m: StandingMember) =>
     m.withdrawn &&
-    finished.some(
-      (x) => x.outcome === 'RETIRO' && (x.playerAId === m.playerId || x.playerBId === m.playerId) && x.winnerId !== m.playerId,
-    );
+    (!!m.withdrewBeforeNextPhase ||
+      finished.some(
+        (x) => x.outcome === 'RETIRO' && (x.playerAId === m.playerId || x.playerBId === m.playerId) && x.winnerId !== m.playerId,
+      ));
 
   const items = (list: readonly StandingMember[]): RankItem[] =>
     list.map((m) => ({ playerId: m.playerId, name: m.name, seed: m.seed, stats: computeStats(m.playerId, finished, points) }));

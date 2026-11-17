@@ -196,12 +196,25 @@ describe('Partidas y resultados (e2e)', () => {
     expect(stale.body.code).toBe('STALE_MATCH');
   });
 
-  it('retiro: preview y luego el rival gana la semifinal por RETIRO', async () => {
-    const [semi] = (await knockout()).filter((m) => m.round === 1 && m.status === 'PENDIENTE');
+  it('retiro ANTES de la eliminación: la vista previa muestra que entra el siguiente del grupo', async () => {
+    const semis = (await knockout()).filter((m) => m.round === 1);
+    expect(semis.every((m) => m.status === 'PENDIENTE')).toBe(true); // la semifinal jugada se anuló
+    const qualifiedId = semis[0].a.player!.id;
+    const enrollment = (await detail()).enrollments.find((e: { player: { id: number } }) => e.player.id === qualifiedId);
+    const preview = await auth(http().get(`/api/admin/tournaments/${tournamentId}/players/${enrollment.id}/retire-preview`)).expect(200);
+    expect(preview.body.affected).toEqual([]);
+    expect(preview.body.replacements[0].description).toContain('en lugar de');
+  });
+
+  it('retiro con la eliminación empezada: el rival gana la semifinal por RETIRO', async () => {
+    const [played, semi] = (await knockout()).filter((m) => m.round === 1);
+    await put(played, win(lowerWins(played))).expect(200);
+
     const retiredId = semi.a.player!.id;
     const enrollment = (await detail()).enrollments.find((e: { player: { id: number } }) => e.player.id === retiredId);
     const preview = await auth(http().get(`/api/admin/tournaments/${tournamentId}/players/${enrollment.id}/retire-preview`)).expect(200);
     expect(preview.body.affected).toHaveLength(1);
+    expect(preview.body.replacements).toEqual([]);
 
     await auth(http().post(`/api/admin/tournaments/${tournamentId}/players/${enrollment.id}/retire`)).send({ reason: 'Lesión' }).expect(200);
     const updated = (await knockout()).find((m) => m.id === semi.id)!;
@@ -213,11 +226,12 @@ describe('Partidas y resultados (e2e)', () => {
     expect(edit.body.code).toBe('AUTOMATIC_RESULT');
   });
 
-  it('W.O.: el ganador avanza a la final sin estadísticas', async () => {
-    const semi = (await knockout()).find((m) => m.round === 1 && m.status === 'PENDIENTE')!;
-    await auth(http().post(`/api/admin/matches/${semi.id}/walkover`)).send({ winnerSide: 'B', note: 'No se presentó' }).expect(200);
+  it('W.O. en la final: queda finalizada sin estadísticas', async () => {
     const final = (await knockout()).find((m) => m.round === 2)!;
-    expect([final.a.player?.id, final.b.player?.id]).toContain(semi.b.player!.id);
     expect(final.a.player && final.b.player).toBeTruthy();
+    await auth(http().post(`/api/admin/matches/${final.id}/walkover`)).send({ winnerSide: 'B', note: 'No se presentó' }).expect(200);
+    const done = (await knockout()).find((m) => m.id === final.id)!;
+    expect(done.status).toBe('FINALIZADA');
+    expect(done.result).toMatchObject({ outcome: 'WO', winnerId: final.b.player!.id });
   });
 });
