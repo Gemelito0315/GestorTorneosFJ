@@ -43,7 +43,11 @@
                 <tr [class.is-busy]="busyId() === e.player.id">
                   <td class="player-cell">
                     <app-player-avatar [name]="e.player.name" [photoUrl]="e.player.photoUrl" [size]="36" [decorative]="true" />
-                    <span><strong>{{ e.player.name }}</strong><br /><span class="text-muted small">{{ e.player.city }}</span></span>
+                    <span>
+                      <strong>{{ e.player.name }}</strong>
+                      @if (e.withdrawnAt) { <span class="badge badge--neutral" [title]="e.withdrawReason ?? ''">Retirado</span> }
+                      <br /><span class="text-muted small">{{ e.player.city }}</span>
+                    </span>
                   </td>
                   <td data-label="Siembra">
                     <input class="form-control mini numeric" type="number" min="1" max="256" placeholder="—"
@@ -58,6 +62,12 @@
                     </td>
                   }
                   <td class="actions-cell">
+                    @if (canRetire() && !e.withdrawnAt) {
+                      <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="busyId() !== null"
+                              (click)="openRetire(e)" [attr.aria-label]="'Retirar del torneo en curso a ' + e.player.name">
+                        Retirar del torneo
+                      </button>
+                    }
                     @if (canEdit()) {
                       <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="busyId() !== null"
                               (click)="withdraw(e)" [attr.aria-label]="'Retirar a ' + e.player.name">
@@ -104,6 +114,33 @@
       </aside>
     }
   </div>
+
+  <app-modal [open]="!!retiring()" (closed)="retiring.set(null)" [title]="'Retirar a ' + (retiring()?.player?.name ?? '')">
+    @if (retirePreview(); as p) {
+      @if (p.affected.length) {
+        <p>Estas partidas las ganará el rival por retiro:</p>
+        <ul class="small">@for (a of p.affected; track a.matchId) { <li>{{ a.label }}</li> }</ul>
+      }
+      @if (p.replacements.length) {
+        <p>Cambios en el cuadro (aún no empezó la eliminación, así que el siguiente de su grupo ocupa su lugar):</p>
+        <ul class="small">@for (r of p.replacements; track r.matchId) { <li>{{ r.label }}: {{ r.description }}</li> }</ul>
+      }
+      @if (!p.affected.length && !p.replacements.length) {
+        <p>No cambia ninguna partida pendiente.</p>
+      }
+      <p class="text-muted small">Las partidas que ya jugó se mantienen. Esta acción no se puede deshacer.</p>
+    } @else {
+      <p class="text-muted" role="status">Calculando qué partidas cambian…</p>
+    }
+    <label class="form-field">
+      <span class="form-label">Motivo del retiro</span>
+      <input class="form-control" maxlength="200" placeholder="Lesión, viaje…" [value]="retireReason()" (input)="retireReason.set($any($event.target).value)" />
+    </label>
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="retiring.set(null)">Cancelar</button>
+      <button type="button" class="btn btn--danger" [disabled]="busyId() !== null || !retirePreview()" (click)="confirmRetire()">Retirar del torneo</button>
+    </div>
+  </app-modal>
 } @else if (loadError(); as err) {
   <app-alert kind="error">{{ err.message }}</app-alert>
 } @else {

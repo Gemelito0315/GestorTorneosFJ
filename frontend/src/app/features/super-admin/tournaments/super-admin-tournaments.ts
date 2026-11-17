@@ -1,5 +1,5 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { toFriendlyError } from '../../../core/api/api-error';
 import type { Page, TournamentStatus, TournamentSummary } from '../../../core/api/api.types';
@@ -20,12 +20,8 @@ import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
   template: `
     <header class="page-head">
       <div>
-        <h1 class="page-title">{{ mode() === 'manage' ? 'Torneos' : 'Inscripciones' }}</h1>
-        <p class="page-subtitle">
-          {{ mode() === 'manage'
-            ? 'Crea torneos, define su formato, genera el fixture y controla su estado.'
-            : 'Inscribe jugadores (con siembra y hándicap) en los torneos en borrador.' }}
-        </p>
+        <h1 class="page-title">{{ titles[mode()].title }}</h1>
+        <p class="page-subtitle">{{ titles[mode()].subtitle }}</p>
       </div>
       @if (mode() === 'manage') {
         <a class="btn btn--primary" routerLink="/super-admin/torneos/nuevo"><app-icon name="plus" [size]="18" /> Nuevo torneo</a>
@@ -67,9 +63,20 @@ import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
                     @if (mode() === 'manage') {
                       <a class="btn btn--secondary btn--sm" [routerLink]="['/super-admin/torneos', t.id]">Gestionar</a>
                     }
-                    <a class="btn btn--ghost btn--sm" [routerLink]="['/admin/torneos', t.id, 'inscripciones']">
-                      <app-icon name="users" [size]="16" /> Inscripciones
-                    </a>
+                    @if (mode() === 'matches') {
+                      <a class="btn btn--primary btn--sm" [routerLink]="['/admin/torneos', t.id, 'partidas']">
+                        <app-icon name="bar-chart" [size]="16" /> Partidas
+                      </a>
+                    } @else {
+                      <a class="btn btn--ghost btn--sm" [routerLink]="['/admin/torneos', t.id, 'inscripciones']">
+                        <app-icon name="users" [size]="16" /> Inscripciones
+                      </a>
+                      @if (t.hasFixture) {
+                        <a class="btn btn--ghost btn--sm" [routerLink]="['/admin/torneos', t.id, 'partidas']">
+                          <app-icon name="bar-chart" [size]="16" /> Partidas
+                        </a>
+                      }
+                    }
                   </td>
                 </tr>
               }
@@ -85,8 +92,14 @@ import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
   styles: `.fmt { font-size: var(--fs-xs); } .actions-cell { white-space: nowrap; }`,
 })
 export class PanelTournaments {
-  /** 'manage' = SUPER_ADMIN; 'enroll' = ADMIN (solo inscripciones). Viene de data de la ruta. */
-  readonly mode = input<'manage' | 'enroll'>('enroll');
+  /** 'manage' = SUPER_ADMIN; 'enroll' = inscripciones; 'matches' = partidas y resultados. Viene de data de la ruta. */
+  readonly mode = input<'manage' | 'enroll' | 'matches'>('enroll');
+
+  protected readonly titles = {
+    manage: { title: 'Torneos', subtitle: 'Crea torneos, define su formato, genera el fixture y controla su estado.' },
+    enroll: { title: 'Inscripciones', subtitle: 'Inscribe jugadores (con siembra y hándicap) en los torneos en borrador.' },
+    matches: { title: 'Partidas y resultados', subtitle: 'Programa partidas, ponlas en juego y carga los resultados de los torneos en curso.' },
+  };
 
   protected readonly filters: { label: string; status: TournamentStatus | null }[] = [
     { label: 'Todos', status: null },
@@ -95,7 +108,8 @@ export class PanelTournaments {
     { label: 'En curso', status: 'EN_CURSO' },
     { label: 'Finalizados', status: 'FINALIZADO' },
   ];
-  protected readonly status = signal<TournamentStatus | null>(null);
+  /** En "partidas" arranca mostrando los torneos en curso. */
+  protected readonly status = linkedSignal<TournamentStatus | null>(() => (this.mode() === 'matches' ? 'EN_CURSO' : null));
   protected readonly page = signal(1);
   protected readonly statusLabels = { ...STATUS_LABELS, PROGRAMADO: 'Programado' };
   protected readonly statusBadge = STATUS_BADGE;

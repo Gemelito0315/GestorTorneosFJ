@@ -2,26 +2,39 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { RouterLink } from '@angular/router';
 import type { MatchSide, TournamentMatch } from '../../../core/api/api.types';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
+import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../../matches/match-format';
 
 /**
  * Una partida: P3 · jugador A vs jugador B (o lugares "por definir" como "1º Grupo A").
- * Fondo sólido para que nombres y números se lean perfecto.
+ * Con resultado: carambolas (con la ventaja del hándicap aparte: "12 (+5) = 17"), entradas,
+ * promedio y mayor serie; W.O., retiro y desempate. "En juego" se destaca con la mesa.
  */
 @Component({
   selector: 'app-match-card',
   imports: [RouterLink, PlayerAvatar],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
-    <article class="match solid" [class.is-finished]="match().status === 'FINALIZADA'">
+    @let m = match();
+    <article class="match solid" [class.is-finished]="m.status === 'FINALIZADA'" [class.is-live]="m.status === 'EN_JUEGO'">
       <header class="match__head">
-        <span class="match__number numeric">P{{ match().order }}</span>
-        @if (showRound() && match().roundName) {
-          <span class="match__round">{{ match().roundName }}</span>
+        <span class="match__number numeric">P{{ m.order }}</span>
+        @if (showRound() && m.roundName) {
+          <span class="match__round">{{ m.roundName }}</span>
         }
-        @if (match().status === 'EN_JUEGO') {
-          <span class="badge badge--warning">En juego</span>
-        } @else if (match().status === 'FINALIZADA') {
-          <span class="badge badge--neutral">Finalizada</span>
+        @if (m.status === 'EN_JUEGO') {
+          <span class="badge badge--danger live"><span class="live__dot" aria-hidden="true"></span>En juego{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}</span>
+        } @else if (m.status === 'FINALIZADA') {
+          @if (m.result.outcome === 'WO') {
+            <span class="badge badge--warning">W.O.</span>
+          } @else if (m.result.outcome === 'RETIRO') {
+            <span class="badge badge--warning">Retiro</span>
+          } @else {
+            <span class="badge badge--neutral">Finalizada</span>
+          }
+        } @else if (m.scheduledAt || m.tableNumber) {
+          <span class="match__when">
+            {{ when(m.scheduledAt) }}{{ m.scheduledAt && m.tableNumber ? ' · ' : '' }}{{ m.tableNumber ? 'Mesa ' + m.tableNumber : '' }}
+          </span>
         }
       </header>
       @for (side of sides(); track $index) {
@@ -29,62 +42,56 @@ import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
           @if (side.data.player; as p) {
             <app-player-avatar [name]="p.name" [photoUrl]="p.photoUrl" [size]="28" [decorative]="true" />
             <a class="match__name" [routerLink]="['/jugadores', p.id]">{{ p.name }}</a>
-            @if (side.direct) {
-              <span class="badge badge--success match__direct" title="Pasó directo (bye) a esta ronda">Directo</span>
+            @if (side.data.withdrawn) {
+              <span class="badge badge--neutral tag" title="Se retiró del torneo">Retirado</span>
+            } @else if (side.direct) {
+              <span class="badge badge--success tag match__direct" title="Pasó directo (bye) a esta ronda">Directo</span>
             }
           } @else {
             <span class="match__placeholder" aria-hidden="true"></span>
             <span class="match__name">{{ side.data.label }}</span>
           }
-          <span class="match__score numeric">{{ side.score ?? '' }}</span>
+          @if (side.score) {
+            <span class="match__score numeric" [attr.title]="side.data.advantage ? 'Carambolas (+ventaja por hándicap) = puntaje' : null">{{ side.score }}</span>
+          } @else if (side.winner && m.result.outcome !== 'NORMAL') {
+            <span class="match__score">✓</span>
+          }
         </div>
+      }
+      @if (played()) {
+        <p class="match__foot numeric">
+          {{ m.result.innings }} entr. · Prom. {{ avg(m.result.caromsA, m.result.innings) }} / {{ avg(m.result.caromsB, m.result.innings) }}
+          · MS {{ m.result.highRunA }} / {{ m.result.highRunB }}
+          @if (m.result.tiebreakA !== null) { · Desempate {{ m.result.tiebreakA }}-{{ m.result.tiebreakB }} }
+        </p>
+      } @else if (m.status === 'FINALIZADA' && m.result.outcomeNote) {
+        <p class="match__foot">{{ m.result.outcomeNote }}</p>
+      } @else if (m.status === 'FINALIZADA' && !m.result.winnerSide && m.result.outcome === 'NORMAL') {
+        <p class="match__foot">Empate</p>
       }
     </article>
   `,
   styles: `
-    .match {
-      border-radius: var(--radius-md);
-      padding: var(--space-2) var(--space-3);
-      min-width: 0;
-    }
-    .match__head {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      margin-bottom: var(--space-1);
-      font-size: var(--fs-xs);
-      color: var(--color-muted);
-    }
+    .match { border-radius: var(--radius-md); padding: var(--space-2) var(--space-3); min-width: 0; }
+    .match.is-live { box-shadow: 0 0 0 2px var(--color-danger); }
+    .match__head { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin-bottom: var(--space-1); font-size: var(--fs-xs); color: var(--color-muted); }
     .match__number { font-weight: var(--fw-bold); color: var(--color-ink-soft); }
-    .match__side {
-      display: flex;
-      align-items: center;
-      gap: var(--space-2);
-      min-height: 34px;
-      font-size: var(--fs-sm);
-    }
+    .match__when { margin-left: auto; }
+    .live { display: inline-flex; align-items: center; gap: 4px; }
+    .live__dot { width: 7px; height: 7px; border-radius: 50%; background: currentColor; animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: 0.25; } }
+    @media (prefers-reduced-motion: reduce) { .live__dot { animation: none; } }
+    .match__side { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; font-size: var(--fs-sm); }
     .match__side + .match__side { border-top: 1px dashed var(--color-border); }
-    .match__name {
-      flex: 1;
-      min-width: 0;
-      overflow: hidden;
-      text-overflow: ellipsis;
-      white-space: nowrap;
-      color: var(--color-ink);
-      text-decoration: none;
-    }
+    .match__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); text-decoration: none; }
     a.match__name:hover { text-decoration: underline; }
     .is-pending .match__name { color: var(--color-muted); font-style: italic; }
-    .match__placeholder {
-      width: 28px;
-      height: 28px;
-      flex-shrink: 0;
-      border-radius: 50%;
-      border: 2px dashed var(--color-border-strong);
-    }
+    .match__placeholder { width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%; border: 2px dashed var(--color-border-strong); }
     .is-winner .match__name { font-weight: var(--fw-bold); }
-    .match__score { min-width: 2ch; text-align: right; font-weight: var(--fw-bold); }
-    .match__direct { font-size: 10px; }
+    .match__score { text-align: right; font-weight: var(--fw-bold); white-space: nowrap; }
+    .is-finished .match__side:not(.is-winner) .match__score { color: var(--color-ink-soft); font-weight: var(--fw-medium); }
+    .tag { font-size: 10px; }
+    .match__foot { margin: var(--space-1) 0 0; font-size: var(--fs-xs); color: var(--color-muted); }
   `,
 })
 export class MatchCard {
@@ -93,14 +100,18 @@ export class MatchCard {
   /** En cuadros: marca "Directo" a quien entra sin jugar la ronda anterior (bye). */
   readonly knockout = input(false);
 
+  protected readonly when = formatDateTime;
+  protected readonly avg = formatAverage;
+  protected readonly played = computed(() => hasPlayedResult(this.match()));
+
   protected readonly sides = computed(() => {
     const m = this.match();
-    const build = (data: MatchSide, score: number | null) => ({
+    const build = (data: MatchSide, side: 'A' | 'B', caroms: number | null) => ({
       data,
-      score,
-      winner: !!data.player && m.result.winnerId === data.player.id,
+      score: m.result.outcome === 'NORMAL' ? scoreText(caroms, data.advantage) : '',
+      winner: m.status === 'FINALIZADA' && m.result.winnerSide === side,
       direct: this.knockout() && (m.round ?? 1) > 1 && data.sourceType === 'PLAYER',
     });
-    return [build(m.a, m.result.caromsA), build(m.b, m.result.caromsB)];
+    return [build(m.a, 'A', m.result.caromsA), build(m.b, 'B', m.result.caromsB)];
   });
 }

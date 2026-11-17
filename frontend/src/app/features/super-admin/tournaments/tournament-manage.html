@@ -131,6 +131,9 @@
           <button type="button" class="btn btn--ghost" [disabled]="busy()" (click)="askDiscard()">Descartar</button>
         }
         <a class="btn btn--secondary" [routerLink]="['/admin/torneos', t.id, 'inscripciones']"><app-icon name="users" [size]="16" /> Inscripciones</a>
+        @if (t.hasFixture) {
+          <a class="btn btn--secondary" [routerLink]="['/admin/torneos', t.id, 'partidas']"><app-icon name="bar-chart" [size]="16" /> Partidas y resultados</a>
+        }
       </div>
       @if (!t.allowedActions.generateFixture && t.hasFixture) {
         <p class="form-hint">El fixture ya no se puede regenerar (torneo {{ statusLabels[t.status].toLowerCase() }}).</p>

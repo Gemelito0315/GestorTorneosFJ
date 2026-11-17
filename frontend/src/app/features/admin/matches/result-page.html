@@ -1,0 +1,168 @@
+<a class="back" [routerLink]="backUrl()"><app-icon name="chevron-left" [size]="16" /> Partidas</a>
+
+<ng-template #stepper let-field="field" let-label="label" let-hint="hint" let-big="big">
+  <div class="field" [class.field--big]="big">
+    <label class="form-label" [for]="'f-' + field">{{ label }}</label>
+    <div class="stepper">
+      <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, -1)" [attr.aria-label]="'Restar 1 a ' + label">−</button>
+      <input class="form-control numeric stepper__input" type="number" inputmode="numeric" pattern="[0-9]*" min="0"
+             [id]="'f-' + field" [formControl]="ctrl(field)" [attr.aria-invalid]="errorsFor(field).length > 0"
+             [readonly]="!canEdit()" />
+      <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, 1)" [attr.aria-label]="'Sumar 1 a ' + label">+</button>
+    </div>
+    @if (hint) { <p class="form-hint">{{ hint }}</p> }
+    @for (e of errorsFor(field); track e) { <p class="form-error" role="alert">{{ e }}</p> }
+  </div>
+</ng-template>
+
+@if (d(); as d) {
+  @let m = d.match;
+  <header class="head">
+    <p class="head__meta text-muted">
+      {{ d.tournament.name }} · {{ d.phase.name }}{{ d.group ? ' · ' + d.group : '' }} · P{{ m.order }}{{ m.roundName ? ' · ' + m.roundName : '' }}
+    </p>
+    <h1 class="page-title">{{ isCorrection() ? 'Corregir resultado' : 'Cargar resultado' }}</h1>
+    <p class="head__rules text-muted">
+      A {{ d.rules.distance }} carambolas
+      @if (d.rules.inningsLimit) { · límite {{ d.rules.inningsLimit }} entradas }
+      · {{ d.rules.allowDraws ? 'se permite empate' : 'sin empate (desempate obligatorio)' }}
+      @if (d.rules.handicap) { · con hándicap }
+    </p>
+    @if (m.status === 'EN_JUEGO') {
+      <span class="badge badge--danger">En juego{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}</span>
+    }
+  </header>
+
+  @if (!ready()) {
+    <app-alert kind="info">Todavía no se sabe quién juega esta partida ({{ m.a.label }} vs {{ m.b.label }}).</app-alert>
+  } @else if (isAutomatic()) {
+    <app-alert kind="info">
+      Resultado automático ({{ outcomeLabels[m.result.outcome!] }}: {{ m.result.outcomeNote }}). Se recalcula solo y no se puede editar.
+    </app-alert>
+  } @else if (!d.allowedActions.enterResults) {
+    <app-alert kind="warning">Los resultados se cargan con el torneo en curso.</app-alert>
+  } @else if (m.result.outcome === 'WO') {
+    <app-alert kind="info">Esta partida está registrada como W.O.{{ m.result.outcomeNote ? ' (' + m.result.outcomeNote + ')' : '' }}. Si se jugó, carga el resultado para reemplazarlo.</app-alert>
+  }
+
+  @if (ready()) {
+    <form class="result" [formGroup]="form" (ngSubmit)="save()" novalidate>
+      <div class="sides">
+        @for (s of ['A', 'B']; track s) {
+          @let side = s === 'A' ? m.a : m.b;
+          @let target = s === 'A' ? d.rules.targetA : d.rules.targetB;
+          @let adv = s === 'A' ? d.rules.advantageA : d.rules.advantageB;
+          <section class="side card" [class.is-winner]="evaluation()?.valid && evaluation()?.winnerSide === s" [attr.aria-label]="'Jugador ' + side.label">
+            <header class="side__head">
+              <app-player-avatar [name]="side.label" [photoUrl]="side.player?.photoUrl ?? null" [size]="40" [decorative]="true" />
+              <div>
+                <strong class="side__name">{{ side.label }}</strong>
+                <span class="side__meta text-muted">
+                  Distancia {{ target }}@if (adv) { · <span class="adv">ventaja +{{ adv }}</span> }
+                </span>
+              </div>
+            </header>
+            <ng-container *ngTemplateOutlet="stepper; context: { field: s === 'A' ? 'caromsA' : 'caromsB', label: 'Carambolas', big: true }" />
+            @if (canEdit()) {
+              <button type="button" class="btn btn--ghost btn--sm side__fill" (click)="fillTarget($any(s))">Llegó a {{ target }}</button>
+            }
+            @if (adv && evaluation(); as e) {
+              <p class="side__score numeric">Puntaje: {{ s === 'A' ? form.controls.caromsA.value : form.controls.caromsB.value }} (+{{ adv }}) = {{ s === 'A' ? e.scoreA : e.scoreB }}</p>
+            }
+            <ng-container *ngTemplateOutlet="stepper; context: { field: s === 'A' ? 'highRunA' : 'highRunB', label: 'Mayor serie' }" />
+          </section>
+        }
+      </div>
+
+      <section class="shared card">
+        <ng-container *ngTemplateOutlet="stepper; context: { field: 'innings', label: 'Entradas', hint: 'Las juegan ambos jugadores.', big: true }" />
+        @if (showTiebreak()) {
+          <div class="tiebreak">
+            <h2 class="tiebreak__title">Desempate</h2>
+            <p class="form-hint">Tiros de desempate (penales). No cuentan para promedios ni carambolas.</p>
+            <div class="tiebreak__fields">
+              <ng-container *ngTemplateOutlet="stepper; context: { field: 'tiebreakA', label: m.a.label }" />
+              <ng-container *ngTemplateOutlet="stepper; context: { field: 'tiebreakB', label: m.b.label }" />
+            </div>
+          </div>
+        }
+        @for (e of errorsFor('result'); track e) { <p class="form-error" role="alert">{{ e }}</p> }
+      </section>
+
+      <div class="savebar glass--strong" aria-live="polite">
+        <p class="savebar__summary" [class.is-ok]="evaluation()?.valid">{{ summary() ?? 'Completa los números de los dos jugadores.' }}</p>
+        @if (canEdit()) {
+          <button type="submit" class="btn btn--primary" [disabled]="busy()">
+            <app-icon name="check" [size]="18" /> {{ isCorrection() ? 'Guardar corrección' : 'Guardar resultado' }}
+          </button>
+        }
+      </div>
+    </form>
+
+    @if (d.allowedActions.enterResults && !isAutomatic()) {
+      <div class="extra">
+        @if (m.status !== 'FINALIZADA') {
+          <button type="button" class="btn btn--secondary btn--sm" [disabled]="busy()" (click)="toggleLive()">
+            {{ m.status === 'EN_JUEGO' ? 'Volver a pendiente' : 'Poner en juego' }}
+          </button>
+        }
+        <button type="button" class="btn btn--ghost btn--sm" [disabled]="busy()" (click)="openModal('wo')">Registrar W.O.</button>
+        @if (m.status === 'FINALIZADA') {
+          <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="busy()" (click)="openModal('annul')">Anular resultado</button>
+        }
+      </div>
+    }
+  }
+
+  @if (d.logs.length) {
+    <section class="history">
+      <h2>Historial</h2>
+      <ol class="history__list">
+        @for (l of d.logs; track l.id) {
+          <li>
+            <strong>{{ logLabels[l.action] }}</strong>
+            <span class="text-muted"> · {{ l.user?.email ?? 'usuario eliminado' }} · {{ when(l.createdAt) }}</span>
+            @if (l.note) { <br /><span class="text-muted">Nota: {{ l.note }}</span> }
+          </li>
+        }
+      </ol>
+    </section>
+  }
+
+  <app-modal [open]="woOpen()" (closed)="woOpen.set(false)" title="Registrar W.O.">
+    <p>El rival gana sin jugar. No cuenta para promedios ni carambolas.</p>
+    <fieldset class="wo">
+      <legend class="form-label">¿Quién gana?</legend>
+      @for (s of ['A', 'B']; track s) {
+        <label class="wo__option">
+          <input type="radio" name="wo" [checked]="woSide() === s" (change)="woSide.set($any(s))" />
+          {{ s === 'A' ? m.a.label : m.b.label }}
+        </label>
+      }
+    </fieldset>
+    <label class="form-field">
+      <span class="form-label">Motivo (opcional)</span>
+      <input class="form-control" maxlength="200" placeholder="No se presentó" [value]="note()" (input)="note.set($any($event.target).value)" />
+    </label>
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="woOpen.set(false)">Cancelar</button>
+      <button type="button" class="btn btn--primary" [disabled]="busy()" (click)="walkover()">Registrar W.O.</button>
+    </div>
+  </app-modal>
+
+  <app-modal [open]="annulOpen()" (closed)="annulOpen.set(false)" title="Anular resultado">
+    <p>La partida vuelve a pendiente. Si ya se jugaron partidas que dependen de ella, el sistema lo impedirá: anula primero esas, empezando por la más reciente.</p>
+    <label class="form-field">
+      <span class="form-label">Motivo (opcional)</span>
+      <input class="form-control" maxlength="200" [value]="note()" (input)="note.set($any($event.target).value)" />
+    </label>
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="annulOpen.set(false)">Cancelar</button>
+      <button type="button" class="btn btn--danger" [disabled]="busy()" (click)="annul()">Anular</button>
+    </div>
+  </app-modal>
+} @else if (loadError(); as err) {
+  <app-alert kind="error">{{ err.message }}</app-alert>
+} @else {
+  <p class="text-muted" role="status">Cargando partida…</p>
+}

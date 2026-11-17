@@ -129,7 +129,23 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/admin/tournaments/enrollments-page').then((m) => m.EnrollmentsPage),
           },
-          { path: 'partidas', title: title('Partidas'), component: UnderConstruction, data: { title: 'Partidas y resultados' } },
+          {
+            path: 'partidas',
+            title: title('Partidas y resultados'),
+            data: { mode: 'matches' },
+            loadComponent: () =>
+              import('./features/super-admin/tournaments/super-admin-tournaments').then((m) => m.PanelTournaments),
+          },
+          {
+            path: 'partidas/:id',
+            title: title('Resultado'),
+            loadComponent: () => import('./features/admin/matches/result-page').then((m) => m.ResultPage),
+          },
+          {
+            path: 'torneos/:id/partidas',
+            title: title('Partidas'),
+            loadComponent: () => import('./features/admin/matches/matches-page').then((m) => m.MatchesPage),
+          },
         ],
       },
       {

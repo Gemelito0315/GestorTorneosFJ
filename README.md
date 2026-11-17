@@ -241,6 +241,35 @@ Cambios de estado (SUPER_ADMIN): BORRADOR → PROGRAMADO (requiere fixture) · P
 
 **Torneos de demostración**: `npm --prefix backend run db:seed:tournaments` (crea 16 jugadores de prueba y dos torneos; no duplica).
 
+### Partidas y resultados
+
+Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y verás sus partidas con filtros por fase, grupo, estado y mesa.
+
+- **Programar** (torneo PROGRAMADO o EN CURSO): fecha/hora (hora de Colombia) y mesa.
+- **En juego** (solo EN CURSO): se destaca en la página pública. No se permiten dos partidas en la misma mesa ni un jugador en dos partidas a la vez.
+- **Cargar resultado** (solo EN CURSO): carambolas, entradas y mayor serie de cada jugador. Se valida en vivo y **el ganador se calcula solo**:
+  - Gana el primero que llega a su distancia.
+  - Si se llega al límite de entradas, gana el de mayor puntaje.
+  - En eliminación no hay empate: si terminan igualados se cargan **tiros de desempate**, que no cuentan para los promedios.
+- **Hándicap**: ventaja de cada jugador = (distancia más alta de los dos) − (su distancia). Puntaje = carambolas + ventaja; se muestra así: `12 (+5) = 17`. La ventaja nunca cuenta para las estadísticas.
+- **W.O.**: gana el rival y no cuenta para carambolas, entradas ni promedios (sí para puntos).
+- **Retiro con el torneo en curso** (Inscripciones → *Retirar del torneo*, con vista previa de lo que cambia):
+  - Sus partidas pendientes de grupos las gana el rival.
+  - Si ya había clasificado y la eliminación **no empezó**, el siguiente de su grupo ocupa su lugar y se recalculan los mejores terceros.
+  - Si la eliminación ya empezó, su rival avanza.
+- **Corregir / anular**: se permite si no cambia partidas ya jugadas. Si las cambia, el sistema avisa cuáles son y hay que anular hacia atrás (final → semifinal → …).
+- **Auditoría**: cada carga, corrección, W.O. o anulación queda en el historial de la partida, con el usuario y la fecha.
+- **Tablas de posiciones**: se calculan al vuelo con los criterios de desempate del formato, en orden. Si un empate sobrevive a todos los criterios, el panel lo avisa y un ADMIN fija el orden (sorteo o partida extra) con una nota. Mientras tanto, los lugares que dependen de ese orden quedan "por definir".
+- Al terminar un grupo o una partida, los lugares "por definir" (`1º Grupo A`, `Ganador P3`, mejores terceros…) se completan solos.
+
+**Resultados de demostración**: `npm --prefix backend run db:seed:results` carga en la Copa Demo:
+
+- los 24 partidos de grupos (con un empate y un W.O.);
+- los 4 cuartos (uno con desempate);
+- la semifinal P5 **en juego** en la mesa 1.
+
+Requiere haber corrido antes `db:seed:tournaments`.
+
 ## Despliegue (producción)
 
 - Define `NODE_ENV=production`. Swagger queda **desactivado** salvo que pongas `SWAGGER_ENABLED=true`.
@@ -263,4 +292,4 @@ Cambios de estado (SUPER_ADMIN): BORRADOR → PROGRAMADO (requiere fixture) · P
 
 ## Próximos pasos
 
-- Partidas, resultados y estadísticas (incluye W.O. y retiro de jugadores con el torneo en curso).
+- Estadísticas e historial por jugador (perfil público y "Mi perfil").

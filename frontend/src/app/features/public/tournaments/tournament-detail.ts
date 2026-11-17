@@ -1,7 +1,10 @@
 import { HttpErrorResponse, httpResource } from '@angular/common/http';
+import { isPlatformBrowser } from '@angular/common';
 import {
   ChangeDetectionStrategy,
   Component,
+  DestroyRef,
+  PLATFORM_ID,
   RESPONSE_INIT,
   computed,
   effect,
@@ -16,7 +19,11 @@ import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
 import { STATUS_BADGE, STATUS_LABELS, formatDateRange } from '../../tournaments/tournament-labels';
 import { TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
+import { MatchCard } from '../../tournaments/ui/match-card';
 import { PhaseView } from '../../tournaments/ui/phase-view';
+
+/** Cada cuánto se actualiza un torneo EN CURSO en el navegador (resultados y partidas en juego). */
+const LIVE_REFRESH_MS = 60_000;
 
 /**
  * Detalle público de un torneo (SSR): datos, formato y una pestaña por fase (?fase=2).
@@ -24,7 +31,7 @@ import { PhaseView } from '../../tournaments/ui/phase-view';
  */
 @Component({
   selector: 'app-tournament-detail',
-  imports: [RouterLink, Alert, Icon, PhaseView],
+  imports: [RouterLink, Alert, Icon, MatchCard, PhaseView],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <div class="container">
@@ -51,6 +58,23 @@ import { PhaseView } from '../../tournaments/ui/phase-view';
             @if (t.config.rules.handicap) { · con hándicap }
           </p>
         </header>
+
+        @if (liveMatches().length) {
+          <section class="live" aria-labelledby="live-title">
+            <h2 id="live-title" class="live__title"><span class="live__dot" aria-hidden="true"></span> En juego ahora</h2>
+            <div class="live__list">
+              @for (m of liveMatches(); track m.id) {
+                <app-match-card [match]="m" [showRound]="true" />
+              }
+            </div>
+          </section>
+        }
+        @if (champion(); as c) {
+          <p class="champion card"><app-icon name="trophy" [size]="20" /> Campeón: <a [routerLink]="['/jugadores', c.id]">{{ c.name }}</a></p>
+        }
+        @if (pendingTies()) {
+          <app-alert kind="info">Hay un empate que ningún criterio pudo separar; la organización lo definirá (sorteo o partida extra).</app-alert>
+        }
 
         @if (t.phases.length === 0) {
           <app-alert kind="info">El fixture de este torneo aún no está disponible.</app-alert>
@@ -106,6 +130,13 @@ import { PhaseView } from '../../tournaments/ui/phase-view';
     .phase-tabs { margin-bottom: var(--space-4); }
     a.segmented__btn { display: inline-flex; align-items: center; text-decoration: none; }
     .nf-title { font-size: var(--fs-2xl); margin: 0; }
+    .live { margin-bottom: var(--space-5); }
+    .live__title { display: flex; align-items: center; gap: var(--space-2); font-size: var(--fs-lg); margin: 0 0 var(--space-2); }
+    .live__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--color-danger); animation: pulse 1.4s ease-in-out infinite; }
+    @keyframes pulse { 50% { opacity: 0.25; } }
+    @media (prefers-reduced-motion: reduce) { .live__dot { animation: none; } }
+    .live__list { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+    .champion { display: flex; align-items: center; gap: var(--space-2); margin-bottom: var(--space-4); font-weight: var(--fw-semibold); }
   `,
 })
 export class TournamentDetailPage {
@@ -135,6 +166,20 @@ export class TournamentDetailPage {
     const order = Number(this.fase()) || 1;
     return phases.find((p) => p.order === order) ?? phases[0] ?? null;
   });
+  /** Partidas EN_JUEGO de todas las fases. */
+  protected readonly liveMatches = computed(() =>
+    (this.tournament()?.phases ?? []).flatMap((p) => p.matches).filter((m) => m.status === 'EN_JUEGO'),
+  );
+  /** Ganador de la final (última partida del cuadro de la última fase) si ya se jugó. */
+  protected readonly champion = computed(() => {
+    const last = this.tournament()?.phases.at(-1);
+    if (!last || last.type !== 'ELIMINACION') return null;
+    const final = last.matches.filter((m) => m.roundName === 'Final').at(-1);
+    if (!final || final.status !== 'FINALIZADA' || !final.result.winnerSide) return null;
+    return final.result.winnerSide === 'A' ? final.a.player : final.b.player;
+  });
+  protected readonly pendingTies = computed(() => (this.tournament()?.unresolvedTies ?? []).some((t) => t.affectsQualification));
+
   protected readonly notFound = computed(() => {
     const error = this.resource.error();
     return this.tournamentId() === null || (error instanceof HttpErrorResponse && error.status === 404);
@@ -145,6 +190,13 @@ export class TournamentDetailPage {
   });
 
   constructor() {
+    // Torneo en curso: se actualiza solo (solo en el navegador; en SSR no hay temporizadores)
+    if (isPlatformBrowser(inject(PLATFORM_ID))) {
+      const timer = setInterval(() => {
+        if (this.tournament()?.status === 'EN_CURSO') this.resource.reload();
+      }, LIVE_REFRESH_MS);
+      inject(DestroyRef).onDestroy(() => clearInterval(timer));
+    }
     effect(() => {
       const t = this.tournament();
       if (t) {

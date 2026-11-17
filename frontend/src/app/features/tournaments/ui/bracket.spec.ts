@@ -8,12 +8,18 @@ const player = (id: number, name: string): MatchSide => ({
   label: name,
   sourceType: 'PLAYER',
   sourceMatchId: null,
+  target: 30,
+  advantage: 0,
+  withdrawn: false,
 });
 const pending = (label: string, sourceType: MatchSide['sourceType'] = 'MATCH_WINNER'): MatchSide => ({
   player: null,
   label,
   sourceType,
   sourceMatchId: 1,
+  target: null,
+  advantage: 0,
+  withdrawn: false,
 });
 const match = (id: number, order: number, round: number, roundName: string, a: MatchSide, b: MatchSide): TournamentMatch => ({
   id,
@@ -24,10 +30,16 @@ const match = (id: number, order: number, round: number, roundName: string, a: M
   groupId: null,
   status: 'PENDIENTE',
   scheduledAt: null,
+  startedAt: null,
+  playedAt: null,
   tableNumber: null,
+  updatedAt: '2026-11-20T00:00:00.000Z',
   a,
   b,
-  result: { caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null, winnerId: null },
+  result: {
+    caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null, tiebreakA: null, tiebreakB: null,
+    winnerId: null, winnerSide: null, outcome: null, outcomeNote: null, isAutomatic: false,
+  },
 });
 
 /** 6 jugadores: cuartos (2 partidas), semis con dos que pasan directo, tercer puesto y final. */

@@ -191,7 +191,15 @@ export interface MatchSide {
   label: string;
   sourceType: SlotSourceType;
   sourceMatchId: number | null;
+  /** Distancia de este jugador en la partida (con hándicap, la propia). */
+  target: number | null;
+  /** Ventaja inicial por hándicap (0 sin hándicap). Nunca cuenta para estadísticas. */
+  advantage: number;
+  /** Se retiró del torneo. */
+  withdrawn: boolean;
 }
+
+export type MatchOutcome = 'NORMAL' | 'WO' | 'RETIRO';
 
 export type MatchStatus = 'PENDIENTE' | 'EN_JUEGO' | 'FINALIZADA';
 
@@ -204,7 +212,11 @@ export interface TournamentMatch {
   groupId: number | null;
   status: MatchStatus;
   scheduledAt: string | null;
+  startedAt: string | null;
+  playedAt: string | null;
   tableNumber: number | null;
+  /** Para controlar ediciones simultáneas (se envía al cargar el resultado). */
+  updatedAt: string;
   a: MatchSide;
   b: MatchSide;
   result: {
@@ -213,7 +225,13 @@ export interface TournamentMatch {
     innings: number | null;
     highRunA: number | null;
     highRunB: number | null;
+    tiebreakA: number | null;
+    tiebreakB: number | null;
     winnerId: number | null;
+    winnerSide: 'A' | 'B' | null;
+    outcome: MatchOutcome | null;
+    outcomeNote: string | null;
+    isAutomatic: boolean;
   };
 }
 
@@ -230,10 +248,49 @@ export interface GroupMember {
   player: PublicPlayer;
 }
 
+export interface StandingRow {
+  playerId: number;
+  player: PublicPlayer;
+  position: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  points: number;
+  caromsFor: number;
+  caromsAgainst: number;
+  caromDiff: number;
+  innings: number;
+  average: number;
+  highRun: number;
+  /** false = se retiró: va al final y no clasifica. */
+  eligible: boolean;
+  withdrawn: boolean;
+  tieUnresolved: boolean;
+  tieResolvedManually: boolean;
+  qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
+  /** false = provisional (el grupo o la fase aún no terminan). */
+  qualificationConfirmed: boolean;
+}
+
 export interface TournamentGroup {
   id: number;
   name: string;
+  /** Todas las partidas del grupo terminadas. */
+  complete: boolean;
   players: GroupMember[];
+  standings: StandingRow[];
+}
+
+export interface UnresolvedTie {
+  phaseId: number;
+  /** null = empate entre jugadores de distintos grupos. */
+  groupId: number | null;
+  playerIds: number[];
+  players: { id: number; name: string }[];
+  from: number;
+  to: number;
+  affectsQualification: boolean;
 }
 
 export interface TournamentPhase {
@@ -263,6 +320,8 @@ export interface TournamentDetail {
   formatSummary: string;
   config: TournamentConfig;
   hasFixture: boolean;
+  /** Empates que ningún criterio separó: un ADMIN fija el orden. */
+  unresolvedTies: UnresolvedTie[];
   phases: TournamentPhase[];
 }
 
@@ -273,13 +332,18 @@ export type TournamentAction =
   | 'generateFixture'
   | 'discardFixture'
   | 'moveGroupPlayers'
-  | 'delete';
+  | 'delete'
+  | 'scheduleMatches'
+  | 'enterResults'
+  | 'retirePlayers';
 
 export interface Enrollment {
   id: number;
   seed: number | null;
   targetPoints: number | null;
   createdAt: string;
+  withdrawnAt: string | null;
+  withdrawReason: string | null;
   player: PublicPlayer;
 }
 
@@ -300,4 +364,44 @@ export interface TournamentInfo {
   venue?: string | null;
   startDate: string;
   endDate?: string | null;
+}
+
+// ─────────────── Partidas (panel) ───────────────
+
+export type MatchLogAction = 'CARGA' | 'CORRECCION' | 'WO' | 'ANULACION' | 'PROGRAMACION' | 'ESTADO';
+
+export interface MatchLog {
+  id: number;
+  action: MatchLogAction;
+  before: Record<string, unknown> | null;
+  after: Record<string, unknown> | null;
+  note: string | null;
+  createdAt: string;
+  user: { id: number; email: string } | null;
+}
+
+/** GET /admin/matches/:id: la partida con las reglas que aplican y su historial. */
+export interface AdminMatchDetail {
+  tournament: { id: number; name: string; status: TournamentStatus };
+  phase: { id: number; name: string; type: PhaseType };
+  group: string | null;
+  match: TournamentMatch;
+  rules: {
+    distance: number;
+    handicap: boolean;
+    inningsLimit: number | null;
+    allowDraws: boolean;
+    targetA: number;
+    targetB: number;
+    advantageA: number;
+    advantageB: number;
+  };
+  allowedActions: { schedule: boolean; enterResults: boolean };
+  logs: MatchLog[];
+}
+
+export interface RetirementPreview {
+  player: string;
+  affected: { matchId: number; label: string }[];
+  replacements: { matchId: number; label: string; description: string }[];
 }

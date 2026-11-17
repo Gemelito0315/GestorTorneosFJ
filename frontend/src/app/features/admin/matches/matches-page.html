@@ -1,0 +1,151 @@
+<a class="back" routerLink="/admin/partidas"><app-icon name="chevron-left" [size]="16" /> Torneos</a>
+
+@if (t(); as t) {
+  <header class="head">
+    <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
+    <h1 class="page-title">{{ t.name }}</h1>
+    <p class="page-subtitle numeric">{{ played().done }} de {{ played().total }} partidas terminadas</p>
+  </header>
+
+  @if (!t.hasFixture) {
+    <app-alert kind="info">Este torneo todavía no tiene fixture.</app-alert>
+  } @else if (!canResults()) {
+    <app-alert kind="info">
+      Los resultados se cargan con el torneo en curso (ahora está {{ statusLabels[t.status].toLowerCase() }}).
+      @if (canSchedule()) { Ya puedes programar fecha, hora y mesa. }
+    </app-alert>
+  }
+
+  @for (tie of t.unresolvedTies; track $index) {
+    <div class="tie card" role="alert">
+      <app-icon name="alert" [size]="20" />
+      <div class="tie__text">
+        <strong>Empate sin resolver · {{ tiePlace(tie) }}</strong>
+        <span>{{ tieNames(tie) }} (puestos {{ tie.from }}–{{ tie.to }}).
+          @if (tie.affectsQualification) { Los lugares que dependen de este orden quedan por definir. }</span>
+      </div>
+      @if (canResults()) {
+        <button type="button" class="btn btn--primary btn--sm" (click)="openTie(tie)">Fijar orden</button>
+      }
+    </div>
+  }
+
+  <div class="filters">
+    <div class="segmented" role="group" aria-label="Filtrar por estado">
+      @for (f of statusFilters; track f.label) {
+        <button type="button" class="segmented__btn" [class.is-active]="(estado() ?? null) === f.value"
+                [attr.aria-pressed]="(estado() ?? null) === f.value" (click)="setFilter('estado', f.value)">{{ f.label }}</button>
+      }
+    </div>
+    <div class="filters__selects">
+      <label>
+        <span class="visually-hidden">Fase</span>
+        <select class="form-control" (change)="setFilter('fase', $any($event.target).value)">
+          <option value="" [selected]="!phase()">Todas las fases</option>
+          @for (p of t.phases; track p.id) {
+            <option [value]="p.order" [selected]="phase()?.id === p.id">{{ p.name }}</option>
+          }
+        </select>
+      </label>
+      @if (phase(); as p) {
+        @if (p.groups.length > 1) {
+          <label>
+            <span class="visually-hidden">Grupo</span>
+            <select class="form-control" (change)="setFilter('grupo', $any($event.target).value)">
+              <option value="">Todos los grupos</option>
+              @for (g of p.groups; track g.id) {
+                <option [value]="g.id" [selected]="grupo() === '' + g.id">{{ g.name }}</option>
+              }
+            </select>
+          </label>
+        }
+      }
+      @if (tables().length) {
+        <label>
+          <span class="visually-hidden">Mesa</span>
+          <select class="form-control" (change)="setFilter('mesa', $any($event.target).value)">
+            <option value="">Todas las mesas</option>
+            @for (n of tables(); track n) {
+              <option [value]="n" [selected]="mesa() === '' + n">Mesa {{ n }}</option>
+            }
+          </select>
+        </label>
+      }
+    </div>
+  </div>
+
+  @if (matches().length === 0) {
+    <div class="empty card"><app-icon name="list" [size]="28" /><p>No hay partidas con estos filtros.</p></div>
+  } @else {
+    <ul class="list">
+      @for (item of matches(); track item.m.id) {
+        @let m = item.m;
+        <li class="item" [class.is-busy]="busyId() === m.id">
+          <app-match-card [match]="m" [showRound]="true" />
+          <div class="item__actions">
+            @if (m.a.player && m.b.player && !(m.status === 'FINALIZADA' && m.result.isAutomatic)) {
+              <a [class]="m.status === 'FINALIZADA' ? 'btn btn--sm btn--secondary' : 'btn btn--sm btn--primary'"
+                 [routerLink]="['/admin/partidas', m.id]" [queryParams]="{ volver: currentUrl() }">
+                {{ m.status === 'FINALIZADA' ? 'Corregir' : 'Resultado' }}
+              </a>
+            }
+            @if (canStart(m) || (canResults() && m.status === 'EN_JUEGO')) {
+              <button type="button" class="btn btn--ghost btn--sm" [disabled]="busyId() !== null" (click)="toggleLive(m)">
+                {{ m.status === 'EN_JUEGO' ? 'Pausar' : 'En juego' }}
+              </button>
+            }
+            @if (canSchedule() && m.status !== 'FINALIZADA') {
+              <button type="button" class="btn btn--ghost btn--sm" [disabled]="busyId() !== null" (click)="openSchedule(m)">
+                <app-icon name="calendar" [size]="16" /> Programar
+              </button>
+            }
+            <span class="item__phase text-muted">{{ item.phaseName }}</span>
+          </div>
+        </li>
+      }
+    </ul>
+  }
+
+  <app-modal [open]="!!scheduling()" (closed)="scheduling.set(null)" [title]="'Programar P' + (scheduling()?.order ?? '')">
+    <label class="form-field">
+      <span class="form-label">Fecha y hora (hora de Colombia)</span>
+      <input class="form-control" type="datetime-local" [value]="scheduleAt()" (input)="scheduleAt.set($any($event.target).value)" />
+    </label>
+    <label class="form-field">
+      <span class="form-label">Mesa</span>
+      <input class="form-control numeric" type="number" inputmode="numeric" min="1" max="999" placeholder="Sin mesa"
+             [value]="scheduleTable()" (input)="scheduleTable.set($any($event.target).value)" />
+    </label>
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="scheduling.set(null)">Cancelar</button>
+      <button type="button" class="btn btn--primary" [disabled]="busyId() !== null" (click)="saveSchedule()">Guardar</button>
+    </div>
+  </app-modal>
+
+  <app-modal [open]="!!tie()" (closed)="tie.set(null)" title="Fijar orden del empate">
+    <p>Ningún criterio de desempate separó a estos jugadores. Ordénalos según el sorteo o la partida extra (del mejor al peor).</p>
+    <ol class="tie-order">
+      @for (p of tieOrder(); track p.id; let i = $index, last = $last) {
+        <li>
+          <span class="numeric tie-order__pos">{{ (tie()?.from ?? 1) + i }}º</span>
+          <span class="tie-order__name">{{ p.name }}</span>
+          <button type="button" class="btn btn--ghost btn--icon" [disabled]="i === 0" (click)="moveTie(i, -1)" [attr.aria-label]="'Subir a ' + p.name">↑</button>
+          <button type="button" class="btn btn--ghost btn--icon" [disabled]="last" (click)="moveTie(i, 1)" [attr.aria-label]="'Bajar a ' + p.name">↓</button>
+        </li>
+      }
+    </ol>
+    <label class="form-field">
+      <span class="form-label">¿Cómo se resolvió? (queda en la auditoría)</span>
+      <textarea class="form-control" rows="2" maxlength="300" placeholder="Sorteo con moneda frente a los jugadores"
+                [value]="tieNote()" (input)="tieNote.set($any($event.target).value)"></textarea>
+    </label>
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="tie.set(null)">Cancelar</button>
+      <button type="button" class="btn btn--primary" [disabled]="busyId() !== null" (click)="saveTie()">Guardar orden</button>
+    </div>
+  </app-modal>
+} @else if (loadError(); as err) {
+  <app-alert kind="error">{{ err.message }}</app-alert>
+} @else {
+  <p class="text-muted" role="status">Cargando partidas…</p>
+}

@@ -38,6 +38,7 @@ npm run prisma:generate     # MUST run after migrate: Prisma 7 no longer auto-ge
 npm run db:seed             # idempotent SUPER_ADMIN seed (never overwrites an existing password)
 npm run db:seed:demo        # 6 demo players (3 with accounts, temp passwords printed once); refuses NODE_ENV=production
 npm run db:seed:tournaments # 16 demo players + 2 demo tournaments (groups+KO EN_CURSO, 6-player KO PROGRAMADO); idempotent
+npm run db:seed:results     # Copa Demo: all group results + quarters, semifinal P5 EN_JUEGO (same operations as the API); idempotent
 npm run db:deploy           # prisma migrate deploy
 npm run db:studio
 ```
@@ -175,6 +176,14 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - An ADMIN fixes the order manually through `POST /admin/tournaments/:id/tiebreaks`, with a note. The note is stored in `StandingTiebreak`, which is never deleted and is applied when the tied set matches exactly.
   - Seed order is only a provisional visual reference.
 - **Concurrency:** result writes accept `expectedUpdatedAt`. A stale value returns 409 `STALE_MATCH`.
+- **Known noise:** Prisma 7 + `pg` print `DeprecationWarning: Calling client.query() when the client is already executing a query` inside interactive transactions. It comes from Prisma's query interpreter running nested includes concurrently, not from project code; it's harmless until `pg@9`.
+- **Frontend:**
+  - `features/matches/result-rules.ts` is a copy of the backend validator.
+  - `match-format.ts` formats dates in `America/Bogota`, so SSR and browser match.
+  - Panel pages:
+    - `admin/matches/matches-page` (`/admin/torneos/:id/partidas`): filters as query params `fase/grupo/estado/mesa`, schedule, live, manual tie order.
+    - `admin/matches/result-page` (`/admin/partidas/:id?volver=`): mobile result form.
+  - The public tournament detail reloads every 60 s in the browser while EN_CURSO.
 
 ## Data model (`backend/prisma/schema.prisma`)
 
