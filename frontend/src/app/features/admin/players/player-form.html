@@ -1,0 +1,114 @@
+<app-modal [open]="open()" (closed)="closed.emit()" [title]="isEdit() ? 'Editar jugador' : 'Nuevo jugador'">
+  <form id="player-form" [formGroup]="form" (ngSubmit)="submit()" novalidate>
+    @if (error(); as err) {
+      <app-alert kind="error" [details]="err.details">{{ err.message }}</app-alert>
+    }
+
+    <div class="form-field">
+      <label class="form-label" for="player-name">Nombre completo</label>
+      <input id="player-name" class="form-control" formControlName="name" autocomplete="off" [attr.aria-invalid]="invalid('name')" />
+      @if (invalid('name')) {
+        <span class="form-error">Escribe el nombre (mínimo 2 caracteres).</span>
+      }
+    </div>
+
+    <div class="form-field">
+      <label class="form-label" for="player-city">Ciudad por la que juega</label>
+      <input
+        id="player-city"
+        class="form-control"
+        formControlName="city"
+        list="player-city-options"
+        autocomplete="off"
+        [attr.aria-invalid]="invalid('city')"
+        aria-describedby="player-city-hint"
+      />
+      <datalist id="player-city-options">
+        @for (city of cities(); track city) {
+          <option [value]="city"></option>
+        }
+      </datalist>
+      @if (citySuggestion(); as suggestion) {
+        <span id="player-city-hint" class="city-suggestion" role="status">
+          ¿Quisiste decir
+          <button type="button" class="link-btn" (click)="applySuggestion(suggestion)">{{ suggestion }}</button>?
+          Se guardará así para no duplicar la ciudad.
+        </span>
+      } @else {
+        <span id="player-city-hint" class="form-hint">Elige una ciudad existente si ya está en la lista.</span>
+      }
+      @if (invalid('city')) {
+        <span class="form-error">Escribe la ciudad (mínimo 2 caracteres).</span>
+      }
+    </div>
+
+    @if (!isEdit()) {
+      <div class="form-field">
+        <label class="form-label" for="player-email">Correo electrónico <span class="text-muted">(opcional)</span></label>
+        <input
+          id="player-email"
+          class="form-control"
+          type="email"
+          formControlName="email"
+          inputmode="email"
+          autocomplete="off"
+          [attr.aria-invalid]="invalid('email')"
+          aria-describedby="player-email-hint"
+        />
+        <span id="player-email-hint" class="form-hint">
+          Si lo escribes, se le crea una cuenta con contraseña temporal para ver su rendimiento.
+        </span>
+        @if (invalid('email')) {
+          <span class="form-error">Escribe un correo válido o déjalo vacío.</span>
+        }
+      </div>
+    }
+
+    <fieldset class="photo">
+      <legend class="form-label">Foto <span class="text-muted">(opcional · JPG, PNG o WEBP · máx. 5 MB)</span></legend>
+
+      @if (file(); as f) {
+        @if (cropEnabled()) {
+          <app-image-cropper [file]="f" />
+        } @else if (previewUrl(); as url) {
+          <img class="photo__preview" [src]="url" alt="Vista previa de la nueva foto" />
+        }
+        <label class="photo__crop">
+          <input type="checkbox" [checked]="cropEnabled()" (change)="cropEnabled.set(!cropEnabled())" />
+          Recortar en cuadrado
+        </label>
+      } @else if (player()?.photoUrl && !removePhoto()) {
+        <app-player-avatar [name]="player()!.name" [photoUrl]="player()!.photoUrl" [size]="96" />
+      } @else {
+        <app-player-avatar [name]="form.controls.name.value || '?'" [size]="96" [decorative]="true" />
+        <span class="form-hint">Sin foto: se mostrarán sus iniciales.</span>
+      }
+
+      <div class="row photo__actions">
+        <label class="btn btn--secondary btn--sm photo__pick">
+          <app-icon name="image" [size]="16" />
+          {{ file() || player()?.photoUrl ? 'Cambiar foto' : 'Elegir foto' }}
+          <input type="file" class="visually-hidden" [accept]="accept" (change)="onFileChange($event)" />
+        </label>
+        @if (file() || (player()?.photoUrl && !removePhoto())) {
+          <button type="button" class="btn btn--ghost btn--sm" (click)="clearPhoto()">
+            <app-icon name="trash" [size]="16" /> Quitar foto
+          </button>
+        }
+      </div>
+      @if (fileError(); as problem) {
+        <span class="form-error" role="alert">{{ problem }}</span>
+      }
+      @if (removePhoto()) {
+        <span class="form-hint">La foto actual se eliminará al guardar.</span>
+      }
+    </fieldset>
+  </form>
+
+  <div modal-actions>
+    <button type="button" class="btn btn--ghost" (click)="closed.emit()">Cancelar</button>
+    <button type="submit" form="player-form" class="btn btn--primary" [disabled]="saving()">
+      {{ saving() ? 'Guardando…' : isEdit() ? 'Guardar cambios' : 'Registrar jugador' }}
+    </button>
+  </div>
+</app-modal>

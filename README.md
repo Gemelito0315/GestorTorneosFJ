@@ -33,6 +33,7 @@ npm run install:all        # instala raíz + backend + frontend
 npm run db:up              # levanta PostgreSQL y pgAdmin (Docker)
 npm --prefix backend run db:deploy   # migraciones (solo la primera vez o tras cambios)
 npm --prefix backend run db:seed     # crea el SUPER_ADMIN (solo la primera vez)
+npm --prefix backend run db:seed:demo   # opcional: 6 jugadores de prueba (muestra sus contraseñas temporales)
 npm run dev                # backend (:3000) + frontend (:4200) juntos, con logs en colores
 ```
 
@@ -66,6 +67,11 @@ Edita `.env` y cambia las contraseñas. **`.env` nunca se sube a git**; `.env.ex
 | `PGADMIN_PASSWORD`  | Contraseña para entrar a pgAdmin              |
 | `PGADMIN_PORT`      | Puerto de tu PC donde se expone pgAdmin       |
 | `DATABASE_URL`      | Cadena de conexión que usará el backend (Prisma) |
+| `JWT_SECRET` / `JWT_EXPIRES_IN` | Firma y duración de los tokens de sesión |
+| `CORS_ORIGIN`       | Dominios del frontend que pueden llamar a la API |
+| `UPLOADS_DIR`       | Carpeta donde se guardan las fotos (relativa a `backend/`, por defecto `uploads`) |
+| `PUBLIC_UPLOADS_URL`| URL pública de esas fotos (por defecto `http://localhost:3000/uploads`) |
+| `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` | Usuario inicial que crea `db:seed` |
 
 > Si cambias `POSTGRES_DB` o `POSTGRES_USER`, actualiza también `docker/pgadmin/servers.json`.
 
@@ -131,6 +137,27 @@ Comandos de Prisma útiles (desde `backend/`):
 - Cambiar o resetear una contraseña, o desactivar un usuario, invalida al instante sus tokens anteriores.
 - Los errores siempre tienen el formato `{ statusCode, error, code, message, details?, path, timestamp }`; `code` es estable (p. ej. `INVALID_CREDENTIALS`, `PASSWORD_CHANGE_REQUIRED`) para que el frontend reaccione.
 
+### Jugadores
+
+| Endpoint | Acceso | Qué hace |
+|---|---|---|
+| `GET /api/players?search=&city=&page=&limit=` | Público | Búsqueda paginada (sin distinguir mayúsculas ni tildes) |
+| `GET /api/players/cities` | Público | Ciudades con jugadores (para el filtro) |
+| `GET /api/players/:id` | Público | Perfil público: id, nombre, ciudad y foto (**nunca** email ni cuenta) |
+| `GET /api/admin/players` | ADMIN+ | Listado del panel, con email y estado de la cuenta |
+| `POST /api/players` (multipart) | ADMIN+ | Registrar (nombre, ciudad, foto y email opcionales; con email crea su cuenta) |
+| `PATCH /api/players/:id` (multipart) | ADMIN+ | Editar nombre, ciudad y foto (`removePhoto=true` la quita) |
+| `DELETE /api/players/:id` | ADMIN+ | Eliminar (no se puede si tiene inscripciones o partidas) |
+| `POST /api/players/:id/account` | ADMIN+ | Crear la cuenta de un jugador que no la tenía |
+| `POST /api/players/:id/reset-password` | ADMIN+ | Nueva contraseña temporal |
+| `PATCH /api/players/:id/account/activate` · `/deactivate` | ADMIN+ | Activar / desactivar su cuenta |
+| `GET /api/me/player` | PLAYER | Su propia ficha |
+
+- **Búsqueda**: el backend guarda versiones normalizadas del nombre y la ciudad (`nameNormalized`, `cityNormalized`); "jose perez" encuentra "José Antonio Pérez".
+- **Ciudades sin duplicados**: si existe "Bogotá" y alguien escribe "bogota", se guarda "Bogotá".
+- **Fotos**: se valida el tipo **real** (JPG, PNG o WEBP; no se confía en la extensión), máx. 5 MB; se endereza, se le quitan los metadatos (EXIF/GPS), se reduce a máx. 800×800 y se convierte a WEBP. Se guardan en `backend/uploads/` (fuera de git) y se sirven en `/uploads/...`. Todo pasa por la interfaz `StorageService` (`backend/src/storage/`): para usar S3 o Cloudinary se escribe otra implementación y se cambia en `StorageModule`.
+- **Jugadores de prueba**: `npm --prefix backend run db:seed:demo` crea 6 jugadores (3 con cuenta) y muestra sus contraseñas temporales una sola vez. No duplica si se ejecuta de nuevo. No usar en producción.
+
 ## 5. Frontend (Angular + SSR)
 
 ```bash
@@ -151,7 +178,7 @@ npm run serve:ssr:frontend # http://localhost:4000
 
 | Ruta | Acceso |
 |---|---|
-| `/`, `/torneos`, `/jugadores` | Público |
+| `/`, `/torneos`, `/jugadores`, `/jugadores/:id` | Público (SSR; la búsqueda queda en la URL: `/jugadores?q=jose&ciudad=Bogotá&pagina=2`) |
 | `/login` | Sin sesión |
 | `/cambiar-contrasena` | Con sesión |
 | `/admin/**` | ADMIN y SUPER_ADMIN |
@@ -189,10 +216,10 @@ Reglas del efecto vidrio:
 ## Pendientes antes de producción
 
 - [ ] **Migrar la sesión a cookie `httpOnly` con protección CSRF.** Hoy el JWT se guarda en `localStorage` y se envía como `Authorization: Bearer`; un ataque XSS podría leerlo. Con cookie `httpOnly` + `Secure` + `SameSite` el JavaScript no puede acceder al token. Implica: que el backend emita/borre la cookie (login, cambio de contraseña, nuevo endpoint de logout), que `JwtAuthGuard` lea el token de la cookie (manteniendo Bearer para Swagger si se desea), CORS con `credentials: true`, protección CSRF (token doble o cabecera personalizada verificada en el backend) y quitar `localStorage` del frontend (`core/auth/session-storage.ts`).
+- [ ] **Fotos subidas (`backend/uploads/`)**: en producción deben guardarse en un **volumen persistente con copia de seguridad**, o migrar a **S3/Cloudinary** (implementando otro `StorageService`), para no perderlas en un redespliegue. Ajustar `UPLOADS_DIR` y `PUBLIC_UPLOADS_URL`.
 - [ ] Revisar `TRUST_PROXY`, `CORS_ORIGIN`, `allowedHosts` y secretos propios del entorno (ver "Despliegue").
 
 ## Próximos pasos
 
-- Módulo de jugadores (los ADMIN también podrán resetear la contraseña de usuarios PLAYER).
 - Módulo de torneos (con validación del `config` del formato mediante DTO).
 - Partidas, resultados y estadísticas.

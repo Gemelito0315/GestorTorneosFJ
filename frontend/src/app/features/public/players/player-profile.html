@@ -1,0 +1,40 @@
+<div class="container">
+  <a class="back" routerLink="/jugadores"><app-icon name="chevron-left" [size]="16" /> Jugadores</a>
+
+  @if (value(); as p) {
+    <article class="profile">
+      <header class="profile__hero card">
+        <app-player-avatar [name]="p.name" [photoUrl]="p.photoUrl" [size]="128" />
+        <div class="profile__info">
+          <h1 class="profile__name">{{ p.name }}</h1>
+          <a class="profile__city" [routerLink]="['/jugadores']" [queryParams]="{ ciudad: p.city }">
+            <app-icon name="map-pin" [size]="16" /> {{ p.city }}
+          </a>
+        </div>
+      </header>
+
+      <section class="upcoming" aria-label="Próximamente">
+        @for (s of upcoming; track s.title) {
+          <div class="upcoming__item solid">
+            <span class="upcoming__icon"><app-icon [name]="s.icon" /></span>
+            <div>
+              <h2>{{ s.title }} <span class="badge badge--warning">Próximamente</span></h2>
+              <p class="text-muted">{{ s.text }}</p>
+            </div>
+          </div>
+        }
+      </section>
+    </article>
+  } @else if (notFound()) {
+    <section class="empty card not-found">
+      <app-icon name="user" [size]="32" />
+      <h1>Jugador no encontrado</h1>
+      <p>El jugador que buscas no existe o fue eliminado.</p>
+      <a class="btn btn--primary btn--sm" routerLink="/jugadores">Buscar jugadores</a>
+    </section>
+  } @else if (otherError(); as err) {
+    <app-alert kind="error">{{ err.message }}</app-alert>
+  } @else {
+    <p class="text-muted" role="status">Cargando perfil…</p>
+  }
+</div>

@@ -4,8 +4,6 @@ import {
   Get,
   HttpCode,
   HttpStatus,
-  Param,
-  ParseIntPipe,
   Patch,
   Post,
   Query,
@@ -19,6 +17,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/auth.decorators.js';
+import { IdParam } from '../common/pipes/id-param.js';
 import { Role } from '../generated/prisma/client.js';
 import {
   AdminDto,
@@ -56,14 +55,14 @@ export class AdminsController {
   @Patch(':id/activate')
   @ApiOperation({ summary: 'Activar un admin' })
   @ApiOkResponse({ type: AdminDto })
-  activate(@Param('id', ParseIntPipe) id: number): Promise<AdminDto> {
+  activate(@IdParam() id: number): Promise<AdminDto> {
     return this.users.setAdminActive(id, true);
   }
 
   @Patch(':id/deactivate')
   @ApiOperation({ summary: 'Desactivar un admin (pierde el acceso de inmediato)' })
   @ApiOkResponse({ type: AdminDto })
-  deactivate(@Param('id', ParseIntPipe) id: number): Promise<AdminDto> {
+  deactivate(@IdParam() id: number): Promise<AdminDto> {
     return this.users.setAdminActive(id, false);
   }
 
@@ -74,7 +73,7 @@ export class AdminsController {
   })
   @ApiOkResponse({ type: TemporaryPasswordDto })
   async resetPassword(
-    @Param('id', ParseIntPipe) id: number,
+    @IdParam() id: number,
   ): Promise<TemporaryPasswordDto> {
     return { temporaryPassword: await this.users.resetAdminPassword(id) };
   }

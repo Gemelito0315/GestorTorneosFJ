@@ -23,7 +23,18 @@ export const routes: Routes = [
         loadComponent: () => import('./features/public/home/home').then((m) => m.Home),
       },
       { path: 'torneos', title: title('Torneos'), component: UnderConstruction, data: { title: 'Torneos' } },
-      { path: 'jugadores', title: title('Jugadores'), component: UnderConstruction, data: { title: 'Jugadores' } },
+      {
+        path: 'jugadores',
+        title: title('Jugadores'),
+        loadComponent: () =>
+          import('./features/public/players/players-search').then((m) => m.PlayersSearch),
+      },
+      {
+        path: 'jugadores/:id',
+        title: title('Jugador'),
+        loadComponent: () =>
+          import('./features/public/players/player-profile').then((m) => m.PlayerProfile),
+      },
       {
         path: 'login',
         title: title('Ingresar'),
@@ -70,7 +81,12 @@ export const routes: Routes = [
         canActivate: [roleGuard('ADMIN')], // SUPER_ADMIN también entra
         children: [
           { path: '', title: title('Panel'), component: UnderConstruction, data: { title: 'Panel de administración' } },
-          { path: 'jugadores', title: title('Jugadores'), component: UnderConstruction, data: { title: 'Gestión de jugadores' } },
+          {
+            path: 'jugadores',
+            title: title('Jugadores'),
+            loadComponent: () =>
+              import('./features/admin/players/admin-players-page').then((m) => m.AdminPlayersPage),
+          },
           { path: 'partidas', title: title('Partidas'), component: UnderConstruction, data: { title: 'Partidas y resultados' } },
         ],
       },
@@ -78,8 +94,7 @@ export const routes: Routes = [
         path: 'mi-perfil',
         title: title('Mi perfil'),
         canActivate: [roleGuard('PLAYER')],
-        component: UnderConstruction,
-        data: { title: 'Mi perfil y rendimiento' },
+        loadComponent: () => import('./features/player/my-profile').then((m) => m.MyProfile),
       },
     ],
   },

@@ -173,27 +173,4 @@
 </app-modal>
 
 <!-- Contraseña temporal (se muestra UNA sola vez) -->
-<app-modal
-  [open]="!!credential()"
-  [dismissible]="false"
-  (closed)="closeCredential()"
-  [title]="credential()?.title ?? ''"
->
-  @if (credential(); as cred) {
-    <app-alert kind="warning">
-      Copia esta contraseña ahora y entrégasela a <strong>{{ cred.email }}</strong> por un canal
-      seguro. <strong>No se volverá a mostrar.</strong>
-    </app-alert>
-    <div class="credential">
-      <span class="credential__label">Contraseña temporal</span>
-      <code class="credential__value">{{ cred.password }}</code>
-      <app-copy-button [text]="cred.password" />
-    </div>
-    <p class="text-muted credential__hint">
-      Al ingresar por primera vez, el sistema le pedirá crear una contraseña personal.
-    </p>
-  }
-  <div modal-actions>
-    <button type="button" class="btn btn--primary" (click)="closeCredential()">Ya la copié</button>
-  </div>
-</app-modal>
+<app-credential-modal [credential]="credential()" (closed)="closeCredential()" />

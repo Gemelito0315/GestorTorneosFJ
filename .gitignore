@@ -37,3 +37,6 @@ Thumbs.db
 
 # --- Prisma (cliente generado con: npx prisma generate) ---
 backend/src/generated/
+
+# --- Archivos subidos (fotos de jugadores) ---
+uploads/

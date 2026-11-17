@@ -17,6 +17,7 @@ const DEFAULT_CODES: Record<number, ErrorCode> = {
   403: ErrorCode.FORBIDDEN,
   404: ErrorCode.NOT_FOUND,
   409: ErrorCode.CONFLICT,
+  413: ErrorCode.FILE_TOO_LARGE,
   429: ErrorCode.TOO_MANY_REQUESTS,
 };
 
@@ -26,6 +27,7 @@ const DEFAULT_MESSAGES: Record<number, string> = {
   403: 'No tienes permiso para realizar esta acción',
   404: 'Recurso no encontrado',
   409: 'Conflicto con el estado actual del recurso',
+  413: 'El archivo supera el tamaño máximo permitido (5 MB)',
   429: 'Demasiados intentos. Espera un momento e inténtalo de nuevo.',
   500: 'Error interno del servidor',
 };
@@ -89,7 +91,12 @@ export class AllExceptionsFilter implements ExceptionFilter {
         !message ||
         message === exception.name ||
         message === STATUS_CODES[statusCode] ||
-        statusCode === HttpStatus.TOO_MANY_REQUESTS;
+        statusCode === HttpStatus.TOO_MANY_REQUESTS ||
+        statusCode === HttpStatus.PAYLOAD_TOO_LARGE; // mensaje de multer en inglés
+      // Multer: campo de archivo inesperado
+      if (message === 'Unexpected field') {
+        message = 'La solicitud incluye un archivo en un campo no permitido';
+      }
       if (isGeneric && DEFAULT_MESSAGES[statusCode]) {
         message = DEFAULT_MESSAGES[statusCode];
       }

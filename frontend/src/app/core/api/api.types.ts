@@ -40,3 +40,45 @@ export interface AdminUser {
 export interface CreatedAdmin extends AdminUser {
   temporaryPassword: string;
 }
+
+// ─────────────── Jugadores ───────────────
+
+/** Respuesta paginada estándar de la API. */
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  limit: number;
+  totalPages: number;
+}
+
+/** Perfil público (nunca trae email ni datos de cuenta). */
+export interface PublicPlayer {
+  id: number;
+  name: string;
+  city: string;
+  photoUrl: string | null;
+}
+
+export interface PlayerAccount {
+  userId: number;
+  email: string;
+  isActive: boolean;
+  mustChangePassword: boolean;
+}
+
+export interface AdminPlayer extends PublicPlayer {
+  account: PlayerAccount | null;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PlayerWithPassword {
+  player: AdminPlayer;
+  temporaryPassword?: string;
+}
+
+export interface City {
+  name: string;
+  count: number;
+}

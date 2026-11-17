@@ -1,0 +1,76 @@
+<div class="container">
+  <header class="intro">
+    <h1 class="page-title">Jugadores</h1>
+    <p class="page-subtitle">Busca por nombre o filtra por ciudad. No importan las tildes ni las mayúsculas.</p>
+  </header>
+
+  <form class="search card" role="search" method="get" action="/jugadores" (submit)="onSubmit($event)">
+    <label class="search__field">
+      <span class="visually-hidden">Nombre del jugador</span>
+      <app-icon name="search" [size]="18" />
+      <input
+        class="form-control"
+        type="search"
+        name="q"
+        placeholder="Ej.: José Pérez"
+        autocomplete="off"
+        enterkeyhint="search"
+        [value]="searchText()"
+        (input)="onType($event)"
+      />
+    </label>
+    <label class="search__city">
+      <span class="visually-hidden">Ciudad</span>
+      <select class="form-control" name="ciudad" (change)="onCity($event)">
+        <option value="" [selected]="!ciudad()">Todas las ciudades</option>
+        @for (c of cities(); track c.name) {
+          <option [value]="c.name" [selected]="c.name === ciudad()">{{ c.name }}</option>
+        }
+      </select>
+    </label>
+    <button type="submit" class="btn btn--primary">Buscar</button>
+  </form>
+
+  @if (error(); as err) {
+    <app-alert kind="error">{{ err.message }}</app-alert>
+  } @else if (lastResults(); as result) {
+    <div class="summary" aria-live="polite">
+      <span class="text-muted numeric">
+        {{ result.total }} {{ result.total === 1 ? 'jugador' : 'jugadores' }}
+        @if (ciudad()) { en <strong>{{ ciudad() }}</strong> }
+        @if (q()) { para “<strong>{{ q() }}</strong>” }
+      </span>
+      @if (hasFilters()) {
+        <button type="button" class="btn btn--ghost btn--sm" (click)="clear()">Limpiar búsqueda</button>
+      }
+    </div>
+
+    @if (result.items.length === 0) {
+      <div class="empty card">
+        <app-icon name="search" [size]="32" />
+        <p>No encontramos jugadores con esa búsqueda. Prueba con otro nombre o ciudad.</p>
+      </div>
+    } @else {
+      <ul class="cards" [class.is-loading]="results.isLoading()">
+        @for (p of result.items; track p.id) {
+          <li>
+            <a class="player-card card" [routerLink]="['/jugadores', p.id]">
+              <app-player-avatar [name]="p.name" [photoUrl]="p.photoUrl" [size]="72" [decorative]="true" />
+              <span class="player-card__info">
+                <strong class="player-card__name">{{ p.name }}</strong>
+                <span class="player-card__city"><app-icon name="map-pin" [size]="14" /> {{ p.city }}</span>
+              </span>
+            </a>
+          </li>
+        }
+      </ul>
+      <app-pagination
+        [page]="result.page"
+        [totalPages]="result.totalPages"
+        queryParam="pagina"
+      />
+    }
+  } @else {
+    <p class="text-muted" role="status">Buscando jugadores…</p>
+  }
+</div>

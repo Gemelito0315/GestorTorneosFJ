@@ -254,6 +254,87 @@
   }
 }
 
+// ── Páginas del panel: encabezado, barra de filtros, segmentados, acciones, vacío ──
+.page-head {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+
+  @include tokens.up(md) {
+    flex-direction: row;
+    align-items: flex-end;
+    justify-content: space-between;
+  }
+  .page-subtitle {
+    margin-bottom: 0;
+  }
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  margin-bottom: var(--space-4);
+}
+
+.segmented {
+  display: inline-flex;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: var(--radius-pill);
+  background: rgb(255 255 255 / 0.85);
+  border: 1px solid var(--color-border);
+}
+
+.segmented__btn {
+  min-height: 36px;
+  padding: 0 var(--space-3);
+  border: 0;
+  border-radius: var(--radius-pill);
+  background: none;
+  color: var(--color-ink-soft);
+  font: var(--fw-medium) var(--fs-sm) / 1 var(--font-body);
+  cursor: pointer;
+
+  &.is-active {
+    background: var(--color-ink);
+    color: #fff;
+  }
+}
+
+.email-cell {
+  word-break: break-all;
+}
+
+.actions-cell {
+  @include tokens.up(md) {
+    text-align: right;
+    .row {
+      justify-content: flex-end;
+      flex-wrap: nowrap;
+    }
+  }
+  @media (max-width: calc(#{tokens.$bp-md} - 1px)) {
+    padding-top: var(--space-2) !important;
+  }
+}
+
+.empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-2);
+  text-align: center;
+  color: var(--color-muted);
+
+  p {
+    margin: 0;
+  }
+}
+
 // ── Botonera de los modales (<div modal-actions> proyectado en <app-modal>) ──
 [modal-actions] {
   display: flex;

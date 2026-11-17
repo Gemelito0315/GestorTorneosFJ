@@ -76,8 +76,13 @@ model User {
 model Player {
   id       Int     @id @default(autoincrement())
   name     String
-  photoUrl String?
-  city     String // ciudad por la que juega
+  city     String // ciudad por la que juega (ortografía unificada: "Bogotá", no "bogota")
+  /// Clave del archivo en el StorageService (p. ej. "players/uuid.webp"); la URL pública la arma el backend
+  photoKey String?
+
+  /// Versiones en minúsculas y sin tildes para buscar ("jose" encuentra "José"). Las calcula el backend.
+  nameNormalized String
+  cityNormalized String
 
   user        User?
   enrollments TournamentPlayer[]
@@ -88,8 +93,8 @@ model Player {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  @@index([name])
-  @@index([city])
+  @@index([nameNormalized])
+  @@index([cityNormalized])
   @@map("players")
 }
 

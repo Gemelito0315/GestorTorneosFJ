@@ -1,0 +1,60 @@
+.photo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-3);
+  margin: 0;
+  padding: var(--space-4);
+  border: 1px dashed var(--color-border-strong);
+  border-radius: var(--radius-md);
+  background: rgb(255 255 255 / 0.6);
+
+  legend {
+    padding: 0 var(--space-1);
+  }
+}
+
+.photo__preview {
+  width: 160px;
+  height: 160px;
+  object-fit: cover;
+  border-radius: 50%;
+}
+
+.photo__crop {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  font-size: var(--fs-sm);
+  cursor: pointer;
+}
+
+.photo__actions {
+  justify-content: center;
+}
+
+.photo__pick {
+  cursor: pointer;
+
+  // El input está oculto: el foco se muestra en la etiqueta
+  &:focus-within {
+    outline: 3px solid var(--color-focus);
+    outline-offset: 2px;
+  }
+}
+
+.city-suggestion {
+  font-size: var(--fs-xs);
+  color: var(--color-warning);
+}
+
+.link-btn {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--color-teal-strong);
+  font: inherit;
+  font-weight: var(--fw-semibold);
+  text-decoration: underline;
+  cursor: pointer;
+}

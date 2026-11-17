@@ -24,13 +24,13 @@ export class UsersService {
   // ─────────────── Admins (solo SUPER_ADMIN) ───────────────
 
   async createAdmin(email: string): Promise<CreatedAdminDto> {
-    const temporaryPassword = generateTemporaryPassword();
+    const { temporaryPassword, passwordHash } = await this.temporaryCredentials();
     try {
       const admin = await this.prisma.user.create({
         data: {
           email: email.trim().toLowerCase(),
           role: Role.ADMIN,
-          passwordHash: await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS),
+          passwordHash,
           mustChangePassword: true,
         },
         select: USER_PUBLIC_SELECT,
@@ -41,10 +41,7 @@ export class UsersService {
         error instanceof Prisma.PrismaClientKnownRequestError &&
         error.code === 'P2002'
       ) {
-        throw new ConflictException({
-          code: ErrorCode.EMAIL_IN_USE,
-          message: 'Ya existe un usuario con ese email',
-        });
+        throw this.emailInUseError();
       }
       throw error;
     }
@@ -73,6 +70,28 @@ export class UsersService {
   }
 
   // ─────────────── Reutilizable (también para jugadores) ───────────────
+
+  /** Contraseña temporal + su hash, para crear usuarios dentro de otra transacción. */
+  async temporaryCredentials(): Promise<{ temporaryPassword: string; passwordHash: string }> {
+    const temporaryPassword = generateTemporaryPassword();
+    return { temporaryPassword, passwordHash: await bcrypt.hash(temporaryPassword, BCRYPT_ROUNDS) };
+  }
+
+  /** ¿Existe ya un usuario con ese email? (los emails se guardan en minúsculas) */
+  async emailExists(email: string): Promise<boolean> {
+    const user = await this.prisma.user.findUnique({
+      where: { email: email.trim().toLowerCase() },
+      select: { id: true },
+    });
+    return user !== null;
+  }
+
+  emailInUseError() {
+    return new ConflictException({
+      code: ErrorCode.EMAIL_IN_USE,
+      message: 'Ya existe un usuario con ese email',
+    });
+  }
 
   /**
    * Genera una contraseña temporal, obliga a cambiarla en el próximo login

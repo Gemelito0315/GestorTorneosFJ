@@ -26,6 +26,11 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
   TOO_MANY_REQUESTS: 'Demasiados intentos. Espera un minuto e inténtalo de nuevo.',
   VALIDATION_ERROR: 'Revisa los datos del formulario.',
   INTERNAL_ERROR: 'Algo salió mal en el servidor. Inténtalo de nuevo en unos minutos.',
+  INVALID_IMAGE: 'El archivo no es una imagen válida. Usa una foto JPG, PNG o WEBP.',
+  FILE_TOO_LARGE: 'La foto supera el tamaño máximo de 5 MB.',
+  PLAYER_HAS_ACCOUNT: 'Este jugador ya tiene una cuenta.',
+  PLAYER_WITHOUT_ACCOUNT: 'Este jugador no tiene cuenta. Créale una primero.',
+  // PLAYER_HAS_HISTORY: se usa el mensaje del backend (incluye nombre y cuántas partidas tiene)
 };
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {

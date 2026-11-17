@@ -5,19 +5,20 @@ import { FriendlyError, toFriendlyError } from '../../../core/api/api-error';
 import type { AdminUser } from '../../../core/api/api.types';
 import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
-import { CopyButton } from '../../../shared/copy-button/copy-button';
+import {
+  CredentialModal,
+  TemporaryCredential,
+} from '../../../shared/credential-modal/credential-modal';
 import { Icon } from '../../../shared/icon/icon';
 import { Modal } from '../../../shared/modal/modal';
 import { AdminsService } from './admins.service';
 
 type Filter = 'all' | 'active' | 'inactive';
 type PendingAction = { kind: 'activate' | 'deactivate' | 'reset'; admin: AdminUser };
-/** Contraseña temporal que se muestra UNA sola vez. */
-type Credential = { title: string; email: string; password: string };
 
 @Component({
   selector: 'app-admins-page',
-  imports: [ReactiveFormsModule, DatePipe, Alert, CopyButton, Icon, Modal],
+  imports: [ReactiveFormsModule, DatePipe, Alert, CredentialModal, Icon, Modal],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './admins-page.html',
   styleUrl: './admins-page.scss',
@@ -59,7 +60,7 @@ export class AdminsPage {
   // Acciones con confirmación y contraseña temporal
   protected readonly pending = signal<PendingAction | null>(null);
   protected readonly busy = signal(false);
-  protected readonly credential = signal<Credential | null>(null);
+  protected readonly credential = signal<TemporaryCredential | null>(null);
 
   constructor() {
     void this.load();
@@ -98,7 +99,7 @@ export class AdminsPage {
       this.showCreate.set(false);
       this.credential.set({
         title: 'Administrador creado',
-        email: admin.email,
+        recipient: admin.email,
         password: temporaryPassword,
       });
     } catch (err) {
@@ -122,7 +123,7 @@ export class AdminsPage {
         const password = await this.api.resetPassword(admin.id);
         this.replace({ ...admin, mustChangePassword: true });
         this.pending.set(null);
-        this.credential.set({ title: 'Contraseña reseteada', email: admin.email, password });
+        this.credential.set({ title: 'Contraseña reseteada', recipient: admin.email, password });
       } else {
         const updated =
           kind === 'activate'

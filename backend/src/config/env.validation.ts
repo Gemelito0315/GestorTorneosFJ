@@ -11,6 +11,10 @@ export interface Env {
   CORS_ORIGIN: string;
   SWAGGER_ENABLED?: string;
   TRUST_PROXY?: string;
+  /** Carpeta donde LocalDiskStorage guarda los archivos (relativa a backend/). */
+  UPLOADS_DIR: string;
+  /** URL pública con la que se sirven esos archivos. */
+  PUBLIC_UPLOADS_URL: string;
 }
 
 const DURATION = /^\d+(ms|s|m|h|d)?$/;
@@ -52,5 +56,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     CORS_ORIGIN: str('CORS_ORIGIN') ?? 'http://localhost:4200',
     SWAGGER_ENABLED: str('SWAGGER_ENABLED'),
     TRUST_PROXY: str('TRUST_PROXY'),
+    UPLOADS_DIR: str('UPLOADS_DIR') ?? 'uploads',
+    PUBLIC_UPLOADS_URL: (str('PUBLIC_UPLOADS_URL') ?? `http://localhost:${port}/uploads`).replace(/\/+$/, ''),
   };
 }

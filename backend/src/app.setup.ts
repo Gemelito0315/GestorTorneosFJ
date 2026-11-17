@@ -8,6 +8,7 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
 import { ErrorCode } from './common/errors/error-codes.js';
 import type { Env } from './config/env.validation.js';
+import { resolveUploadsDir } from './storage/local-disk.storage.js';
 
 /** Convierte "1", "true", "loopback", etc. al valor que espera Express. */
 function parseTrustProxy(value: string): boolean | number | string {
@@ -35,6 +36,19 @@ export function configureApp(app: NestExpressApplication) {
   if (trustProxy) app.set('trust proxy', parseTrustProxy(trustProxy));
 
   app.setGlobalPrefix('api');
+
+  // Archivos subidos (fotos): /uploads/players/<uuid>.webp — los guarda LocalDiskStorage
+  app.useStaticAssets(resolveUploadsDir(config.get('UPLOADS_DIR', { infer: true })), {
+    prefix: '/uploads/',
+    index: false,
+    dotfiles: 'deny',
+    maxAge: '30d', // los nombres son únicos: al cambiar la foto cambia la URL
+    immutable: true,
+    setHeaders: (res) => {
+      res.setHeader('X-Content-Type-Options', 'nosniff');
+      res.setHeader('Cross-Origin-Resource-Policy', 'cross-origin'); // el frontend está en otro puerto/dominio
+    },
+  });
 
   app.enableCors({
     origin: config

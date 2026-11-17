@@ -36,6 +36,7 @@ npm run lint                # oxlint --type-aware (not ESLint)
 npm run db:migrate -- --name <name>   # prisma migrate dev
 npm run prisma:generate     # MUST run after migrate: Prisma 7 no longer auto-generates
 npm run db:seed             # idempotent SUPER_ADMIN seed (never overwrites an existing password)
+npm run db:seed:demo        # 6 demo players (3 with accounts, temp passwords printed once); refuses NODE_ENV=production
 npm run db:deploy           # prisma migrate deploy
 npm run db:studio
 ```
@@ -80,16 +81,34 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - Validation messages in DTOs are written in Spanish.
 - **DTOs** use `class-validator` plus explicit `@ApiProperty` decorators. The Swagger CLI plugin is not enabled.
 
+- **Route params:** use `@IdParam()` (`common/pipes/id-param.ts`) instead of `ParseIntPipe`, so errors come back in Spanish.
+
+### Players & files
+
+- **Accent-insensitive search:** the backend maintains `Player.nameNormalized`/`cityNormalized`.
+  - Whenever `name`/`city` are written (including scripts and seeds), set the normalized columns with `normalizeText()` from `common/utils/text.ts`.
+  - Search is an AND of `contains` per word (`buildPlayerWhere`).
+  - Cities are canonicalized to the existing spelling (`PlayersService.canonicalCity`).
+- **Public vs admin data:** public endpoints must use `PUBLIC_PLAYER_SELECT` (id, name, city, photoKey) and never include `user`/email. Admin endpoints use `ADMIN_PLAYER_SELECT`. A unit test and an e2e test enforce this.
+- **Files:** inject the abstract `StorageService` (`storage/`). DB columns store the **key** (`photoKey`), never a URL; build URLs with `storage.publicUrl(key)`. `LocalDiskStorage` writes to `UPLOADS_DIR`, served by `useStaticAssets` at `/uploads/` in `app.setup.ts`.
+  - Upload pattern:
+    1. `FileInterceptor` with `memoryStorage` and a 5 MB limit.
+    2. `ImageService.processAvatar()`: real-format check via sharp, EXIF strip, 800px, WEBP.
+    3. `storage.save()`, then the DB write.
+    4. Delete the new file if the DB write fails; delete the old file only after the DB write succeeds.
+- **Paginated responses** are `{ items, total, page, limit, totalPages }` (`Page<T>`), with `limit` ≤ 50.
+- **Players with history** (enrollments or matches) cannot be deleted: the API returns 409 `PLAYER_HAS_HISTORY`, and the UI suggests deactivating the account instead.
+
 ### Pending decisions already agreed with the owner
 
-- **Players module:** `ADMIN`s must be able to reset passwords of `PLAYER` users. Reuse `UsersService.issueTemporaryPassword()`. Admin management (`/api/admins`) stays SUPER_ADMIN-only and only touches role `ADMIN`.
 - **Tournaments module:** validate `Tournament.config` (Json) with a DTO before saving, so an invalid format is never persisted.
 
 ## Data model (`backend/prisma/schema.prisma`)
 
 Tables are mapped to snake_case plurals (`@@map`), but **columns stay camelCase**, so raw SQL needs quotes: `SELECT "mustChangePassword" FROM users`.
 
-- `User` ↔ `Player` is an optional 1:1, with the FK `User.playerId` on the user side. Players can exist without login accounts.
+- `User` ↔ `Player` is an optional 1:1, with the FK `User.playerId` on the user side. Players can exist without login accounts. `Player.photoKey` holds a storage key, not a URL.
+- When `prisma migrate dev` proposes DROP+ADD for a rename, use `--create-only` and hand-edit the SQL (`RENAME COLUMN`, backfill, then `SET NOT NULL`). Then check that `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` is empty.
 - `Tournament` → `TournamentPlayer` (enrollment; holds per-tournament `seed` and `targetPoints` handicap) → `GroupPlayer` (group membership).
 - `Tournament` → `Phase` (ordered by `order`, typed `GRUPOS | TODOS_CONTRA_TODOS | ELIMINACION`) → `Group` → `Match`.
 - `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished match means a draw.
@@ -124,6 +143,17 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
 - **Panel menu:** sections per role live in `core/layout/panel-layout/panel-menu.ts`. Add new module entries there.
 - **Errors in UI:** wrap calls in try/catch and show `toFriendlyError(err)` (maps backend `code` → Spanish text, falls back to the backend `message`). Add new codes to `FRIENDLY_MESSAGES` in `core/api/api-error.ts`.
 - **Forms:** use Reactive Forms (`FormBuilder.nonNullable`).
+- **Reading data:** use `httpResource` (stable in Angular 22). It reacts to signals and, during SSR, the response is reused in the browser through the transfer cache.
+  - Always check `hasValue()` before `value()`, because `value()` throws when the resource is in error state.
+  - To keep the previous result visible while new filters load, wrap it in `linkedSignal` (see `admin-players-page.ts`).
+  - For mutations, use the `PlayersApi`-style services (`firstValueFrom`) and then call `resource.reload()`.
+- **Public SSR pages** (`features/public/players`):
+  - Filters live in query params read as `input()`s (`?q=&ciudad=&pagina=`), and the form also works as a plain GET without JavaScript.
+  - Pagination renders real links via `<app-pagination queryParam="pagina">`.
+  - Set the title, description and Open Graph tags with `SeoService.set()`.
+  - For a missing entity, set `inject(RESPONSE_INIT, { optional: true }).status = 404` so the server returns a real 404.
+- **Shared building blocks:** `PlayerAvatar` (photo, or initials on a deterministic color), `ImageCropper` (own drag/zoom/keyboard square cropper; `crop()` returns a JPEG `Blob`), `CredentialModal` (one-time temporary password with copy), `Pagination`. Validate images on the client with `validateImageFile()` before uploading.
+- **Component tests with `httpResource`:** call `fixture.detectChanges(); TestBed.tick();`, then flush **every** pending request, and only then `await fixture.whenStable()`. Awaiting stability with requests still pending hangs until timeout (see `players-search.spec.ts`).
 - **Design system:** style "Tres Bolas" + glassmorphism. All tokens are in `src/styles/_tokens.scss`; the glass mixin/classes are in `src/styles/_glass.scss`. Components can `@use 'tokens'` / `@use 'glass'` thanks to `stylePreprocessorOptions.includePaths`.
   - Use `.glass`/`.card` for navbar, sidebar, cards, modals and the login form.
   - Use `.solid`/`.table-wrap`/`.stat` for tables, long lists and numbers.
@@ -142,6 +172,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
 
   Also listed in the README.
 - Production SSR needs the real domain in `security.allowedHosts` (`frontend/angular.json`) and `TRUST_PROXY` on the backend if it runs behind a proxy.
+- Uploaded photos (`backend/uploads/`, gitignored) must live on a **persistent volume with backups**, or move to **S3/Cloudinary** through a new `StorageService` implementation. Otherwise they are lost on redeploy.
 
 ## Environment notes
 

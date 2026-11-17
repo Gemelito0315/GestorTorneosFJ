@@ -1,0 +1,207 @@
+<header class="page-head">
+  <div>
+    <h1 class="page-title">Jugadores</h1>
+    <p class="page-subtitle">Registra jugadores, sus fotos y, si lo necesitan, su cuenta para ver su rendimiento.</p>
+  </div>
+  <button type="button" class="btn btn--primary" (click)="openCreate()">
+    <app-icon name="plus" [size]="18" /> Nuevo jugador
+  </button>
+</header>
+
+<div class="filters card">
+  <label class="filters__search">
+    <span class="visually-hidden">Buscar por nombre</span>
+    <app-icon name="search" [size]="18" />
+    <input
+      class="form-control"
+      type="search"
+      placeholder="Buscar por nombre…"
+      [value]="searchInput()"
+      (input)="onSearchInput($event)"
+    />
+  </label>
+  <label class="filters__city">
+    <span class="visually-hidden">Filtrar por ciudad</span>
+    <select class="form-control" [value]="city()" (change)="onCityChange($event)">
+      <option value="">Todas las ciudades</option>
+      @for (c of cities(); track c.name) {
+        <option [value]="c.name" [selected]="c.name === city()">{{ c.name }} ({{ c.count }})</option>
+      }
+    </select>
+  </label>
+  <div class="segmented" role="group" aria-label="Filtrar por cuenta">
+    @for (f of accountFilters; track f.id) {
+      <button
+        type="button"
+        class="segmented__btn"
+        [class.is-active]="accountFilter() === f.id"
+        [attr.aria-pressed]="accountFilter() === f.id"
+        (click)="setAccountFilter(f.id)"
+      >{{ f.label }}</button>
+    }
+  </div>
+</div>
+
+@if (loadError(); as err) {
+  <app-alert kind="error">{{ err.message }}</app-alert>
+} @else if (result(); as result) {
+  @if (result.items.length === 0) {
+    <div class="empty card">
+      <app-icon name="users" [size]="32" />
+      @if (hasFilters()) {
+        <p>No hay jugadores con esos filtros.</p>
+        <button type="button" class="btn btn--secondary btn--sm" (click)="clearFilters()">Quitar filtros</button>
+      } @else {
+        <p>Todavía no hay jugadores. Registra el primero con “Nuevo jugador”.</p>
+      }
+    </div>
+  } @else {
+    <div class="table-wrap" [class.is-loading]="players.isLoading()">
+      <table class="table">
+        <caption class="visually-hidden">Lista de jugadores</caption>
+        <thead>
+          <tr>
+            <th scope="col">Jugador</th>
+            <th scope="col">Ciudad</th>
+            <th scope="col">Cuenta</th>
+            <th scope="col"><span class="visually-hidden">Acciones</span></th>
+          </tr>
+        </thead>
+        <tbody>
+          @for (p of result.items; track p.id) {
+            <tr>
+              <td class="player-cell">
+                <app-player-avatar [name]="p.name" [photoUrl]="p.photoUrl" [size]="44" [decorative]="true" />
+                <a [routerLink]="['/jugadores', p.id]" class="player-cell__name" title="Ver perfil público">{{ p.name }}</a>
+              </td>
+              <td data-label="Ciudad">{{ p.city }}</td>
+              <td data-label="Cuenta">
+                @if (p.account; as acc) {
+                  <div class="account">
+                    <span class="row">
+                      <span class="badge" [class.badge--success]="acc.isActive" [class.badge--danger]="!acc.isActive">
+                        {{ acc.isActive ? 'Activa' : 'Inactiva' }}
+                      </span>
+                      @if (acc.mustChangePassword) {
+                        <span class="badge badge--warning">Contraseña temporal</span>
+                      }
+                    </span>
+                    <span class="account__email text-muted">{{ acc.email }}</span>
+                  </div>
+                } @else {
+                  <span class="badge badge--neutral">Sin cuenta</span>
+                }
+              </td>
+              <td class="actions-cell">
+                <div class="row">
+                  <button type="button" class="btn btn--secondary btn--sm" (click)="openEdit(p)">
+                    <app-icon name="edit" [size]="16" /> Editar
+                  </button>
+                  @if (p.account; as acc) {
+                    <button type="button" class="btn btn--ghost btn--sm" (click)="ask('reset', p)">
+                      <app-icon name="key" [size]="16" /> Resetear contraseña
+                    </button>
+                    <button type="button" class="btn btn--ghost btn--sm" (click)="ask(acc.isActive ? 'deactivate' : 'activate', p)">
+                      <app-icon name="power" [size]="16" /> {{ acc.isActive ? 'Desactivar' : 'Activar' }}
+                    </button>
+                  } @else {
+                    <button type="button" class="btn btn--ghost btn--sm" (click)="openAccount(p)">
+                      <app-icon name="user-plus" [size]="16" /> Crear cuenta
+                    </button>
+                  }
+                  <button type="button" class="btn btn--ghost btn--sm btn-danger-text" (click)="ask('delete', p)" [attr.aria-label]="'Eliminar a ' + p.name">
+                    <app-icon name="trash" [size]="16" /> Eliminar
+                  </button>
+                </div>
+              </td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    <app-pagination
+      [page]="result.page"
+      [totalPages]="result.totalPages"
+      [total]="result.total"
+      [itemLabel]="['jugador', 'jugadores']"
+      (pageChange)="page.set($event)"
+    />
+  }
+} @else {
+  <p class="text-muted" role="status">Cargando jugadores…</p>
+}
+
+<!-- Crear / editar -->
+<app-player-form
+  [open]="formOpen()"
+  [player]="editing()"
+  [cities]="cityNames()"
+  (closed)="formOpen.set(false)"
+  (saved)="onSaved($event)"
+/>
+
+<!-- Crear cuenta a un jugador existente -->
+<app-modal [open]="!!accountFor()" (closed)="accountFor.set(null)" title="Crear cuenta">
+  <form id="account-form" [formGroup]="accountForm" (ngSubmit)="createAccount()" novalidate>
+    <p>
+      <strong>{{ accountFor()?.name }}</strong> podrá ingresar para ver su rendimiento. Se generará una
+      contraseña temporal que deberá cambiar al ingresar.
+    </p>
+    @if (accountError(); as err) {
+      <app-alert kind="error" [details]="err.details">{{ err.message }}</app-alert>
+    }
+    <div class="form-field">
+      <label class="form-label" for="account-email">Correo electrónico</label>
+      <input id="account-email" class="form-control" type="email" formControlName="email" inputmode="email" autocomplete="off" [attr.aria-invalid]="invalidAccountEmail()" />
+      @if (invalidAccountEmail()) {
+        <span class="form-error">Escribe un correo válido.</span>
+      }
+    </div>
+  </form>
+  <div modal-actions>
+    <button type="button" class="btn btn--ghost" (click)="accountFor.set(null)">Cancelar</button>
+    <button type="submit" form="account-form" class="btn btn--primary" [disabled]="creatingAccount()">
+      {{ creatingAccount() ? 'Creando…' : 'Crear cuenta' }}
+    </button>
+  </div>
+</app-modal>
+
+<!-- Confirmaciones -->
+<app-modal [open]="!!pending()" (closed)="pending.set(null)" [title]="confirmTitle()">
+  @if (pending(); as action) {
+    <p>
+      @switch (action.kind) {
+        @case ('reset') {
+          Se generará una nueva contraseña temporal para <strong>{{ action.player.name }}</strong>.
+          La actual dejará de funcionar y se cerrarán sus sesiones abiertas.
+        }
+        @case ('deactivate') {
+          <strong>{{ action.player.name }}</strong> no podrá ingresar (pierde el acceso de inmediato).
+          Su perfil público y su historial siguen visibles.
+        }
+        @case ('activate') {
+          <strong>{{ action.player.name }}</strong> podrá volver a ingresar con su contraseña.
+        }
+        @case ('delete') {
+          Se eliminará a <strong>{{ action.player.name }}</strong>, su foto y su cuenta (si tiene).
+          Esta acción no se puede deshacer. Si tiene torneos o partidas, no se podrá eliminar.
+        }
+      }
+    </p>
+  }
+  <div modal-actions>
+    <button type="button" class="btn btn--ghost" (click)="pending.set(null)">Cancelar</button>
+    <button
+      type="button"
+      class="btn"
+      [class.btn--danger]="pending()?.kind !== 'activate'"
+      [class.btn--success]="pending()?.kind === 'activate'"
+      [disabled]="busy()"
+      (click)="confirm()"
+    >
+      {{ busy() ? 'Procesando…' : pending()?.kind === 'delete' ? 'Eliminar' : 'Confirmar' }}
+    </button>
+  </div>
+</app-modal>
+
+<app-credential-modal [credential]="credential()" (closed)="credential.set(null)" />
