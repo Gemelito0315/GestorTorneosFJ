@@ -27,7 +27,8 @@
     "db:seed": "prisma db seed",
     "db:studio": "prisma studio",
     "db:seed:demo": "tsx prisma/seed-demo.ts",
-    "db:seed:tournaments": "tsx prisma/seed-tournaments.ts"
+    "db:seed:tournaments": "tsx prisma/seed-tournaments.ts",
+    "db:seed:results": "tsx prisma/seed-results.ts"
   },
   "dependencies": {
     "@nestjs/common": "^12.0.1",

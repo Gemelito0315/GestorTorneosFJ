@@ -271,9 +271,11 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
               if (qualification) {
                 mark = qualification.qualified.get(row.playerId) ?? null;
                 confirmed =
-                  mark === 'DIRECTO'
-                    ? !!standings?.complete && !row.tieUnresolved
-                    : qualification.complete && !row.tieUnresolved;
+                  mark === null
+                    ? false
+                    : mark === 'DIRECTO'
+                      ? !!standings?.complete && !row.tieUnresolved
+                      : qualification.complete && !row.tieUnresolved;
               } else if (leagueQualifiers > 0 && row.eligible && row.position <= leagueQualifiers) {
                 mark = 'DIRECTO';
                 confirmed = !!standings?.complete && !row.tieUnresolved;

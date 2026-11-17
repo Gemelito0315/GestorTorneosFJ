@@ -94,7 +94,10 @@ export class TournamentsService {
     const [enrollments, counts] = await Promise.all([
       this.prisma.tournamentPlayer.findMany({
         where: { tournamentId: id },
-        select: { id: true, seed: true, targetPoints: true, createdAt: true, player: { select: PUBLIC_PLAYER_SELECT } },
+        select: {
+          id: true, seed: true, targetPoints: true, createdAt: true, withdrawnAt: true, withdrawReason: true,
+          player: { select: PUBLIC_PLAYER_SELECT },
+        },
       }),
       this.matchCounts(id),
     ]);
@@ -110,6 +113,8 @@ export class TournamentsService {
           seed: e.seed,
           targetPoints: e.targetPoints,
           createdAt: e.createdAt,
+          withdrawnAt: e.withdrawnAt,
+          withdrawReason: e.withdrawReason,
           player: toPublicPlayer(this.storage, e.player),
         }))
         .sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.player.name.localeCompare(b.player.name, 'es')),
