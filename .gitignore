@@ -1,0 +1,36 @@
+# --- Variables de entorno (secretos) ---
+.env
+.env.*
+!.env.example
+
+# --- Node ---
+node_modules/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+*.log
+.npm/
+
+# --- Builds ---
+dist/
+build/
+out-tsc/
+tmp/
+coverage/
+*.tsbuildinfo
+
+# --- Angular ---
+.angular/cache/
+.angular/
+
+# --- IDE y sistema operativo ---
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
