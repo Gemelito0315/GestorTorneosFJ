@@ -82,3 +82,222 @@ export interface City {
   name: string;
   count: number;
 }
+
+// ─────────────── Torneos (ver backend/src/tournaments) ───────────────
+
+export type TournamentStatus = 'BORRADOR' | 'PROGRAMADO' | 'EN_CURSO' | 'FINALIZADO';
+export type PhaseType = 'GRUPOS' | 'TODOS_CONTRA_TODOS' | 'ELIMINACION';
+export type Tiebreaker = 'POINTS' | 'WINS' | 'HEAD_TO_HEAD' | 'GENERAL_AVERAGE' | 'HIGH_RUN' | 'CAROM_DIFFERENCE';
+export type Pairing = 'SEEDED' | 'GROUP_CROSS' | 'RANKED';
+
+export interface Rules {
+  distance: number;
+  inningsLimit: number | null;
+  allowDraws: boolean;
+  points: { win: number; draw: number; loss: number };
+  tiebreakers: Tiebreaker[];
+  handicap: boolean;
+}
+
+export type RulesOverride = Partial<Omit<Rules, 'points' | 'handicap'>> & {
+  points?: Partial<Rules['points']>;
+};
+
+interface PhaseBase {
+  name: string;
+  overrides?: RulesOverride;
+}
+export interface GroupsPhaseConfig extends PhaseBase {
+  type: 'GRUPOS';
+  groups: { mode: 'GROUP_COUNT' | 'PLAYERS_PER_GROUP'; value: number };
+  legs: 1 | 2;
+  qualifiersPerGroup: number;
+  bestRanked?: { position: number; count: number } | null;
+}
+export interface LeaguePhaseConfig extends PhaseBase {
+  type: 'TODOS_CONTRA_TODOS';
+  legs: 1 | 2;
+  qualifiers: number;
+}
+export interface KnockoutPhaseConfig extends PhaseBase {
+  type: 'ELIMINACION';
+  entrants?: number | null;
+  pairing: Pairing;
+  thirdPlaceMatch: boolean;
+}
+export type PhaseConfig = GroupsPhaseConfig | LeaguePhaseConfig | KnockoutPhaseConfig;
+
+export interface TournamentConfig {
+  version: 1;
+  rules: Rules;
+  phases: PhaseConfig[];
+}
+
+export interface TournamentTemplate {
+  id: string;
+  name: string;
+  description: string;
+  config: TournamentConfig;
+}
+
+export interface ConfigIssue {
+  path: string;
+  message: string;
+}
+
+export interface PhaseSummary {
+  index: number;
+  name: string;
+  type: PhaseType;
+  description: string;
+  entrants: number | null;
+  qualifiers: number | null;
+  matchCount: number | null;
+  groupSizes?: number[];
+  rounds?: string[];
+  byes?: number;
+}
+
+export interface ConfigValidation {
+  valid: boolean;
+  errors: ConfigIssue[];
+  warnings: ConfigIssue[];
+  summary: { playerCount: number | null; phases: PhaseSummary[]; totalMatches: number | null };
+}
+
+export interface TournamentSummary {
+  id: number;
+  name: string;
+  venue: string | null;
+  startDate: string;
+  endDate: string | null;
+  status: TournamentStatus;
+  playerCount: number;
+  formatSummary: string;
+  hasFixture: boolean;
+}
+
+export type SlotSourceType =
+  | 'PLAYER'
+  | 'GROUP_POSITION'
+  | 'STANDING'
+  | 'QUALIFIER'
+  | 'MATCH_WINNER'
+  | 'MATCH_LOSER';
+
+export interface MatchSide {
+  player: PublicPlayer | null;
+  /** Nombre del jugador o lugar "por definir" ("1º Grupo A", "Ganador P3"). */
+  label: string;
+  sourceType: SlotSourceType;
+  sourceMatchId: number | null;
+}
+
+export type MatchStatus = 'PENDIENTE' | 'EN_JUEGO' | 'FINALIZADA';
+
+export interface TournamentMatch {
+  id: number;
+  order: number | null;
+  round: number | null;
+  roundName: string | null;
+  leg: number | null;
+  groupId: number | null;
+  status: MatchStatus;
+  scheduledAt: string | null;
+  tableNumber: number | null;
+  a: MatchSide;
+  b: MatchSide;
+  result: {
+    caromsA: number | null;
+    caromsB: number | null;
+    innings: number | null;
+    highRunA: number | null;
+    highRunB: number | null;
+    winnerId: number | null;
+  };
+}
+
+export interface MatchRound {
+  round: number | null;
+  name: string;
+  matches: TournamentMatch[];
+}
+
+export interface GroupMember {
+  enrollmentId: number;
+  seed: number | null;
+  targetPoints: number | null;
+  player: PublicPlayer;
+}
+
+export interface TournamentGroup {
+  id: number;
+  name: string;
+  players: GroupMember[];
+}
+
+export interface TournamentPhase {
+  id: number;
+  order: number;
+  name: string;
+  type: PhaseType;
+  settings: {
+    rules?: Rules;
+    legs?: 1 | 2;
+    bracket?: { size: number; rounds: number; byes: number; entrants: number; pairing: Pairing; thirdPlaceMatch: boolean };
+  };
+  groups: TournamentGroup[];
+  matches: TournamentMatch[];
+  rounds: MatchRound[];
+}
+
+export interface TournamentDetail {
+  id: number;
+  name: string;
+  description: string | null;
+  venue: string | null;
+  startDate: string;
+  endDate: string | null;
+  status: TournamentStatus;
+  playerCount: number;
+  formatSummary: string;
+  config: TournamentConfig;
+  hasFixture: boolean;
+  phases: TournamentPhase[];
+}
+
+export type TournamentAction =
+  | 'editInfo'
+  | 'editConfig'
+  | 'enroll'
+  | 'generateFixture'
+  | 'discardFixture'
+  | 'moveGroupPlayers'
+  | 'delete';
+
+export interface Enrollment {
+  id: number;
+  seed: number | null;
+  targetPoints: number | null;
+  createdAt: string;
+  player: PublicPlayer;
+}
+
+export interface AdminTournamentDetail extends TournamentDetail {
+  fixtureGeneratedAt: string | null;
+  matchCounts: { totalMatches: number; playedMatches: number; pendingMatches: number };
+  allowedActions: Record<TournamentAction, boolean> & {
+    transitions: { to: TournamentStatus; allowed: boolean; reason: string | null }[];
+  };
+  enrollments: Enrollment[];
+  /** Solo en respuestas de edición: el fixture se descartó por el cambio. */
+  fixtureDiscarded?: boolean;
+}
+
+export interface TournamentInfo {
+  name: string;
+  description?: string | null;
+  venue?: string | null;
+  startDate: string;
+  endDate?: string | null;
+}

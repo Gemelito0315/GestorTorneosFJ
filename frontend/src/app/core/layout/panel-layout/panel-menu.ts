@@ -31,7 +31,8 @@ export const PANEL_MENU: PanelMenuSection[] = [
     items: [
       { label: 'Resumen', path: '/admin', icon: 'home', roles: ['ADMIN'], exact: true },
       { label: 'Jugadores', path: '/admin/jugadores', icon: 'users', roles: ['ADMIN'] },
-      { label: 'Partidas y resultados', path: '/admin/partidas', icon: 'list', roles: ['ADMIN'] },
+      { label: 'Inscripciones', path: '/admin/torneos', icon: 'list', roles: ['ADMIN'] },
+      { label: 'Partidas y resultados', path: '/admin/partidas', icon: 'bar-chart', roles: ['ADMIN'] },
     ],
   },
   {

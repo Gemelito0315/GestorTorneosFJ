@@ -31,6 +31,11 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
   PLAYER_HAS_ACCOUNT: 'Este jugador ya tiene una cuenta.',
   PLAYER_WITHOUT_ACCOUNT: 'Este jugador no tiene cuenta. Créale una primero.',
   // PLAYER_HAS_HISTORY: se usa el mensaje del backend (incluye nombre y cuántas partidas tiene)
+  // INVALID_STATE, PENDING_MATCHES, MATCHES_PLAYED, SEED_TAKEN, ALREADY_ENROLLED, INVALID_GROUPS:
+  //   el backend ya explica el motivo concreto (estado, cuántas partidas faltan, quién tiene la siembra…)
+  FIXTURE_REQUIRED: 'Para publicar el torneo primero genera el fixture.',
+  HANDICAP_DISABLED: 'Este torneo no usa hándicap.',
+  INVALID_CONFIG: 'El formato del torneo tiene errores. Revisa los detalles.',
 };
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {

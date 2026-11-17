@@ -1,0 +1,139 @@
+<a class="back" routerLink="/super-admin/torneos"><app-icon name="chevron-left" [size]="16" /> Torneos</a>
+<h1 class="page-title">Nuevo torneo</h1>
+
+<ol class="stepper" aria-label="Pasos">
+  @for (s of steps; track s; let i = $index) {
+    <li [class.is-current]="step() === i" [class.is-done]="step() > i">
+      <button type="button" (click)="goTo(i)" [disabled]="i > step()" [attr.aria-current]="step() === i ? 'step' : null">
+        <span class="stepper__n numeric">{{ step() > i ? '✓' : i + 1 }}</span>
+        <span class="stepper__label">{{ s }}</span>
+      </button>
+    </li>
+  }
+</ol>
+
+<!-- Paso 1: datos generales -->
+@if (step() === 0) {
+  <form class="card step" [formGroup]="info" (ngSubmit)="next()" novalidate>
+    <h2>Datos generales</h2>
+    <div class="fields">
+      <label class="form-field full">
+        <span class="form-label">Nombre del torneo</span>
+        <input class="form-control" formControlName="name" placeholder="Ej.: Abierto de Bogotá 2026" [attr.aria-invalid]="invalid('name')" />
+        @if (invalid('name')) { <span class="form-error">Escribe el nombre (mínimo 3 caracteres).</span> }
+      </label>
+      <label class="form-field">
+        <span class="form-label">Fecha de inicio</span>
+        <input class="form-control" type="date" formControlName="startDate" [attr.aria-invalid]="invalid('startDate')" />
+        @if (invalid('startDate')) { <span class="form-error">Elige la fecha de inicio.</span> }
+      </label>
+      <label class="form-field">
+        <span class="form-label">Fecha de fin <span class="text-muted">(opcional)</span></span>
+        <input class="form-control" type="date" formControlName="endDate" [attr.aria-invalid]="endBeforeStart()" />
+        @if (endBeforeStart()) { <span class="form-error">No puede ser anterior a la de inicio.</span> }
+      </label>
+      <label class="form-field full">
+        <span class="form-label">Sede / club <span class="text-muted">(opcional)</span></span>
+        <input class="form-control" formControlName="venue" />
+      </label>
+      <label class="form-field full">
+        <span class="form-label">Descripción <span class="text-muted">(opcional)</span></span>
+        <textarea class="form-control" rows="3" formControlName="description"></textarea>
+      </label>
+    </div>
+    <div class="nav">
+      <button type="submit" class="btn btn--primary">Siguiente</button>
+    </div>
+  </form>
+}
+
+<!-- Paso 2: plantilla -->
+@if (step() === 1) {
+  <section class="step">
+    <h2>Elige una plantilla</h2>
+    <p class="text-muted">Es solo el punto de partida: en el siguiente paso puedes ajustar todo.</p>
+    <div class="templates" role="radiogroup" aria-label="Plantillas">
+      @for (t of templates(); track t.id) {
+        <button
+          type="button"
+          role="radio"
+          class="template card"
+          [class.is-selected]="templateId() === t.id"
+          [attr.aria-checked]="templateId() === t.id"
+          (click)="chooseTemplate(t)"
+        >
+          <strong>{{ t.name }}</strong>
+          <span class="text-muted">{{ t.description }}</span>
+          <span class="template__phases">
+            @for (p of t.config.phases; track $index) {
+              <span class="badge badge--neutral">{{ p.name }}</span>
+            }
+          </span>
+        </button>
+      } @empty {
+        <p class="text-muted" role="status">Cargando plantillas…</p>
+      }
+    </div>
+    <div class="nav">
+      <button type="button" class="btn btn--ghost" (click)="back()">Anterior</button>
+      <button type="button" class="btn btn--primary" [disabled]="!canContinue()" (click)="next()">Siguiente</button>
+    </div>
+  </section>
+}
+
+<!-- Paso 3: ajustar fases -->
+@if (step() === 2 && config()) {
+  <section class="step">
+    <h2>Ajusta el formato</h2>
+    <p class="text-muted">Cambia reglas y fases; a la derecha verás si el formato es coherente y cuántas partidas tendrá.</p>
+    <app-format-editor [config]="config()!" (configChange)="config.set($event)" [defaultTestPlayers]="16" (validationChange)="validation.set($event)" />
+    <div class="nav">
+      <button type="button" class="btn btn--ghost" (click)="back()">Anterior</button>
+      <button type="button" class="btn btn--primary" [disabled]="!canContinue()" (click)="next()">
+        {{ validation()?.valid === false ? 'Corrige los problemas para seguir' : 'Siguiente' }}
+      </button>
+    </div>
+  </section>
+}
+
+<!-- Paso 4: resumen -->
+@if (step() === 3 && config(); as cfg) {
+  <section class="card step">
+    <h2>Resumen</h2>
+    @let v = info.getRawValue();
+    <dl class="review">
+      <dt>Nombre</dt><dd>{{ v.name }}</dd>
+      <dt>Fechas</dt><dd>{{ dateRange(v.startDate, v.endDate || null) }}</dd>
+      @if (v.venue) { <dt>Sede</dt><dd>{{ v.venue }}</dd> }
+      <dt>Reglas</dt>
+      <dd>
+        A {{ cfg.rules.distance }} carambolas
+        @if (cfg.rules.inningsLimit) { · máx. {{ cfg.rules.inningsLimit }} entradas }
+        · {{ cfg.rules.allowDraws ? 'con' : 'sin' }} empate
+        · puntos {{ cfg.rules.points.win }}/{{ cfg.rules.points.draw }}/{{ cfg.rules.points.loss }}
+        @if (cfg.rules.handicap) { · con hándicap }
+      </dd>
+      <dt>Formato</dt>
+      <dd>
+        <ol class="review__phases">
+          @for (p of validation()?.summary?.phases ?? []; track p.index) {
+            <li><strong>{{ p.name }}:</strong> {{ p.description }}</li>
+          }
+        </ol>
+        <span class="text-muted">Ejemplo calculado con 16 jugadores; se ajusta a los inscritos al generar el fixture.</span>
+      </dd>
+    </dl>
+    <app-alert kind="info">
+      El torneo se crea en <strong>borrador</strong> (no es público). Después: inscribe jugadores, genera el fixture y publícalo.
+    </app-alert>
+    @if (error(); as err) {
+      <app-alert kind="error" [details]="err.details">{{ err.message }}</app-alert>
+    }
+    <div class="nav">
+      <button type="button" class="btn btn--ghost" (click)="back()">Anterior</button>
+      <button type="button" class="btn btn--primary" [disabled]="saving()" (click)="create()">
+        {{ saving() ? 'Creando…' : 'Crear torneo' }}
+      </button>
+    </div>
+  </section>
+}

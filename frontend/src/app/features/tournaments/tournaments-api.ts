@@ -1,0 +1,100 @@
+import { HttpClient } from '@angular/common/http';
+import { Injectable, inject } from '@angular/core';
+import { firstValueFrom } from 'rxjs';
+import { environment } from '../../../environments/environment';
+import type {
+  AdminTournamentDetail,
+  ConfigValidation,
+  Enrollment,
+  TournamentConfig,
+  TournamentInfo,
+  TournamentStatus,
+  TournamentTemplate,
+} from '../../core/api/api.types';
+
+export const TOURNAMENTS_URL = `${environment.apiUrl}/tournaments`;
+export const ADMIN_TOURNAMENTS_URL = `${environment.apiUrl}/admin/tournaments`;
+
+/** Resultado de un cambio de inscripciones (el fixture se descarta si existía). */
+export interface EnrollmentChange {
+  enrollment: Enrollment;
+  fixtureDiscarded: boolean;
+}
+
+/**
+ * Mutaciones de torneos (panel). Las lecturas usan httpResource directamente
+ * en las páginas (TOURNAMENTS_URL / ADMIN_TOURNAMENTS_URL).
+ */
+@Injectable({ providedIn: 'root' })
+export class TournamentsApi {
+  private readonly http = inject(HttpClient);
+
+  templates(): Promise<TournamentTemplate[]> {
+    return firstValueFrom(this.http.get<TournamentTemplate[]>(`${TOURNAMENTS_URL}/templates`));
+  }
+
+  validateConfig(config: TournamentConfig, playerCount?: number | null): Promise<ConfigValidation> {
+    return firstValueFrom(
+      this.http.post<ConfigValidation>(`${TOURNAMENTS_URL}/validate-config`, {
+        config,
+        ...(playerCount ? { playerCount } : {}),
+      }),
+    );
+  }
+
+  create(info: TournamentInfo, config: TournamentConfig): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.post<AdminTournamentDetail>(TOURNAMENTS_URL, { ...info, config }));
+  }
+
+  update(id: number, changes: Partial<TournamentInfo> & { config?: TournamentConfig }): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.patch<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}`, changes));
+  }
+
+  remove(id: number): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`${TOURNAMENTS_URL}/${id}`));
+  }
+
+  generateFixture(id: number): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.post<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/fixture`, {}));
+  }
+
+  discardFixture(id: number): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.delete<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/fixture`));
+  }
+
+  changeStatus(id: number, status: TournamentStatus): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.patch<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/status`, { status }));
+  }
+
+  movePlayer(id: number, enrollmentId: number, toGroupId: number): Promise<AdminTournamentDetail> {
+    return firstValueFrom(
+      this.http.post<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/groups/move`, { enrollmentId, toGroupId }),
+    );
+  }
+
+  swapPlayers(id: number, enrollmentIdA: number, enrollmentIdB: number): Promise<AdminTournamentDetail> {
+    return firstValueFrom(
+      this.http.post<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/groups/swap`, { enrollmentIdA, enrollmentIdB }),
+    );
+  }
+
+  enroll(id: number, playerId: number, seed?: number | null, targetPoints?: number | null): Promise<EnrollmentChange> {
+    return firstValueFrom(
+      this.http.post<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players`, { playerId, seed, targetPoints }),
+    );
+  }
+
+  updateEnrollment(
+    id: number,
+    enrollmentId: number,
+    changes: { seed?: number | null; targetPoints?: number | null },
+  ): Promise<EnrollmentChange> {
+    return firstValueFrom(
+      this.http.patch<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players/${enrollmentId}`, changes),
+    );
+  }
+
+  withdraw(id: number, enrollmentId: number): Promise<EnrollmentChange> {
+    return firstValueFrom(this.http.delete<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players/${enrollmentId}`));
+  }
+}

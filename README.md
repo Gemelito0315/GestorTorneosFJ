@@ -178,7 +178,10 @@ npm run serve:ssr:frontend # http://localhost:4000
 
 | Ruta | Acceso |
 |---|---|
-| `/`, `/torneos`, `/jugadores`, `/jugadores/:id` | Público (SSR; la búsqueda queda en la URL: `/jugadores?q=jose&ciudad=Bogotá&pagina=2`) |
+| `/`, `/jugadores`, `/jugadores/:id` | Público (SSR; la búsqueda queda en la URL: `/jugadores?q=jose&ciudad=Bogotá&pagina=2`) |
+| `/torneos`, `/torneos/:id` | Público (SSR): filtro `?estado=en-curso\|proximos\|finalizados`; pestaña de fase `?fase=2`; cuadro por columnas en computador y por rondas en celular |
+| `/super-admin/torneos`, `/super-admin/torneos/nuevo`, `/super-admin/torneos/:id` | SUPER_ADMIN: listado, asistente de 4 pasos y gestión (estado, datos, formato, fixture y ajuste de grupos) |
+| `/admin/torneos`, `/admin/torneos/:id/inscripciones` | ADMIN y SUPER_ADMIN: inscripciones con siembra y hándicap |
 | `/login` | Sin sesión |
 | `/cambiar-contrasena` | Con sesión |
 | `/admin/**` | ADMIN y SUPER_ADMIN |
@@ -260,5 +263,4 @@ Cambios de estado (SUPER_ADMIN): BORRADOR → PROGRAMADO (requiere fixture) · P
 
 ## Próximos pasos
 
-- Frontend del módulo de torneos (asistente, inscripciones, páginas públicas con cuadro).
 - Partidas, resultados y estadísticas (incluye W.O. y retiro de jugadores con el torneo en curso).

@@ -189,6 +189,15 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - Set the title, description and Open Graph tags with `SeoService.set()`.
   - For a missing entity, set `inject(RESPONSE_INIT, { optional: true }).status = 404` so the server returns a real 404.
 - **Shared building blocks:** `PlayerAvatar` (photo, or initials on a deterministic color), `ImageCropper` (own drag/zoom/keyboard square cropper; `crop()` returns a JPEG `Blob`), `CredentialModal` (one-time temporary password with copy), `Pagination`. Validate images on the client with `validateImageFile()` before uploading.
+- **Tournaments UI:** `features/tournaments/` holds shared pieces for public and panel pages:
+  - `tournaments-api.ts`: mutations. Reads use `httpResource` on `TOURNAMENTS_URL` / `ADMIN_TOURNAMENTS_URL`.
+  - `tournament-labels.ts`: Spanish labels, `defaultPhase`, `formatDate` (timezone-safe).
+  - `ui/`: `MatchCard`, `GroupCard`, `Bracket` (columns ≥1024px; round tabs below that, so phones get no horizontal scroll), `PhaseView`.
+- **Panel pages read `allowedActions`** from `GET /admin/tournaments/:id` to show or disable buttons and to display transition reasons. Do not re-implement the status rules in the UI.
+- **Format editor:** `super-admin/tournaments/format-editor/` is signal-based, not FormArray.
+  - `format-ops.ts` holds pure, immutable operations. Use the `PhasePatch` type for partial phase updates, because the phase union's `type` makes `Partial<A & B & C>` collapse to `never`.
+  - The editor validates through `POST /tournaments/validate-config` with a 400 ms debounce and ignores stale responses.
+  - Inputs: `playerCount` = real enrollments; `defaultTestPlayers` = example size for the wizard.
 - **Component tests with `httpResource`:** call `fixture.detectChanges(); TestBed.tick();`, then flush **every** pending request, and only then `await fixture.whenStable()`. Awaiting stability with requests still pending hangs until timeout (see `players-search.spec.ts`).
 - **Design system:** style "Tres Bolas" + glassmorphism. All tokens are in `src/styles/_tokens.scss`; the glass mixin/classes are in `src/styles/_glass.scss`. Components can `@use 'tokens'` / `@use 'glass'` thanks to `stylePreprocessorOptions.includePaths`.
   - Use `.glass`/`.card` for navbar, sidebar, cards, modals and the login form.

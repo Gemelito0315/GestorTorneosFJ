@@ -22,7 +22,18 @@ export const routes: Routes = [
         title: `${APP_NAME} · Torneos de billar a tres bandas`,
         loadComponent: () => import('./features/public/home/home').then((m) => m.Home),
       },
-      { path: 'torneos', title: title('Torneos'), component: UnderConstruction, data: { title: 'Torneos' } },
+      {
+        path: 'torneos',
+        title: title('Torneos'),
+        loadComponent: () =>
+          import('./features/public/tournaments/tournaments-list').then((m) => m.TournamentsList),
+      },
+      {
+        path: 'torneos/:id',
+        title: title('Torneo'),
+        loadComponent: () =>
+          import('./features/public/tournaments/tournament-detail').then((m) => m.TournamentDetailPage),
+      },
       {
         path: 'jugadores',
         title: title('Jugadores'),
@@ -73,7 +84,25 @@ export const routes: Routes = [
             loadComponent: () =>
               import('./features/super-admin/admins/admins-page').then((m) => m.AdminsPage),
           },
-          { path: 'torneos', title: title('Torneos'), component: UnderConstruction, data: { title: 'Gestión de torneos' } },
+          {
+            path: 'torneos',
+            title: title('Torneos'),
+            data: { mode: 'manage' },
+            loadComponent: () =>
+              import('./features/super-admin/tournaments/super-admin-tournaments').then((m) => m.PanelTournaments),
+          },
+          {
+            path: 'torneos/nuevo',
+            title: title('Nuevo torneo'),
+            loadComponent: () =>
+              import('./features/super-admin/tournaments/tournament-wizard').then((m) => m.TournamentWizard),
+          },
+          {
+            path: 'torneos/:id',
+            title: title('Gestionar torneo'),
+            loadComponent: () =>
+              import('./features/super-admin/tournaments/tournament-manage').then((m) => m.TournamentManage),
+          },
         ],
       },
       {
@@ -86,6 +115,19 @@ export const routes: Routes = [
             title: title('Jugadores'),
             loadComponent: () =>
               import('./features/admin/players/admin-players-page').then((m) => m.AdminPlayersPage),
+          },
+          {
+            path: 'torneos',
+            title: title('Inscripciones'),
+            data: { mode: 'enroll' },
+            loadComponent: () =>
+              import('./features/super-admin/tournaments/super-admin-tournaments').then((m) => m.PanelTournaments),
+          },
+          {
+            path: 'torneos/:id/inscripciones',
+            title: title('Inscripciones'),
+            loadComponent: () =>
+              import('./features/admin/tournaments/enrollments-page').then((m) => m.EnrollmentsPage),
           },
           { path: 'partidas', title: title('Partidas'), component: UnderConstruction, data: { title: 'Partidas y resultados' } },
         ],

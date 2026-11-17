@@ -1,0 +1,111 @@
+<a class="back" routerLink="/admin/torneos"><app-icon name="chevron-left" [size]="16" /> Inscripciones</a>
+
+@if (t(); as t) {
+  <header class="head">
+    <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
+    <h1 class="page-title">{{ t.name }}</h1>
+    <p class="page-subtitle">{{ dateRange(t.startDate, t.endDate) }} · {{ t.formatSummary }}</p>
+    @if (auth.role() === 'SUPER_ADMIN') {
+      <a class="btn btn--secondary btn--sm" [routerLink]="['/super-admin/torneos', t.id]">Gestionar torneo</a>
+    }
+  </header>
+
+  @if (!canEdit()) {
+    <app-alert kind="info">
+      Las inscripciones están cerradas: el torneo está {{ statusLabels[t.status].toLowerCase() }}. Solo se pueden cambiar en borrador.
+    </app-alert>
+  } @else if (t.hasFixture) {
+    <app-alert kind="warning">
+      Este torneo ya tiene fixture generado. Cualquier cambio en las inscripciones lo descartará y habrá que generarlo de nuevo.
+    </app-alert>
+  }
+
+  <div class="layout">
+    <!-- Inscritos -->
+    <section class="enrolled">
+      <h2>Inscritos <span class="text-muted numeric">({{ t.enrollments.length }})</span></h2>
+      @if (t.enrollments.length === 0) {
+        <div class="empty card"><app-icon name="users" [size]="28" /><p>Todavía no hay jugadores inscritos.</p></div>
+      } @else {
+        <div class="table-wrap">
+          <table class="table">
+            <caption class="visually-hidden">Jugadores inscritos</caption>
+            <thead>
+              <tr>
+                <th scope="col">Jugador</th>
+                <th scope="col" title="Cabeza de serie: 1 = mejor sembrado">Siembra</th>
+                @if (handicap()) { <th scope="col" title="Distancia propia (vacío = la del torneo)">Hándicap</th> }
+                <th scope="col"><span class="visually-hidden">Acciones</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (e of t.enrollments; track e.id) {
+                <tr [class.is-busy]="busyId() === e.player.id">
+                  <td class="player-cell">
+                    <app-player-avatar [name]="e.player.name" [photoUrl]="e.player.photoUrl" [size]="36" [decorative]="true" />
+                    <span><strong>{{ e.player.name }}</strong><br /><span class="text-muted small">{{ e.player.city }}</span></span>
+                  </td>
+                  <td data-label="Siembra">
+                    <input class="form-control mini numeric" type="number" min="1" max="256" placeholder="—"
+                           [attr.aria-label]="'Siembra de ' + e.player.name" [value]="e.seed ?? ''"
+                           [disabled]="!canEdit() || busyId() !== null" (change)="updateField(e, 'seed', $event)" />
+                  </td>
+                  @if (handicap()) {
+                    <td data-label="Hándicap">
+                      <input class="form-control mini numeric" type="number" min="1" max="200" [placeholder]="'' + t.config.rules.distance"
+                             [attr.aria-label]="'Distancia propia de ' + e.player.name" [value]="e.targetPoints ?? ''"
+                             [disabled]="!canEdit() || busyId() !== null" (change)="updateField(e, 'targetPoints', $event)" />
+                    </td>
+                  }
+                  <td class="actions-cell">
+                    @if (canEdit()) {
+                      <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="busyId() !== null"
+                              (click)="withdraw(e)" [attr.aria-label]="'Retirar a ' + e.player.name">
+                        <app-icon name="close" [size]="16" /> Retirar
+                      </button>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <p class="form-hint">La siembra es opcional: los sembrados quedan en grupos distintos y reciben los byes. Sin siembra, el sorteo es al azar.</p>
+      }
+    </section>
+
+    <!-- Buscar e inscribir -->
+    @if (canEdit()) {
+      <aside class="search card">
+        <h2>Agregar jugadores</h2>
+        <label class="search__field">
+          <span class="visually-hidden">Buscar jugador por nombre</span>
+          <app-icon name="search" [size]="18" />
+          <input class="form-control" type="search" placeholder="Buscar por nombre…" [value]="searchText()" (input)="onSearch($event)" />
+        </label>
+        <ul class="candidates">
+          @for (p of candidateList(); track p.id) {
+            <li>
+              <app-player-avatar [name]="p.name" [photoUrl]="p.photoUrl" [size]="32" [decorative]="true" />
+              <span class="cand__info"><strong>{{ p.name }}</strong><span class="text-muted small">{{ p.city }}</span></span>
+              @if (enrolledIds().has(p.id)) {
+                <span class="badge badge--success">Inscrito</span>
+              } @else {
+                <button type="button" class="btn btn--primary btn--sm" [disabled]="busyId() !== null" (click)="enroll(p)">
+                  <app-icon name="plus" [size]="14" /> Inscribir
+                </button>
+              }
+            </li>
+          } @empty {
+            <li class="text-muted">{{ candidates.isLoading() ? 'Buscando…' : 'Sin resultados.' }}</li>
+          }
+        </ul>
+        <a class="form-hint" routerLink="/admin/jugadores">¿No está? Regístralo en Jugadores.</a>
+      </aside>
+    }
+  </div>
+} @else if (loadError(); as err) {
+  <app-alert kind="error">{{ err.message }}</app-alert>
+} @else {
+  <p class="text-muted" role="status">Cargando torneo…</p>
+}

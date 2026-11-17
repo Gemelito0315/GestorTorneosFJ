@@ -1,0 +1,278 @@
+<div class="layout">
+  <fieldset class="editor" [disabled]="readonly()">
+    <legend class="visually-hidden">Formato del torneo</legend>
+
+    <!-- ── Reglas generales ── -->
+    <section class="card block" aria-labelledby="rules-title">
+      <h3 id="rules-title">Reglas generales</h3>
+      <p class="text-muted hint">Valen para todas las fases, salvo que una fase tenga reglas propias.</p>
+      <div class="fields">
+        <label class="form-field">
+          <span class="form-label">Distancia (carambolas)</span>
+          <input class="form-control" type="number" min="1" max="200" inputmode="numeric"
+                 [value]="config().rules.distance" (change)="setRule('distance', num($event) ?? 30)" />
+        </label>
+        <label class="form-field">
+          <span class="form-label">Límite de entradas</span>
+          <input class="form-control" type="number" min="1" max="200" inputmode="numeric" placeholder="Sin límite"
+                 [value]="config().rules.inningsLimit ?? ''" (change)="setRule('inningsLimit', num($event))" />
+        </label>
+        <div class="form-field">
+          <span class="form-label">Puntos (victoria / empate / derrota)</span>
+          <span class="points">
+            <input class="form-control" type="number" min="0" max="10" aria-label="Puntos por victoria"
+                   [value]="config().rules.points.win" (change)="setPoints('win', num($event))" />
+            <input class="form-control" type="number" min="0" max="10" aria-label="Puntos por empate"
+                   [value]="config().rules.points.draw" (change)="setPoints('draw', num($event))" />
+            <input class="form-control" type="number" min="0" max="10" aria-label="Puntos por derrota"
+                   [value]="config().rules.points.loss" (change)="setPoints('loss', num($event))" />
+          </span>
+        </div>
+      </div>
+      <div class="checks">
+        <label><input type="checkbox" [checked]="config().rules.allowDraws" (change)="setRule('allowDraws', !config().rules.allowDraws)" /> Se permite empate (en grupos/liga)</label>
+        <label><input type="checkbox" [checked]="config().rules.handicap" (change)="setRule('handicap', !config().rules.handicap)" /> Usar hándicap (distancia propia por jugador)</label>
+      </div>
+
+      <h4 class="sub">Criterios de desempate (en orden)</h4>
+      <ol class="tiebreakers">
+        @for (t of config().rules.tiebreakers; track t; let i = $index; let first = $first; let last = $last) {
+          <li>
+            <span class="numeric tb-pos">{{ i + 1 }}.</span>
+            <span class="tb-name">{{ tiebreakerLabels[t] }}</span>
+            <button type="button" class="btn btn--ghost btn--sm btn--icon" [disabled]="first" (click)="moveTiebreaker(i, -1)" [attr.aria-label]="'Subir ' + tiebreakerLabels[t]">↑</button>
+            <button type="button" class="btn btn--ghost btn--sm btn--icon" [disabled]="last" (click)="moveTiebreaker(i, 1)" [attr.aria-label]="'Bajar ' + tiebreakerLabels[t]">↓</button>
+            <button type="button" class="btn btn--ghost btn--sm btn--icon" [disabled]="config().rules.tiebreakers.length === 1" (click)="toggleTiebreaker(t)" [attr.aria-label]="'Quitar ' + tiebreakerLabels[t]">
+              <app-icon name="close" [size]="16" />
+            </button>
+          </li>
+        }
+      </ol>
+      <div class="row add-tb">
+        @for (t of allTiebreakers; track t) {
+          @if (!config().rules.tiebreakers.includes(t)) {
+            <button type="button" class="btn btn--secondary btn--sm" (click)="toggleTiebreaker(t)">
+              <app-icon name="plus" [size]="14" /> {{ tiebreakerLabels[t] }}
+            </button>
+          }
+        }
+      </div>
+    </section>
+
+    <!-- ── Fases ── -->
+    @for (phase of config().phases; track $index; let i = $index; let first = $first; let last = $last) {
+      <section class="card block phase" [attr.aria-label]="'Fase ' + (i + 1)">
+        <header class="phase__head">
+          <span class="phase__number numeric">{{ i + 1 }}</span>
+          <label class="phase__type">
+            <span class="visually-hidden">Tipo de fase</span>
+            <select class="form-control" [value]="phase.type" (change)="changeType(i, $event)">
+              @for (t of phaseTypes; track t) {
+                <option [value]="t" [selected]="t === phase.type">{{ phaseTypeLabels[t] }}</option>
+              }
+            </select>
+          </label>
+          <span class="phase__actions">
+            <button type="button" class="btn btn--ghost btn--sm btn--icon" [disabled]="first" (click)="movePhase(i, -1)" aria-label="Subir fase">↑</button>
+            <button type="button" class="btn btn--ghost btn--sm btn--icon" [disabled]="last" (click)="movePhase(i, 1)" aria-label="Bajar fase">↓</button>
+            <button type="button" class="btn btn--ghost btn--sm btn--icon" [disabled]="config().phases.length === 1" (click)="removePhase(i)" aria-label="Quitar fase">
+              <app-icon name="trash" [size]="16" />
+            </button>
+          </span>
+        </header>
+
+        <label class="form-field">
+          <span class="form-label">Nombre de la fase</span>
+          <input class="form-control" maxlength="60" [value]="phase.name" (change)="patchPhase(i, { name: $any($event.target).value })" />
+        </label>
+
+        @switch (phase.type) {
+          @case ('GRUPOS') {
+            @let g = asGroups(phase);
+            <div class="fields">
+              <label class="form-field">
+                <span class="form-label">Cómo se arman los grupos</span>
+                <select class="form-control" (change)="setGroupsMode(i, $event, g)">
+                  <option value="GROUP_COUNT" [selected]="g.groups.mode === 'GROUP_COUNT'">Cantidad de grupos</option>
+                  <option value="PLAYERS_PER_GROUP" [selected]="g.groups.mode === 'PLAYERS_PER_GROUP'">Jugadores por grupo</option>
+                </select>
+              </label>
+              <label class="form-field">
+                <span class="form-label">{{ g.groups.mode === 'GROUP_COUNT' ? 'Grupos' : 'Jugadores por grupo' }}</span>
+                <input class="form-control" type="number" min="1" max="64" [value]="g.groups.value"
+                       (change)="patchPhase(i, { groups: { mode: g.groups.mode, value: num($event) ?? 1 } })" />
+              </label>
+              <label class="form-field">
+                <span class="form-label">Partidos</span>
+                <select class="form-control" (change)="patchPhase(i, { legs: legs($event) })">
+                  <option value="1" [selected]="g.legs === 1">Solo ida</option>
+                  <option value="2" [selected]="g.legs === 2">Ida y vuelta</option>
+                </select>
+              </label>
+              <label class="form-field">
+                <span class="form-label">Clasifican por grupo</span>
+                <input class="form-control" type="number" min="0" max="16" [value]="g.qualifiersPerGroup"
+                       (change)="setQualifiersPerGroup(i, g, num($event))" />
+                @if (last) { <span class="form-hint">Es la última fase: pon 0.</span> }
+              </label>
+            </div>
+            <div class="checks">
+              <label>
+                <input type="checkbox" [checked]="!!g.bestRanked" (change)="setBestRanked(i, g, !g.bestRanked)" />
+                Además clasifican los mejores {{ g.qualifiersPerGroup + 1 }}º
+              </label>
+              @if (g.bestRanked) {
+                <label class="inline-number">
+                  ¿Cuántos?
+                  <input class="form-control" type="number" min="1" max="32" [value]="g.bestRanked.count"
+                         (change)="setBestRanked(i, g, true, num($event))" />
+                </label>
+              }
+            </div>
+          }
+          @case ('TODOS_CONTRA_TODOS') {
+            @let l = asLeague(phase);
+            <div class="fields">
+              <label class="form-field">
+                <span class="form-label">Vueltas</span>
+                <select class="form-control" (change)="patchPhase(i, { legs: legs($event) })">
+                  <option value="1" [selected]="l.legs === 1">Una vuelta</option>
+                  <option value="2" [selected]="l.legs === 2">Dos vueltas</option>
+                </select>
+              </label>
+              <label class="form-field">
+                <span class="form-label">Pasan a la siguiente fase</span>
+                <input class="form-control" type="number" min="0" max="128" [value]="l.qualifiers"
+                       (change)="patchPhase(i, { qualifiers: num($event) ?? 0 })" />
+                @if (last) { <span class="form-hint">Es la última fase: pon 0.</span> }
+              </label>
+            </div>
+          }
+          @case ('ELIMINACION') {
+            @let k = asKnockout(phase);
+            <div class="fields">
+              @if (!first) {
+                <label class="form-field">
+                  <span class="form-label">Jugadores que entran</span>
+                  <input class="form-control" type="number" min="2" max="256" [value]="k.entrants ?? ''"
+                         (change)="patchPhase(i, { entrants: num($event) })" />
+                  @if (suggestedEntrants(i); as suggested) {
+                    @if (suggested !== k.entrants) {
+                      <button type="button" class="link-btn" (click)="patchPhase(i, { entrants: suggested })">
+                        Usar {{ suggested }} (los clasificados de la fase anterior)
+                      </button>
+                    }
+                  }
+                </label>
+              } @else {
+                <p class="form-hint full">Entran todos los inscritos. Si no son potencia de 2, los mejores sembrados pasan directo (bye).</p>
+              }
+              <label class="form-field">
+                <span class="form-label">Cómo se cruzan</span>
+                <select class="form-control" (change)="patchPhase(i, { pairing: pairing($event) })">
+                  @if (first) {
+                    <option value="SEEDED" selected>{{ pairingLabels.SEEDED }}</option>
+                  } @else {
+                    @if (config().phases[i - 1].type === 'GRUPOS') {
+                      <option value="GROUP_CROSS" [selected]="k.pairing === 'GROUP_CROSS'">{{ pairingLabels.GROUP_CROSS }}</option>
+                    }
+                    <option value="RANKED" [selected]="k.pairing === 'RANKED'">{{ pairingLabels.RANKED }}</option>
+                  }
+                </select>
+              </label>
+            </div>
+            <div class="checks">
+              <label><input type="checkbox" [checked]="k.thirdPlaceMatch" (change)="patchPhase(i, { thirdPlaceMatch: !k.thirdPlaceMatch })" /> Partido por el tercer puesto</label>
+            </div>
+          }
+        }
+
+        <details class="overrides" [open]="!!phase.overrides">
+          <summary>Reglas propias de esta fase {{ phase.overrides ? '(personalizadas)' : '(usa las generales)' }}</summary>
+          <div class="fields">
+            <label class="form-field">
+              <span class="form-label">Distancia</span>
+              <input class="form-control" type="number" min="1" max="200" [placeholder]="'General: ' + config().rules.distance"
+                     [value]="phase.overrides?.distance ?? ''" (change)="setOverride(i, 'distance', num($event) ?? undefined)" />
+            </label>
+            <label class="form-field">
+              <span class="form-label">Límite de entradas</span>
+              <input class="form-control" type="number" min="1" max="200"
+                     [placeholder]="'General: ' + (config().rules.inningsLimit ?? 'sin límite')"
+                     [value]="phase.overrides?.inningsLimit ?? ''" (change)="setOverride(i, 'inningsLimit', num($event) ?? undefined)" />
+            </label>
+            @if (phase.type !== 'ELIMINACION') {
+              <label class="form-field">
+                <span class="form-label">Empate</span>
+                <select class="form-control"
+                        (change)="setOverride(i, 'allowDraws', $any($event.target).value === '' ? undefined : $any($event.target).value === 'true')">
+                  <option value="" [selected]="phase.overrides?.allowDraws === undefined">Como la general</option>
+                  <option value="true" [selected]="phase.overrides?.allowDraws === true">Se permite</option>
+                  <option value="false" [selected]="phase.overrides?.allowDraws === false">No se permite</option>
+                </select>
+              </label>
+            } @else {
+              <p class="form-hint full">En una eliminación nunca hay empate.</p>
+            }
+          </div>
+        </details>
+
+        @for (issue of issuesFor(i); track issue) {
+          <p class="form-error" role="alert">{{ issue }}</p>
+        }
+      </section>
+    }
+
+    @if (config().phases.length < 4) {
+      <button type="button" class="btn btn--secondary add-phase" (click)="addPhase()">
+        <app-icon name="plus" [size]="18" /> Agregar fase
+      </button>
+    }
+  </fieldset>
+
+  <!-- ── Validación y resumen ── -->
+  <aside class="summary card" aria-live="polite">
+    <h3>Resumen</h3>
+    <label class="form-field">
+      <span class="form-label">Probar con</span>
+      <span class="row test-players">
+        <input class="form-control" type="number" min="0" max="256" [value]="testPlayers() ?? ''"
+               (change)="testPlayers.set(num($event))" aria-label="Cantidad de jugadores de prueba" />
+        <span class="text-muted">jugadores</span>
+      </span>
+      @if (playerCount() !== null) {
+        <span class="form-hint">Inscritos actualmente: {{ playerCount() }}</span>
+      }
+    </label>
+
+    @if (validationError(); as problem) {
+      <app-alert kind="error">{{ problem }}</app-alert>
+    } @else if (validation(); as v) {
+      @if (v.valid) {
+        <p class="state state--ok"><app-icon name="check" [size]="16" /> Formato válido{{ validating() ? ' (revisando…)' : '' }}</p>
+      } @else {
+        <p class="state state--bad"><app-icon name="alert" [size]="16" /> {{ v.errors.length }} {{ v.errors.length === 1 ? 'problema' : 'problemas' }}</p>
+      }
+      <ol class="summary__phases">
+        @for (p of v.summary.phases; track p.index) {
+          <li>
+            <strong>{{ p.name }}</strong>
+            <span>{{ p.description }}</span>
+            @if (p.matchCount !== null) { <span class="text-muted numeric">{{ p.matchCount }} partidas</span> }
+          </li>
+        }
+      </ol>
+      @if (v.summary.totalMatches !== null) {
+        <p class="total numeric">Total: <strong>{{ v.summary.totalMatches }}</strong> partidas</p>
+      }
+      @for (e of v.errors; track $index) {
+        @if (!e.path.startsWith('phases[')) { <p class="form-error">{{ e.message }}</p> }
+      }
+      @for (w of v.warnings; track $index) {
+        <p class="warning">{{ w.message }}</p>
+      }
+    } @else {
+      <p class="text-muted">Revisando el formato…</p>
+    }
+  </aside>
+</div>

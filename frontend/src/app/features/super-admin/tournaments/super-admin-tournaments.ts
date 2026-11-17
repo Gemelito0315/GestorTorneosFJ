@@ -1,0 +1,110 @@
+import { httpResource } from '@angular/common/http';
+import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
+import { toFriendlyError } from '../../../core/api/api-error';
+import type { Page, TournamentStatus, TournamentSummary } from '../../../core/api/api.types';
+import { Alert } from '../../../shared/alert/alert';
+import { Icon } from '../../../shared/icon/icon';
+import { Pagination } from '../../../shared/pagination/pagination';
+import { STATUS_BADGE, STATUS_LABELS, formatDateRange } from '../../tournaments/tournament-labels';
+import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
+
+/**
+ * Listado de torneos del panel (todos los estados, incluidos borradores).
+ * Lo usan el SUPER_ADMIN (gestión) y el ADMIN (inscripciones): `mode` decide el enlace.
+ */
+@Component({
+  selector: 'app-panel-tournaments',
+  imports: [RouterLink, Alert, Icon, Pagination],
+  changeDetection: ChangeDetectionStrategy.OnPush,
+  template: `
+    <header class="page-head">
+      <div>
+        <h1 class="page-title">{{ mode() === 'manage' ? 'Torneos' : 'Inscripciones' }}</h1>
+        <p class="page-subtitle">
+          {{ mode() === 'manage'
+            ? 'Crea torneos, define su formato, genera el fixture y controla su estado.'
+            : 'Inscribe jugadores (con siembra y hándicap) en los torneos en borrador.' }}
+        </p>
+      </div>
+      @if (mode() === 'manage') {
+        <a class="btn btn--primary" routerLink="/super-admin/torneos/nuevo"><app-icon name="plus" [size]="18" /> Nuevo torneo</a>
+      }
+    </header>
+
+    <div class="toolbar">
+      <div class="segmented" role="group" aria-label="Filtrar por estado">
+        @for (f of filters; track f.label) {
+          <button type="button" class="segmented__btn" [class.is-active]="status() === f.status" [attr.aria-pressed]="status() === f.status"
+                  (click)="status.set(f.status); page.set(1)">{{ f.label }}</button>
+        }
+      </div>
+    </div>
+
+    @if (error(); as err) {
+      <app-alert kind="error">{{ err.message }}</app-alert>
+    } @else if (result(); as r) {
+      @if (r.items.length === 0) {
+        <div class="empty card">
+          <app-icon name="trophy" [size]="32" />
+          <p>No hay torneos{{ status() ? ' en este estado' : '' }}.</p>
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table class="table">
+            <caption class="visually-hidden">Torneos</caption>
+            <thead>
+              <tr><th scope="col">Torneo</th><th scope="col">Estado</th><th scope="col">Fechas</th><th scope="col">Jugadores</th><th scope="col"><span class="visually-hidden">Acciones</span></th></tr>
+            </thead>
+            <tbody>
+              @for (t of r.items; track t.id) {
+                <tr>
+                  <td><strong>{{ t.name }}</strong><br /><span class="text-muted fmt">{{ t.formatSummary }}</span></td>
+                  <td data-label="Estado"><span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span></td>
+                  <td data-label="Fechas" class="numeric">{{ dateRange(t.startDate, t.endDate) }}</td>
+                  <td data-label="Jugadores" class="numeric">{{ t.playerCount }}</td>
+                  <td class="actions-cell">
+                    @if (mode() === 'manage') {
+                      <a class="btn btn--secondary btn--sm" [routerLink]="['/super-admin/torneos', t.id]">Gestionar</a>
+                    }
+                    <a class="btn btn--ghost btn--sm" [routerLink]="['/admin/torneos', t.id, 'inscripciones']">
+                      <app-icon name="users" [size]="16" /> Inscripciones
+                    </a>
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <app-pagination [page]="r.page" [totalPages]="r.totalPages" [total]="r.total" [itemLabel]="['torneo', 'torneos']" (pageChange)="page.set($event)" />
+      }
+    } @else {
+      <p class="text-muted" role="status">Cargando torneos…</p>
+    }
+  `,
+  styles: `.fmt { font-size: var(--fs-xs); } .actions-cell { white-space: nowrap; }`,
+})
+export class PanelTournaments {
+  /** 'manage' = SUPER_ADMIN; 'enroll' = ADMIN (solo inscripciones). Viene de data de la ruta. */
+  readonly mode = input<'manage' | 'enroll'>('enroll');
+
+  protected readonly filters: { label: string; status: TournamentStatus | null }[] = [
+    { label: 'Todos', status: null },
+    { label: 'Borrador', status: 'BORRADOR' },
+    { label: 'Próximos', status: 'PROGRAMADO' },
+    { label: 'En curso', status: 'EN_CURSO' },
+    { label: 'Finalizados', status: 'FINALIZADO' },
+  ];
+  protected readonly status = signal<TournamentStatus | null>(null);
+  protected readonly page = signal(1);
+  protected readonly statusLabels = { ...STATUS_LABELS, PROGRAMADO: 'Programado' };
+  protected readonly statusBadge = STATUS_BADGE;
+  protected readonly dateRange = formatDateRange;
+
+  private readonly resource = httpResource<Page<TournamentSummary>>(() => ({
+    url: ADMIN_TOURNAMENTS_URL,
+    params: { ...(this.status() ? { status: this.status()! } : {}), page: this.page(), limit: 20 },
+  }));
+  protected readonly result = computed(() => (this.resource.hasValue() ? this.resource.value() : undefined));
+  protected readonly error = computed(() => (this.resource.error() ? toFriendlyError(this.resource.error()) : null));
+}

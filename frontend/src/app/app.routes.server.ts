@@ -9,6 +9,7 @@ import { RenderMode, ServerRoute } from '@angular/ssr';
 export const serverRoutes: ServerRoute[] = [
   { path: '', renderMode: RenderMode.Server },
   { path: 'torneos', renderMode: RenderMode.Server },
+  { path: 'torneos/:id', renderMode: RenderMode.Server },
   { path: 'jugadores', renderMode: RenderMode.Server },
   { path: 'jugadores/:id', renderMode: RenderMode.Server },
   { path: '**', renderMode: RenderMode.Client },
