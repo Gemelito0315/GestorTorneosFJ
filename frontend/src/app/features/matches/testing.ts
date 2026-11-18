@@ -26,6 +26,7 @@ export function makeMatch(over: Partial<TournamentMatch> = {}, result: Partial<T
     scheduledAt: null,
     startedAt: null,
     playedAt: null,
+    venueName: null,
     tableNumber: null,
     updatedAt: '2026-11-20T00:00:00.000Z',
     a: side(1, 'José Pérez'),
@@ -33,7 +34,7 @@ export function makeMatch(over: Partial<TournamentMatch> = {}, result: Partial<T
     ...over,
     result: {
       caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null, tiebreakA: null, tiebreakB: null,
-      winnerId: null, winnerSide: null, outcome: null, outcomeNote: null, isAutomatic: false,
+      winnerId: null, winnerSide: null, outcome: null, outcomeNote: null, isAutomatic: false, sheetPhotoUrl: null,
       ...result,
     },
   };

@@ -54,6 +54,11 @@ const FILTERS = [
             @for (t of page.items; track t.id) {
               <li>
                 <a class="tcard card" [routerLink]="['/torneos', t.id]">
+                  @if (t.coverPhotoUrl) {
+                    <div class="tcard__cover">
+                      <img [src]="t.coverPhotoUrl" [alt]="t.name" loading="lazy" />
+                    </div>
+                  }
                   <span class="tcard__top">
                     <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
                     <span class="tcard__date numeric"><app-icon name="calendar" [size]="14" /> {{ dateRange(t.startDate, t.endDate) }}</span>
@@ -94,8 +99,23 @@ const FILTERS = [
       color: var(--color-ink);
       text-decoration: none;
       transition: transform var(--transition-fast), box-shadow var(--transition-fast);
+      overflow: hidden;
     }
     .tcard:hover { transform: translateY(-2px); box-shadow: var(--shadow-lg); }
+    .tcard__cover {
+      width: calc(100% + var(--space-4) * 2);
+      margin: calc(var(--space-4) * -1) calc(var(--space-4) * -1) var(--space-2);
+      height: 150px;
+      overflow: hidden;
+      background: var(--color-surface-alt);
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+        transition: transform var(--transition-fast);
+      }
+    }
+    .tcard:hover .tcard__cover img { transform: scale(1.04); }
     .tcard__top { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--space-2); }
     .tcard__date, .tcard__meta { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-sm); }
     .tcard__name { font: var(--fw-bold) var(--fs-xl) / 1.2 var(--font-heading); }

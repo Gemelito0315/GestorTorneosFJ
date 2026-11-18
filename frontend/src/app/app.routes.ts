@@ -120,7 +120,12 @@ export const routes: Routes = [
         path: 'admin',
         canActivate: [roleGuard('ADMIN')], // SUPER_ADMIN también entra
         children: [
-          { path: '', title: title('Panel'), component: UnderConstruction, data: { title: 'Panel de administración' } },
+          {
+            path: '',
+            title: title('Panel de administración'),
+            loadComponent: () =>
+              import('./features/admin/dashboard/admin-dashboard').then((m) => m.AdminDashboard),
+          },
           {
             path: 'jugadores',
             title: title('Jugadores'),

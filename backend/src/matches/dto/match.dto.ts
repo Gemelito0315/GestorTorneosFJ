@@ -37,6 +37,14 @@ export class ScheduleMatchDto {
   @IsDateString({}, { message: 'scheduledAt debe ser una fecha y hora válida' })
   scheduledAt?: string | null;
 
+  @ApiPropertyOptional({ nullable: true, example: 'Club El Diamante', description: 'Nombre de la sede / club' })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @IsString({ message: 'venueName debe ser texto' })
+  @MaxLength(120, { message: 'El nombre de la sede puede tener como máximo 120 caracteres' })
+  venueName?: string | null;
+
   @ApiPropertyOptional({ nullable: true, example: 3 })
   @IsOptional()
   @Transform(emptyToNull)

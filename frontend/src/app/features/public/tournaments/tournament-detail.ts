@@ -38,25 +38,42 @@ const LIVE_REFRESH_MS = 60_000;
       <a class="back" routerLink="/torneos"><app-icon name="chevron-left" [size]="16" /> Torneos</a>
 
       @if (tournament(); as t) {
-        <header class="hero card">
-          <span class="row">
-            <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
-            <span class="hero__meta"><app-icon name="calendar" [size]="16" /> {{ dateRange(t.startDate, t.endDate) }}</span>
-            @if (t.venue) {
-              <span class="hero__meta"><app-icon name="map-pin" [size]="16" /> {{ t.venue }}</span>
-            }
-            <span class="hero__meta"><app-icon name="users" [size]="16" /> {{ t.playerCount }} jugadores</span>
-          </span>
-          <h1 class="hero__title">{{ t.name }}</h1>
-          @if (t.description) {
-            <p class="hero__description">{{ t.description }}</p>
+        <header class="hero card" [class.has-cover]="!!t.coverPhotoUrl">
+          @if (t.coverPhotoUrl) {
+            <div class="hero__cover">
+              <img [src]="t.coverPhotoUrl" [alt]="t.name" />
+            </div>
           }
-          <p class="hero__format"><strong>Formato:</strong> {{ t.formatSummary }}</p>
-          <p class="hero__rules text-muted">
-            A {{ t.config.rules.distance }} carambolas
-            @if (t.config.rules.inningsLimit) { · máx. {{ t.config.rules.inningsLimit }} entradas }
-            @if (t.config.rules.handicap) { · con hándicap }
-          </p>
+          <div class="hero__content">
+            <span class="row">
+              <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
+              <span class="hero__meta"><app-icon name="calendar" [size]="16" /> {{ dateRange(t.startDate, t.endDate) }}</span>
+              @if (t.venue) {
+                <span class="hero__meta"><app-icon name="map-pin" [size]="16" /> {{ t.venue }}</span>
+              }
+              <span class="hero__meta"><app-icon name="users" [size]="16" /> {{ t.playerCount }} jugadores</span>
+            </span>
+            <h1 class="hero__title">{{ t.name }}</h1>
+            @if (t.description) {
+              <p class="hero__description">{{ t.description }}</p>
+            }
+            @if (t.venues?.length) {
+              <div class="hero__venues">
+                <span class="hero__venues-title text-muted"><app-icon name="building" [size]="15" /> Sedes:</span>
+                <div class="hero__venues-badges">
+                  @for (v of t.venues; track v.id) {
+                    <span class="badge badge--neutral">{{ v.name }} ({{ v.tableCount }} mesas{{ v.city ? ' · ' + v.city : '' }})</span>
+                  }
+                </div>
+              </div>
+            }
+            <p class="hero__format"><strong>Formato:</strong> {{ t.formatSummary }}</p>
+            <p class="hero__rules text-muted">
+              A {{ t.config.rules.distance }} carambolas
+              @if (t.config.rules.inningsLimit) { · máx. {{ t.config.rules.inningsLimit }} entradas }
+              @if (t.config.rules.handicap) { · con hándicap }
+            </p>
+          </div>
         </header>
 
         @if (liveMatches().length) {
@@ -121,7 +138,38 @@ const LIVE_REFRESH_MS = 60_000;
       color: var(--color-ink-soft);
       text-decoration: none;
     }
-    .hero { margin-bottom: var(--space-5); border-radius: var(--radius-xl); }
+    .hero { margin-bottom: var(--space-5); border-radius: var(--radius-xl); overflow: hidden; }
+    .hero.has-cover { padding: 0; }
+    .hero__cover {
+      width: 100%;
+      height: 240px;
+      overflow: hidden;
+      background: var(--color-surface-alt);
+      img {
+        width: 100%;
+        height: 100%;
+        object-fit: cover;
+      }
+    }
+    .hero__content { padding: var(--space-5); }
+    .hero__venues {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: var(--space-2);
+      margin: var(--space-2) 0;
+    }
+    .hero__venues-title {
+      display: inline-flex;
+      align-items: center;
+      gap: var(--space-1);
+      font-size: var(--fs-sm);
+    }
+    .hero__venues-badges {
+      display: flex;
+      flex-wrap: wrap;
+      gap: var(--space-1);
+    }
     .hero__meta { display: inline-flex; align-items: center; gap: var(--space-1); font-size: var(--fs-sm); color: var(--color-ink-soft); }
     .hero__title { margin: var(--space-3) 0 var(--space-2); font-size: var(--fs-3xl); }
     .hero__description { color: var(--color-ink-soft); max-width: 70ch; }

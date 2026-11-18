@@ -5,7 +5,13 @@ import { buildFixture } from './build-fixture.js';
 import type { Tiebreaker, TournamentConfig } from './config.types.js';
 import { type MatchRulesContext, type ResultInput, evaluateResult, matchContext } from './match-result.js';
 import { seededRng } from './random.js';
-import { type StandingMatch, type StandingMember, computeGroupStandings, manualOrderLookup } from './standings.js';
+import {
+  type StandingMatch,
+  type StandingMember,
+  computeGroupStandings,
+  computeOverallStandings,
+  manualOrderLookup,
+} from './standings.js';
 import { entrants, koMatches, pair, planToState, play, playPhase, sync, template, tick } from './state-testing.js';
 import type { StateInput, StateMatch } from './tournament-state.js';
 
@@ -554,5 +560,70 @@ describe('W.O. en eliminación', () => {
     sync(s);
     const final = s.matches.find((m) => m.slots.some((x) => x.sourceMatchId === real.id))!;
     expect(pair(final)).toContain(real.playerBId);
+  });
+});
+
+describe('Tabla General de Posiciones y cruces por siembra global', () => {
+  it('ordena por Pts > Promedio > MS > CF y empareja #1 vs #8 en fase final', () => {
+    const config: TournamentConfig = {
+      version: 1,
+      rules: {
+        distance: 15,
+        handicap: false,
+        allowDraws: true,
+        tiebreakers: ['HEAD_TO_HEAD'],
+        inningsLimit: 15,
+        points: { win: 2, draw: 1, loss: 0 },
+      },
+      phases: [
+        { type: 'GRUPOS', name: 'Fase de grupos', groups: { mode: 'PLAYERS_PER_GROUP', value: 3 }, qualifiersPerGroup: 2, legs: 1, bestRanked: null },
+        { type: 'ELIMINACION', name: 'Fase final', entrants: 8, pairing: 'RANKED', thirdPlaceMatch: false },
+      ],
+    };
+    const s = planToState(buildFixture(config, entrants(12), seededRng(1)));
+    // Simular resultados
+    for (const m of s.matches.filter((x) => x.phaseId === 1)) {
+      play(m, Math.min(m.playerAId!, m.playerBId!), { innings: 15 });
+    }
+    const { computed } = sync(s);
+    const q = computed.qualification.get(1)!;
+    expect(q.complete).toBe(true);
+    expect(q.ranking).toHaveLength(8);
+
+    // Tabla general
+    const overall = computeOverallStandings({
+      groups: s.phases[0].groups.map((g) => ({
+        groupId: g.id,
+        groupName: g.name,
+        members: g.playerIds.map((id) => ({
+          playerId: id,
+          name: `Jugador ${id}`,
+          seed: null,
+          withdrawn: false,
+          withdrewBeforeNextPhase: false,
+        })),
+        standings: computed.groups.get(g.id)!,
+      })),
+      qualification: q,
+    });
+
+    expect(overall).toHaveLength(12);
+    // El puesto 1 tiene más o igual puntos que el 2, y a igualdad de puntos mejor promedio
+    for (let i = 0; i < overall.length - 1; i++) {
+      const a = overall[i];
+      const b = overall[i + 1];
+      expect(a.points >= b.points).toBe(true);
+      if (a.points === b.points) {
+        expect(a.average >= b.average).toBe(true);
+      }
+    }
+
+    // Verificar cruce #1 vs #8 en la primera partida de eliminación
+    const ko = koMatches(s).filter((m) => m.round === 1);
+    expect(ko).toHaveLength(4);
+    // P1 debe tener al clasificado #1 y al clasificado #8
+    const p1 = ko.find((m) => m.order === 1)!;
+    expect(p1.playerAId).toBe(q.ranking[0].playerId);
+    expect(p1.playerBId).toBe(q.ranking[7].playerId);
   });
 });

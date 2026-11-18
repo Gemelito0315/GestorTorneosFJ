@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  IsArray,
   IsDateString,
   IsIn,
   IsInt,
@@ -19,6 +20,48 @@ import { TournamentConfigDto } from './tournament-config.dto.js';
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 const emptyToNull = ({ value }: { value: unknown }) =>
   typeof value === 'string' && value.trim() === '' ? null : typeof value === 'string' ? value.trim() : value;
+
+// ─────────────── Sedes / Establecimientos ───────────────
+
+export class VenueDto {
+  @ApiProperty({ example: 'sede-1' })
+  @IsString()
+  id: string;
+
+  @ApiProperty({ example: 'Club Billares El Diamante' })
+  @Transform(trim)
+  @IsString({ message: 'El nombre de la sede debe ser texto' })
+  @MinLength(2, { message: 'El nombre de la sede debe tener al menos 2 caracteres' })
+  @MaxLength(120, { message: 'El nombre de la sede puede tener como máximo 120 caracteres' })
+  name: string;
+
+  @ApiPropertyOptional({ example: 'Bogotá', nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(120)
+  city?: string | null;
+
+  @ApiPropertyOptional({ example: 'Cra 15 # 72-10', nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @IsString()
+  @MaxLength(200)
+  address?: string | null;
+
+  @ApiProperty({ example: 6, description: 'Número de mesas disponibles en este club' })
+  @IsInt({ message: 'tableCount debe ser un número entero' })
+  @Min(1, { message: 'tableCount debe ser al menos 1' })
+  @Max(99, { message: 'tableCount no puede ser mayor a 99' })
+  tableCount: number;
+
+  @ApiPropertyOptional({ example: [1, 2, 3, 4, 5, 6], isArray: true })
+  @IsOptional()
+  @IsArray()
+  tables?: number[];
+}
 
 // ─────────────── Torneo ───────────────
 
@@ -45,6 +88,13 @@ export class CreateTournamentDto {
   @IsString()
   @MaxLength(120, { message: 'La sede puede tener como máximo 120 caracteres' })
   venue?: string | null;
+
+  @ApiPropertyOptional({ type: [VenueDto], nullable: true, description: 'Sedes / clubes con sus mesas' })
+  @IsOptional()
+  @IsArray()
+  @ValidateNested({ each: true })
+  @Type(() => VenueDto)
+  venues?: VenueDto[] | null;
 
   @ApiProperty({ example: '2026-12-05', description: 'Fecha de inicio (AAAA-MM-DD)' })
   @IsDateString({ strict: true }, { message: 'startDate debe ser una fecha (AAAA-MM-DD)' })

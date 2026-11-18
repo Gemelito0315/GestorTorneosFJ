@@ -1,207 +1,315 @@
 <a class="back" routerLink="/super-admin/torneos"><app-icon name="chevron-left" [size]="16" /> Torneos</a>
 
 @if (t(); as t) {
-  <header class="head">
-    <div>
-      <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
-      <h1 class="page-title">{{ t.name }}</h1>
-      <p class="page-subtitle">{{ dateRange(t.startDate, t.endDate) }} · {{ t.playerCount }} inscritos · {{ t.formatSummary }}</p>
+<header class="head">
+  <div>
+    <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
+    <h1 class="page-title">{{ t.name }}</h1>
+    <p class="page-subtitle">{{ dateRange(t.startDate, t.endDate) }} · {{ t.playerCount }} inscritos · {{
+      t.formatSummary }}</p>
+  </div>
+  @if (t.status !== 'BORRADOR') {
+  <a class="btn btn--secondary btn--sm" [routerLink]="['/torneos', t.id]" target="_blank">
+    <app-icon name="external-link" [size]="16" /> Ver página pública
+  </a>
+  }
+</header>
+
+<nav class="segmented tabs" role="tablist" aria-label="Secciones del torneo">
+  @for (item of tabs; track item.id) {
+  <button type="button" role="tab" class="segmented__btn" [class.is-active]="tab() === item.id"
+    [attr.aria-selected]="tab() === item.id" (click)="tab.set(item.id)">{{ item.label }}</button>
+  }
+</nav>
+
+<!-- ── Resumen y estado ── -->
+@if (tab() === 'resumen') {
+<section class="grid stats" style="--grid-cols: 4">
+  <div class="stat"><span class="stat__label">Inscritos</span><span class="stat__value">{{ t.playerCount }}</span></div>
+  <div class="stat"><span class="stat__label">Partidas</span><span class="stat__value">{{ t.matchCounts.totalMatches
+      }}</span></div>
+  <div class="stat"><span class="stat__label">Jugadas</span><span class="stat__value">{{ t.matchCounts.playedMatches
+      }}</span></div>
+  <div class="stat"><span class="stat__label">Pendientes</span><span class="stat__value">{{ t.matchCounts.pendingMatches
+      }}</span></div>
+</section>
+
+<section class="card block">
+  <h2>Estado del torneo</h2>
+  <ol class="lifecycle" aria-label="Ciclo de vida">
+    @for (s of lifecycle; track s) {
+    <li [class.is-current]="t.status === s">{{ statusLabels[s] }}</li>
+    }
+  </ol>
+  <div class="transitions">
+    @for (tr of t.allowedActions.transitions; track tr.to) {
+    <div class="transition">
+      <button type="button" class="btn" [class.btn--primary]="tr.to !== 'BORRADOR'"
+        [class.btn--secondary]="tr.to === 'BORRADOR'" [disabled]="!tr.allowed || busy()" (click)="askTransition(tr.to)">
+        {{ transitionLabels[tr.to] }}
+      </button>
+      @if (!tr.allowed && tr.reason) {
+      <span class="form-hint">{{ tr.reason }}</span>
+      }
     </div>
-    @if (t.status !== 'BORRADOR') {
-      <a class="btn btn--secondary btn--sm" [routerLink]="['/torneos', t.id]" target="_blank">
-        <app-icon name="external-link" [size]="16" /> Ver página pública
-      </a>
     }
-  </header>
+  </div>
+</section>
 
-  <nav class="segmented tabs" role="tablist" aria-label="Secciones del torneo">
-    @for (item of tabs; track item.id) {
-      <button type="button" role="tab" class="segmented__btn" [class.is-active]="tab() === item.id"
-              [attr.aria-selected]="tab() === item.id" (click)="tab.set(item.id)">{{ item.label }}</button>
-    }
-  </nav>
-
-  <!-- ── Resumen y estado ── -->
-  @if (tab() === 'resumen') {
-    <section class="grid stats" style="--grid-cols: 4">
-      <div class="stat"><span class="stat__label">Inscritos</span><span class="stat__value">{{ t.playerCount }}</span></div>
-      <div class="stat"><span class="stat__label">Partidas</span><span class="stat__value">{{ t.matchCounts.totalMatches }}</span></div>
-      <div class="stat"><span class="stat__label">Jugadas</span><span class="stat__value">{{ t.matchCounts.playedMatches }}</span></div>
-      <div class="stat"><span class="stat__label">Pendientes</span><span class="stat__value">{{ t.matchCounts.pendingMatches }}</span></div>
-    </section>
-
-    <section class="card block">
-      <h2>Estado del torneo</h2>
-      <ol class="lifecycle" aria-label="Ciclo de vida">
-        @for (s of lifecycle; track s) {
-          <li [class.is-current]="t.status === s">{{ statusLabels[s] }}</li>
-        }
-      </ol>
-      <div class="transitions">
-        @for (tr of t.allowedActions.transitions; track tr.to) {
-          <div class="transition">
-            <button type="button" class="btn" [class.btn--primary]="tr.to !== 'BORRADOR'" [class.btn--secondary]="tr.to === 'BORRADOR'"
-                    [disabled]="!tr.allowed || busy()" (click)="askTransition(tr.to)">
-              {{ transitionLabels[tr.to] }}
-            </button>
-            @if (!tr.allowed && tr.reason) {
-              <span class="form-hint">{{ tr.reason }}</span>
-            }
-          </div>
-        }
-      </div>
-    </section>
-
-    <section class="card block">
-      <h2>Próximos pasos</h2>
-      <ul class="checklist">
-        <li [class.done]="t.playerCount >= 2">
-          Inscribir jugadores ({{ t.playerCount }}) —
-          <a [routerLink]="['/admin/torneos', t.id, 'inscripciones']">ir a inscripciones</a>
-        </li>
-        <li [class.done]="t.hasFixture">Generar el fixture — <button type="button" class="link-btn" (click)="tab.set('fixture')">ir al fixture</button></li>
-        <li [class.done]="t.status !== 'BORRADOR'">Publicar el torneo</li>
-      </ul>
-      @if (t.allowedActions.delete) {
-        <button type="button" class="btn btn--ghost btn--sm danger-text" (click)="askDelete()">
-          <app-icon name="trash" [size]="16" /> Eliminar torneo
-        </button>
-      }
-    </section>
+<section class="card block">
+  <h2>Próximos pasos</h2>
+  <ul class="checklist">
+    <li [class.done]="t.playerCount >= 2">
+      Inscribir jugadores ({{ t.playerCount }}) —
+      <a [routerLink]="['/admin/torneos', t.id, 'inscripciones']">ir a inscripciones</a>
+    </li>
+    <li [class.done]="t.hasFixture">Generar el fixture — <button type="button" class="link-btn"
+        (click)="tab.set('fixture')">ir al fixture</button></li>
+    <li [class.done]="t.status !== 'BORRADOR'">Publicar el torneo</li>
+  </ul>
+  @if (t.allowedActions.delete) {
+  <button type="button" class="btn btn--ghost btn--sm danger-text" (click)="askDelete()">
+    <app-icon name="trash" [size]="16" /> Eliminar torneo
+  </button>
   }
+</section>
+}
 
-  <!-- ── Datos ── -->
-  @if (tab() === 'datos') {
-    <form class="card block" [formGroup]="infoForm" (ngSubmit)="saveInfo()" novalidate>
-      <h2>Datos generales</h2>
-      @if (!t.allowedActions.editInfo) {
-        <app-alert kind="info">El torneo está finalizado: los datos son de solo lectura.</app-alert>
-      }
-      <div class="fields">
-        <label class="form-field full"><span class="form-label">Nombre</span><input class="form-control" formControlName="name" /></label>
-        <label class="form-field"><span class="form-label">Fecha de inicio</span><input class="form-control" type="date" formControlName="startDate" /></label>
-        <label class="form-field"><span class="form-label">Fecha de fin</span><input class="form-control" type="date" formControlName="endDate" /></label>
-        <label class="form-field full"><span class="form-label">Sede / club</span><input class="form-control" formControlName="venue" /></label>
-        <label class="form-field full"><span class="form-label">Descripción</span><textarea class="form-control" rows="3" formControlName="description"></textarea></label>
-      </div>
+<!-- ── Datos ── -->
+@if (tab() === 'datos') {
+<form class="card block" [formGroup]="infoForm" (ngSubmit)="saveInfo()" novalidate>
+  <h2>Datos generales</h2>
+  @if (!t.allowedActions.editInfo) {
+  <app-alert kind="info">El torneo está finalizado: los datos son de solo lectura.</app-alert>
+  }
+  <div class="fields">
+    <label class="form-field full"><span class="form-label">Nombre</span><input class="form-control"
+        formControlName="name" /></label>
+    <label class="form-field"><span class="form-label">Fecha de inicio</span><input class="form-control" type="date"
+        formControlName="startDate" /></label>
+    <label class="form-field"><span class="form-label">Fecha de fin</span><input class="form-control" type="date"
+        formControlName="endDate" /></label>
+    <label class="form-field full"><span class="form-label">Sede / club principal</span><input class="form-control"
+        formControlName="venue" placeholder="Ej.: Club El Diamante" /></label>
+    <label class="form-field full"><span class="form-label">Descripción</span><textarea class="form-control" rows="3"
+        formControlName="description"></textarea></label>
+  </div>
+
+  <!-- Foto de portada -->
+  <div class="cover-section">
+    <h3>Foto de portada / afiche</h3>
+    <p class="text-muted form-hint">Aparece como banner público del torneo. Recomendado: 1400×800 px.</p>
+    @if (t.coverPhotoUrl) {
+    <div class="cover-preview">
+      <img [src]="t.coverPhotoUrl" [alt]="t.name" />
       @if (t.allowedActions.editInfo) {
-        <button type="submit" class="btn btn--primary" [disabled]="busy() || infoForm.pristine">Guardar datos</button>
-      }
-    </form>
-  }
-
-  <!-- ── Formato ── -->
-  @if (tab() === 'formato' && draftConfig(); as cfg) {
-    @if (!t.allowedActions.editConfig) {
-      <app-alert kind="info">El formato solo se puede cambiar en borrador. Ahora está {{ statusLabels[t.status].toLowerCase() }}.</app-alert>
-    }
-    <app-format-editor
-      [config]="cfg"
-      (configChange)="draftConfig.set($event)"
-      [readonly]="!t.allowedActions.editConfig"
-      [playerCount]="t.playerCount || null"
-      (validationChange)="configValidation.set($event)"
-    />
-    @if (t.allowedActions.editConfig) {
-      <div class="save-bar">
-        <button type="button" class="btn btn--ghost" [disabled]="!configDirty()" (click)="resetConfig()">Deshacer cambios</button>
-        <button type="button" class="btn btn--primary" [disabled]="!configDirty() || busy() || configValidation()?.valid === false" (click)="saveConfig()">
-          Guardar formato
+      <div class="cover-actions">
+        <label class="btn btn--secondary btn--sm" [class.is-loading]="coverUploading()">
+          <input type="file" accept="image/*" (change)="onCoverSelected($event)" hidden />
+          <app-icon name="upload" [size]="14" /> Cambiar foto
+        </label>
+        <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="coverUploading()"
+          (click)="removeCover()">
+          <app-icon name="trash" [size]="14" /> Quitar
         </button>
       </div>
-    }
-  }
-
-  <!-- ── Fixture ── -->
-  @if (tab() === 'fixture') {
-    <section class="card block">
-      <h2>Fixture</h2>
-      @if (t.hasFixture) {
-        <p class="text-muted">Generado el {{ formatDate(t.fixtureGeneratedAt) }} ·{{ t.matchCounts.totalMatches }} partidas.</p>
-      } @else {
-        <p class="text-muted">Aún no se ha generado. Necesitas al menos 2 jugadores inscritos ({{ t.playerCount }} ahora).</p>
       }
-      <div class="row">
-        @if (t.allowedActions.generateFixture) {
-          <button type="button" class="btn btn--primary" [disabled]="busy() || t.playerCount < 2" (click)="askGenerate()">
-            <app-icon name="refresh" [size]="16" /> {{ t.hasFixture ? 'Regenerar fixture' : 'Generar fixture' }}
+    </div>
+    } @else {
+    @if (t.allowedActions.editInfo) {
+    <label class="cover-upload">
+      <input type="file" accept="image/*" (change)="onCoverSelected($event)" hidden />
+      <app-icon name="image" [size]="24" />
+      <span>Subir afiche o foto de portada</span>
+    </label>
+    } @else {
+    <p class="text-muted">Sin foto de portada configurada.</p>
+    }
+    }
+  </div>
+
+  <!-- Sedes / Establecimientos -->
+  <div class="venues-section">
+    <div class="venues-header">
+      <h3>Establecimientos / sedes</h3>
+      @if (t.allowedActions.editInfo) {
+      <button type="button" class="btn btn--ghost btn--sm" (click)="addVenue()">
+        <app-icon name="plus" [size]="16" /> Agregar sede
+      </button>
+      }
+    </div>
+    <p class="text-muted form-hint">Si el torneo se juega en varias instalaciones o clubes, configúralos con sus mesas
+      disponibles.</p>
+
+    @if (venues().length) {
+    <div class="venues-list">
+      @for (v of venues(); track v.id; let i = $index) {
+      <div class="venue-card solid">
+        <div class="venue-card__header">
+          <app-icon name="building" [size]="18" />
+          <strong>Sede {{ i + 1 }}</strong>
+          @if (t.allowedActions.editInfo) {
+          <button type="button" class="venue-remove" (click)="removeVenue(i)" title="Quitar sede">
+            <app-icon name="x-circle" [size]="16" />
           </button>
-        }
-        @if (t.allowedActions.discardFixture) {
-          <button type="button" class="btn btn--ghost" [disabled]="busy()" (click)="askDiscard()">Descartar</button>
-        }
-        <a class="btn btn--secondary" [routerLink]="['/admin/torneos', t.id, 'inscripciones']"><app-icon name="users" [size]="16" /> Inscripciones</a>
-        @if (t.hasFixture) {
-          <a class="btn btn--secondary" [routerLink]="['/admin/torneos', t.id, 'partidas']"><app-icon name="bar-chart" [size]="16" /> Partidas y resultados</a>
-        }
+          }
+        </div>
+        <div class="venue-card__fields">
+          <label class="form-field">
+            <span class="form-label">Nombre del club</span>
+            <input class="form-control" [value]="v.name" [disabled]="!t.allowedActions.editInfo"
+              (input)="updateVenue(i, 'name', $any($event.target).value)" placeholder="Ej.: Club El Diamante" />
+          </label>
+          <label class="form-field">
+            <span class="form-label">Ciudad <span class="text-muted">(opc.)</span></span>
+            <input class="form-control" [value]="v.city ?? ''" [disabled]="!t.allowedActions.editInfo"
+              (input)="updateVenue(i, 'city', $any($event.target).value || null)" />
+          </label>
+          <label class="form-field">
+            <span class="form-label">Dirección <span class="text-muted">(opc.)</span></span>
+            <input class="form-control" [value]="v.address ?? ''" [disabled]="!t.allowedActions.editInfo"
+              (input)="updateVenue(i, 'address', $any($event.target).value || null)" />
+          </label>
+          <label class="form-field">
+            <span class="form-label">N.° de mesas</span>
+            <input class="form-control numeric" type="number" min="1" max="99" [value]="v.tableCount"
+              [disabled]="!t.allowedActions.editInfo"
+              (input)="updateVenue(i, 'tableCount', +$any($event.target).value || 1)" />
+          </label>
+        </div>
       </div>
-      @if (!t.allowedActions.generateFixture && t.hasFixture) {
-        <p class="form-hint">El fixture ya no se puede regenerar (torneo {{ statusLabels[t.status].toLowerCase() }}).</p>
       }
-    </section>
-
-    @if (groupsPhase(); as gp) {
-      @if (t.allowedActions.moveGroupPlayers) {
-        <section class="card block">
-          <h2>Ajustar grupos</h2>
-          <p class="text-muted hint">Mueve un jugador a otro grupo o intercámbialo con alguien de otro grupo. Las partidas de grupos se vuelven a generar.</p>
-          <div class="groups-edit">
-            @for (g of gp.groups; track g.id) {
-              <div class="solid gcard">
-                <h3>{{ g.name }} <span class="text-muted numeric">({{ g.players.length }})</span></h3>
-                <ul>
-                  @for (m of g.players; track m.enrollmentId) {
-                    <li>
-                      <span class="gname">{{ m.player.name }} @if (m.seed) { <span class="badge badge--neutral">#{{ m.seed }}</span> }</span>
-                      <label>
-                        <span class="visually-hidden">Mover o intercambiar a {{ m.player.name }}</span>
-                        <select class="form-control mini" [disabled]="busy()" (change)="moveTo(m.enrollmentId, $event)">
-                          <option value="">Mover…</option>
-                          <optgroup label="Mover a">
-                            @for (o of otherGroups(g); track o.id) { <option [value]="'g:' + o.id">{{ o.name }}</option> }
-                          </optgroup>
-                          <optgroup label="Intercambiar con">
-                            @for (o of otherGroups(g); track o.id) {
-                              @for (p of o.players; track p.enrollmentId) {
-                                <option [value]="'p:' + p.enrollmentId">{{ p.player.name }} ({{ o.name }})</option>
-                              }
-                            }
-                          </optgroup>
-                        </select>
-                      </label>
-                    </li>
-                  }
-                </ul>
-              </div>
-            }
-          </div>
-        </section>
-      }
+    </div>
+    <p class="venues-summary text-muted">
+      <app-icon name="info" [size]="14" />
+      {{ venues().length }} {{ venues().length === 1 ? 'sede' : 'sedes' }} · {{ totalTables() }} mesas en total
+    </p>
     }
+  </div>
 
-    @if (t.phases.length) {
-      <nav class="segmented tabs" aria-label="Fases">
-        @for (p of t.phases; track p.id; let i = $index) {
-          <button type="button" class="segmented__btn" [class.is-active]="fixturePhase() === i" (click)="fixturePhase.set(i)">{{ p.name }}</button>
-        }
-      </nav>
-      @if (t.phases[fixturePhase()]; as phase) {
-        <app-phase-view [phase]="phase" />
-      }
-    }
+  @if (t.allowedActions.editInfo) {
+  <button type="submit" class="btn btn--primary" [disabled]="busy() || (infoForm.pristine && !venuesDirty())">Guardar
+    datos</button>
   }
+</form>
+}
+
+<!-- ── Formato ── -->
+@if (tab() === 'formato' && draftConfig(); as cfg) {
+@if (!t.allowedActions.editConfig) {
+<app-alert kind="info">El formato solo se puede cambiar en borrador. Ahora está {{ statusLabels[t.status].toLowerCase()
+  }}.</app-alert>
+}
+<app-format-editor [config]="cfg" (configChange)="draftConfig.set($event)" [readonly]="!t.allowedActions.editConfig"
+  [playerCount]="t.playerCount || null" (validationChange)="configValidation.set($event)" />
+@if (t.allowedActions.editConfig) {
+<div class="save-bar">
+  <button type="button" class="btn btn--ghost" [disabled]="!configDirty()" (click)="resetConfig()">Deshacer
+    cambios</button>
+  <button type="button" class="btn btn--primary"
+    [disabled]="!configDirty() || busy() || configValidation()?.valid === false" (click)="saveConfig()">
+    Guardar formato
+  </button>
+</div>
+}
+}
+
+<!-- ── Fixture ── -->
+@if (tab() === 'fixture') {
+<section class="card block">
+  <h2>Fixture</h2>
+  @if (t.hasFixture) {
+  <p class="text-muted">Generado el {{ formatDate(t.fixtureGeneratedAt) }} ·{{ t.matchCounts.totalMatches }} partidas.
+  </p>
+  } @else {
+  <p class="text-muted">Aún no se ha generado. Necesitas al menos 2 jugadores inscritos ({{ t.playerCount }} ahora).</p>
+  }
+  <div class="row">
+    @if (t.allowedActions.generateFixture) {
+    <button type="button" class="btn btn--primary" [disabled]="busy() || t.playerCount < 2" (click)="askGenerate()">
+      <app-icon name="refresh" [size]="16" /> {{ t.hasFixture ? 'Regenerar fixture' : 'Generar fixture' }}
+    </button>
+    }
+    @if (t.allowedActions.discardFixture) {
+    <button type="button" class="btn btn--ghost" [disabled]="busy()" (click)="askDiscard()">Descartar</button>
+    }
+    <a class="btn btn--secondary" [routerLink]="['/admin/torneos', t.id, 'inscripciones']"><app-icon name="users"
+        [size]="16" /> Inscripciones</a>
+    @if (t.hasFixture) {
+    <a class="btn btn--secondary" [routerLink]="['/admin/torneos', t.id, 'partidas']"><app-icon name="bar-chart"
+        [size]="16" /> Partidas y resultados</a>
+    }
+  </div>
+  @if (!t.allowedActions.generateFixture && t.hasFixture) {
+  <p class="form-hint">El fixture ya no se puede regenerar (torneo {{ statusLabels[t.status].toLowerCase() }}).</p>
+  }
+</section>
+
+@if (groupsPhase(); as gp) {
+@if (t.allowedActions.moveGroupPlayers) {
+<section class="card block">
+  <h2>Ajustar grupos</h2>
+  <p class="text-muted hint">Mueve un jugador a otro grupo o intercámbialo con alguien de otro grupo. Las partidas de
+    grupos se vuelven a generar.</p>
+  <div class="groups-edit">
+    @for (g of gp.groups; track g.id) {
+    <div class="solid gcard">
+      <h3>{{ g.name }} <span class="text-muted numeric">({{ g.players.length }})</span></h3>
+      <ul>
+        @for (m of g.players; track m.enrollmentId) {
+        <li>
+          <span class="gname">{{ m.player.name }} @if (m.seed) { <span class="badge badge--neutral">#{{ m.seed }}</span>
+            }</span>
+          <label>
+            <span class="visually-hidden">Mover o intercambiar a {{ m.player.name }}</span>
+            <select class="form-control mini" [disabled]="busy()" (change)="moveTo(m.enrollmentId, $event)">
+              <option value="">Mover…</option>
+              <optgroup label="Mover a">
+                @for (o of otherGroups(g); track o.id) { <option [value]="'g:' + o.id">{{ o.name }}</option> }
+              </optgroup>
+              <optgroup label="Intercambiar con">
+                @for (o of otherGroups(g); track o.id) {
+                @for (p of o.players; track p.enrollmentId) {
+                <option [value]="'p:' + p.enrollmentId">{{ p.player.name }} ({{ o.name }})</option>
+                }
+                }
+              </optgroup>
+            </select>
+          </label>
+        </li>
+        }
+      </ul>
+    </div>
+    }
+  </div>
+</section>
+}
+}
+
+@if (t.phases.length) {
+<nav class="segmented tabs" aria-label="Fases">
+  @for (p of t.phases; track p.id; let i = $index) {
+  <button type="button" class="segmented__btn" [class.is-active]="fixturePhase() === i" (click)="fixturePhase.set(i)">{{
+    p.name }}</button>
+  }
+</nav>
+@if (t.phases[fixturePhase()]; as phase) {
+<app-phase-view [phase]="phase" />
+}
+}
+}
 } @else if (loadError(); as err) {
-  <app-alert kind="error">{{ err.message }}</app-alert>
+<app-alert kind="error">{{ err.message }}</app-alert>
 } @else {
-  <p class="text-muted" role="status">Cargando torneo…</p>
+<p class="text-muted" role="status">Cargando torneo…</p>
 }
 
 <app-modal [open]="!!confirmation()" (closed)="confirmation.set(null)" [title]="confirmation()?.title ?? ''">
   <p>{{ confirmation()?.message }}</p>
   <div modal-actions>
     <button type="button" class="btn btn--ghost" (click)="confirmation.set(null)">Cancelar</button>
-    <button type="button" class="btn" [class.btn--danger]="confirmation()?.danger" [class.btn--primary]="!confirmation()?.danger"
-            [disabled]="busy()" (click)="confirm()">
+    <button type="button" class="btn" [class.btn--danger]="confirmation()?.danger"
+      [class.btn--primary]="!confirmation()?.danger" [disabled]="busy()" (click)="confirm()">
       {{ busy() ? 'Procesando…' : confirmation()?.confirmLabel }}
     </button>
   </div>

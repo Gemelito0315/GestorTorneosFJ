@@ -1,168 +1,370 @@
-<a class="back" [routerLink]="backUrl()"><app-icon name="chevron-left" [size]="16" /> Partidas</a>
-
-<ng-template #stepper let-field="field" let-label="label" let-hint="hint" let-big="big">
-  <div class="field" [class.field--big]="big">
-    <label class="form-label" [for]="'f-' + field">{{ label }}</label>
-    <div class="stepper">
-      <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, -1)" [attr.aria-label]="'Restar 1 a ' + label">−</button>
-      <input class="form-control numeric stepper__input" type="number" inputmode="numeric" pattern="[0-9]*" min="0"
-             [id]="'f-' + field" [formControl]="ctrl(field)" [attr.aria-invalid]="errorsFor(field).length > 0"
-             [readonly]="!canEdit()" />
-      <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, 1)" [attr.aria-label]="'Sumar 1 a ' + label">+</button>
-    </div>
-    @if (hint) { <p class="form-hint">{{ hint }}</p> }
-    @for (e of errorsFor(field); track e) { <p class="form-error" role="alert">{{ e }}</p> }
-  </div>
-</ng-template>
-
-@if (d(); as d) {
-  @let m = d.match;
-  <header class="head">
-    <p class="head__meta text-muted">
-      {{ d.tournament.name }} · {{ d.phase.name }}{{ d.group ? ' · ' + d.group : '' }} · P{{ m.order }}{{ m.roundName ? ' · ' + m.roundName : '' }}
-    </p>
-    <h1 class="page-title">{{ isCorrection() ? 'Corregir resultado' : 'Cargar resultado' }}</h1>
-    <p class="head__rules text-muted">
-      A {{ d.rules.distance }} carambolas
-      @if (d.rules.inningsLimit) { · límite {{ d.rules.inningsLimit }} entradas }
-      · {{ d.rules.allowDraws ? 'se permite empate' : 'sin empate (desempate obligatorio)' }}
-      @if (d.rules.handicap) { · con hándicap }
-    </p>
-    @if (m.status === 'EN_JUEGO') {
-      <span class="badge badge--danger">En juego{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}</span>
+<div class="result-layout">
+  <nav class="top-nav">
+    <a class="back" [routerLink]="backUrl()">
+      <app-icon name="chevron-left" [size]="16" /> Volver a partidas
+    </a>
+    @if (d(); as d) {
+      <div class="meta-strip">
+        <span class="meta-badge">{{ d.tournament.name }}</span>
+        <span class="meta-badge meta-badge--phase">{{ d.phase.name }}{{ d.group ? ' · ' + d.group : '' }}</span>
+        <span class="meta-badge meta-badge--order">P{{ d.match.order }}{{ d.match.roundName ? ' · ' + d.match.roundName : '' }}</span>
+      </div>
     }
-  </header>
+  </nav>
 
-  @if (!ready()) {
-    <app-alert kind="info">Todavía no se sabe quién juega esta partida ({{ m.a.label }} vs {{ m.b.label }}).</app-alert>
-  } @else if (isAutomatic()) {
-    <app-alert kind="info">
-      Resultado automático ({{ outcomeLabels[m.result.outcome!] }}: {{ m.result.outcomeNote }}). Se recalcula solo y no se puede editar.
-    </app-alert>
-  } @else if (!d.allowedActions.enterResults) {
-    <app-alert kind="warning">Los resultados se cargan con el torneo en curso.</app-alert>
-  } @else if (m.result.outcome === 'WO') {
-    <app-alert kind="info">Esta partida está registrada como W.O.{{ m.result.outcomeNote ? ' (' + m.result.outcomeNote + ')' : '' }}. Si se jugó, carga el resultado para reemplazarlo.</app-alert>
-  }
+  <ng-template #stepper let-field="field" let-label="label" let-hint="hint" let-compact="compact">
+    <div class="field" [class.field--compact]="compact">
+      <div class="field__label-row">
+        <label class="form-label" [for]="'f-' + field">{{ label }}</label>
+        @if (hint) { <span class="field__hint-inline text-muted">{{ hint }}</span> }
+      </div>
+      <div class="stepper">
+        <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, -1)" [attr.aria-label]="'Restar 1 a ' + label">−</button>
+        <input class="form-control numeric stepper__input" type="number" inputmode="numeric" pattern="[0-9]*" min="0"
+               [id]="'f-' + field" [formControl]="ctrl(field)" [attr.aria-invalid]="errorsFor(field).length > 0"
+               [readonly]="!canEdit()" />
+        <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, 1)" [attr.aria-label]="'Sumar 1 a ' + label">+</button>
+      </div>
+      @for (e of errorsFor(field); track e) { <p class="form-error" role="alert">{{ e }}</p> }
+    </div>
+  </ng-template>
 
-  @if (ready()) {
-    <form class="result" [formGroup]="form" (ngSubmit)="save()" novalidate>
-      <div class="sides">
-        @for (s of ['A', 'B']; track s) {
-          @let side = s === 'A' ? m.a : m.b;
-          @let target = s === 'A' ? d.rules.targetA : d.rules.targetB;
-          @let adv = s === 'A' ? d.rules.advantageA : d.rules.advantageB;
-          <section class="side card" [class.is-winner]="evaluation()?.valid && evaluation()?.winnerSide === s" [attr.aria-label]="'Jugador ' + side.label">
-            <header class="side__head">
-              <app-player-avatar [name]="side.label" [photoUrl]="side.player?.photoUrl ?? null" [size]="40" [decorative]="true" />
-              <div>
-                <strong class="side__name">{{ side.label }}</strong>
-                <span class="side__meta text-muted">
-                  Distancia {{ target }}@if (adv) { · <span class="adv">ventaja +{{ adv }}</span> }
-                </span>
-              </div>
-            </header>
-            <ng-container *ngTemplateOutlet="stepper; context: { field: s === 'A' ? 'caromsA' : 'caromsB', label: 'Carambolas', big: true }" />
-            @if (canEdit()) {
-              <button type="button" class="btn btn--ghost btn--sm side__fill" (click)="fillTarget($any(s))">Llegó a {{ target }}</button>
-            }
-            @if (adv && evaluation(); as e) {
-              <p class="side__score numeric">Puntaje: {{ s === 'A' ? form.controls.caromsA.value : form.controls.caromsB.value }} (+{{ adv }}) = {{ s === 'A' ? e.scoreA : e.scoreB }}</p>
-            }
-            <ng-container *ngTemplateOutlet="stepper; context: { field: s === 'A' ? 'highRunA' : 'highRunB', label: 'Mayor serie' }" />
-          </section>
+  @if (d(); as d) {
+    @let m = d.match;
+    <header class="head">
+      <div class="head__titles">
+        <h1 class="page-title">{{ isCorrection() ? 'Corregir resultado' : 'Cargar resultado' }}</h1>
+        <p class="head__rules text-muted">
+          A <strong>{{ d.rules.distance }}</strong> carambolas
+          @if (d.rules.inningsLimit) { · límite <strong>{{ d.rules.inningsLimit }}</strong> entradas }
+          · {{ d.rules.allowDraws ? 'se permite empate' : 'sin empate (desempate obligatorio)' }}
+          @if (d.rules.handicap) { · <span class="badge-mini badge-mini--teal">con hándicap</span> }
+        </p>
+      </div>
+      <div class="head__status">
+        @if (m.status === 'EN_JUEGO') {
+          <span class="status-pill status-pill--live">
+            <span class="live-dot"></span> En juego{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}
+          </span>
+        } @else if (m.status === 'FINALIZADA') {
+          <span class="status-pill status-pill--done">
+            <app-icon name="check" [size]="14" /> Finalizada{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}
+          </span>
+        } @else {
+          <span class="status-pill status-pill--pending">
+            Pendiente{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}
+          </span>
         }
       </div>
+    </header>
 
-      <section class="shared card">
-        <ng-container *ngTemplateOutlet="stepper; context: { field: 'innings', label: 'Entradas', hint: 'Las juegan ambos jugadores.', big: true }" />
-        @if (showTiebreak()) {
-          <div class="tiebreak">
-            <h2 class="tiebreak__title">Desempate</h2>
-            <p class="form-hint">Tiros de desempate (penales). No cuentan para promedios ni carambolas.</p>
-            <div class="tiebreak__fields">
-              <ng-container *ngTemplateOutlet="stepper; context: { field: 'tiebreakA', label: m.a.label }" />
-              <ng-container *ngTemplateOutlet="stepper; context: { field: 'tiebreakB', label: m.b.label }" />
+    @if (!ready()) {
+      <app-alert kind="info">Todavía no se sabe quién juega esta partida ({{ m.a.label }} vs {{ m.b.label }}).</app-alert>
+    } @else if (isAutomatic()) {
+      <app-alert kind="info">
+        Resultado automático ({{ outcomeLabels[m.result.outcome!] }}: {{ m.result.outcomeNote }}). Se recalcula solo y no se puede editar.
+      </app-alert>
+    } @else if (!d.allowedActions.enterResults) {
+      <app-alert kind="warning">Los resultados se cargan con el torneo en curso.</app-alert>
+    } @else if (m.result.outcome === 'WO') {
+      <app-alert kind="info">Esta partida está registrada como W.O.{{ m.result.outcomeNote ? ' (' + m.result.outcomeNote + ')' : '' }}. Si se jugó, carga el resultado para reemplazarlo.</app-alert>
+    }
+
+    @if (ready()) {
+      <form class="result-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+        <!-- Tablero digital estilo marcador oficial -->
+        <div class="scoreboard card">
+          <div class="scoreboard__grid">
+            <!-- JUGADOR A -->
+            @let sideA = m.a;
+            @let targetA = d.rules.targetA;
+            @let advA = d.rules.advantageA;
+            @let isWinA = evaluation()?.valid && evaluation()?.winnerSide === 'A';
+            <section class="side-panel side-panel--a" [class.is-winner]="isWinA">
+              <header class="side-panel__head">
+                <app-player-avatar [name]="sideA.label" [photoUrl]="sideA.player?.photoUrl ?? null" [size]="48" [decorative]="true" />
+                <div class="side-panel__player-info">
+                  <div class="side-panel__name-row">
+                    <strong class="side-panel__name">{{ sideA.label }}</strong>
+                    @if (isWinA) { <span class="winner-tag">Ganador</span> }
+                  </div>
+                  <div class="side-panel__badges">
+                    <span class="target-badge">Meta: {{ targetA }}</span>
+                    @if (advA) { <span class="adv">ventaja +{{ advA }}</span> }
+                  </div>
+                </div>
+              </header>
+
+              <div class="side-panel__fields">
+                <div class="field-with-quick">
+                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'caromsA', label: 'Carambolas' }" />
+                  @if (canEdit()) {
+                    <button type="button" class="btn btn--sm btn--target-pill" (click)="fillTarget('A')">Llegó a {{ targetA }}</button>
+                  }
+                </div>
+
+                @if (advA && evaluation(); as e) {
+                  <p class="side__score numeric">Puntaje: {{ form.controls.caromsA.value }} (+{{ advA }}) = {{ e.scoreA }}</p>
+                }
+
+                <div class="side-panel__row-meta">
+                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'highRunA', label: 'Mayor serie', compact: true }" />
+                  <div class="stat-bubble">
+                    <span class="stat-bubble__label">Promedio</span>
+                    <strong class="stat-bubble__value numeric">{{ avgA() ?? '—' }}</strong>
+                  </div>
+                </div>
+              </div>
+            </section>
+
+            <!-- CONSOLA CENTRAL (ENTRADAS & ESTADO) -->
+            <section class="center-panel">
+              <div class="center-panel__hud">
+                <span class="center-panel__title">Entradas</span>
+                <div class="center-panel__stepper-wrap">
+                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'innings', label: '', compact: true }" />
+                </div>
+                <span class="center-panel__hint text-muted">
+                  @if (d.rules.inningsLimit) {
+                    Límite: {{ d.rules.inningsLimit }} entradas
+                  } @else {
+                    Ambos jugadores
+                  }
+                </span>
+
+                <div class="match-summary-badge" [class.is-ok]="evaluation()?.valid">
+                  <app-icon [name]="evaluation()?.valid ? 'check' : 'info'" [size]="14" />
+                  <span>{{ summary() ?? 'Completa los números' }}</span>
+                </div>
+              </div>
+            </section>
+
+            <!-- JUGADOR B -->
+            @let sideB = m.b;
+            @let targetB = d.rules.targetB;
+            @let advB = d.rules.advantageB;
+            @let isWinB = evaluation()?.valid && evaluation()?.winnerSide === 'B';
+            <section class="side-panel side-panel--b" [class.is-winner]="isWinB">
+              <header class="side-panel__head">
+                <app-player-avatar [name]="sideB.label" [photoUrl]="sideB.player?.photoUrl ?? null" [size]="48" [decorative]="true" />
+                <div class="side-panel__player-info">
+                  <div class="side-panel__name-row">
+                    <strong class="side-panel__name">{{ sideB.label }}</strong>
+                    @if (isWinB) { <span class="winner-tag">Ganador</span> }
+                  </div>
+                  <div class="side-panel__badges">
+                    <span class="target-badge">Meta: {{ targetB }}</span>
+                    @if (advB) { <span class="adv">ventaja +{{ advB }}</span> }
+                  </div>
+                </div>
+              </header>
+
+              <div class="side-panel__fields">
+                <div class="field-with-quick">
+                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'caromsB', label: 'Carambolas' }" />
+                  @if (canEdit()) {
+                    <button type="button" class="btn btn--sm btn--target-pill" (click)="fillTarget('B')">Llegó a {{ targetB }}</button>
+                  }
+                </div>
+
+                @if (advB && evaluation(); as e) {
+                  <p class="side__score numeric">Puntaje: {{ form.controls.caromsB.value }} (+{{ advB }}) = {{ e.scoreB }}</p>
+                }
+
+                <div class="side-panel__row-meta">
+                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'highRunB', label: 'Mayor serie', compact: true }" />
+                  <div class="stat-bubble">
+                    <span class="stat-bubble__label">Promedio</span>
+                    <strong class="stat-bubble__value numeric">{{ avgB() ?? '—' }}</strong>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+
+          <!-- DESEMPATE (OBLIGATORIO EN ELIMINACIÓN DIRECTA) -->
+          @if (showTiebreak()) {
+            <div class="tiebreak">
+              <div class="tiebreak__header">
+                <app-icon name="alert" [size]="18" />
+                <div>
+                  <h3 class="tiebreak__title">Tiros de desempate</h3>
+                  <p class="tiebreak__hint text-muted">Terminaron igualados. Se juegan entradas de desempate hasta desempatar (no suman a carambolas ni promedio).</p>
+                </div>
+              </div>
+              <div class="tiebreak__fields">
+                <ng-container *ngTemplateOutlet="stepper; context: { field: 'tiebreakA', label: m.a.label, compact: true }" />
+                <ng-container *ngTemplateOutlet="stepper; context: { field: 'tiebreakB', label: m.b.label, compact: true }" />
+              </div>
+            </div>
+          }
+
+          @for (e of errorsFor('result'); track e) { <p class="form-error text-center" role="alert">{{ e }}</p> }
+        </div>
+
+        <!-- SECCIÓN DE FOTO DE LA PLANILLA / MARCADOR -->
+        <section class="sheet-photo-card card">
+          <div class="sheet-photo-card__header">
+            <div class="sheet-photo-card__title-group">
+              <app-icon name="camera" [size]="20" />
+              <div>
+                <h2 class="sheet-photo-card__title">Planilla o foto del marcador</h2>
+                <p class="sheet-photo-card__subtitle text-muted">
+                  Opcional. Sube una foto de la planilla firmada o la pantalla del marcador como respaldo y auditoría.
+                </p>
+              </div>
             </div>
           </div>
-        }
-        @for (e of errorsFor('result'); track e) { <p class="form-error" role="alert">{{ e }}</p> }
-      </section>
 
-      <div class="savebar glass--strong" aria-live="polite">
-        <p class="savebar__summary" [class.is-ok]="evaluation()?.valid">{{ summary() ?? 'Completa los números de los dos jugadores.' }}</p>
-        @if (canEdit()) {
-          <button type="submit" class="btn btn--primary" [disabled]="busy()">
-            <app-icon name="check" [size]="18" /> {{ isCorrection() ? 'Guardar corrección' : 'Guardar resultado' }}
-          </button>
-        }
-      </div>
-    </form>
+          @if (currentPhotoUrl(); as url) {
+            <div class="photo-viewer">
+              <div class="photo-viewer__preview-wrap" (click)="photoModalOpen.set(true)">
+                <img [src]="url" alt="Planilla de la partida" class="photo-viewer__img" />
+                <div class="photo-viewer__zoom-overlay">
+                  <app-icon name="eye" [size]="20" />
+                  <span>Ver ampliada</span>
+                </div>
+              </div>
 
-    @if (d.allowedActions.enterResults && !isAutomatic()) {
-      <div class="extra">
-        @if (m.status !== 'FINALIZADA') {
-          <button type="button" class="btn btn--secondary btn--sm" [disabled]="busy()" (click)="toggleLive()">
-            {{ m.status === 'EN_JUEGO' ? 'Volver a pendiente' : 'Poner en juego' }}
-          </button>
-        }
-        <button type="button" class="btn btn--ghost btn--sm" [disabled]="busy()" (click)="openModal('wo')">Registrar W.O.</button>
-        @if (m.status === 'FINALIZADA') {
-          <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="busy()" (click)="openModal('annul')">Anular resultado</button>
-        }
-      </div>
-    }
-  }
+              <div class="photo-viewer__meta">
+                <div class="photo-viewer__badge-row">
+                  @if (selectedPhotoFile()) {
+                    <span class="badge-mini badge-mini--warning">Nueva foto lista para guardar</span>
+                  } @else {
+                    <span class="badge-mini badge-mini--teal">Foto de planilla adjunta</span>
+                  }
+                </div>
 
-  @if (d.logs.length) {
-    <section class="history">
-      <h2>Historial</h2>
-      <ol class="history__list">
-        @for (l of d.logs; track l.id) {
-          <li>
-            <strong>{{ logLabels[l.action] }}</strong>
-            <span class="text-muted"> · {{ l.user?.email ?? 'usuario eliminado' }} · {{ when(l.createdAt) }}</span>
-            @if (l.note) { <br /><span class="text-muted">Nota: {{ l.note }}</span> }
-          </li>
-        }
-      </ol>
-    </section>
-  }
+                @if (canEdit()) {
+                  <div class="photo-viewer__actions">
+                    <label class="btn btn--secondary btn--sm btn--file-action">
+                      <app-icon name="refresh" [size]="14" /> Cambiar foto
+                      <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" (change)="onPhotoSelected($event)" class="visually-hidden" />
+                    </label>
+                    <button type="button" class="btn btn--ghost btn--sm danger-text" (click)="removePhoto()">
+                      <app-icon name="trash" [size]="14" /> Quitar foto
+                    </button>
+                  </div>
+                }
+              </div>
+            </div>
+          } @else {
+            <div class="photo-uploader">
+              <label class="photo-dropzone" [class.is-disabled]="!canEdit()">
+                <input type="file" accept="image/jpeg,image/png,image/webp" capture="environment" (change)="onPhotoSelected($event)" [disabled]="!canEdit()" class="visually-hidden" />
+                <div class="photo-dropzone__content">
+                  <div class="photo-dropzone__icon-circle">
+                    <app-icon name="upload" [size]="24" />
+                  </div>
+                  <strong class="photo-dropzone__prompt">Tomar foto o seleccionar archivo</strong>
+                  <span class="photo-dropzone__hint text-muted">JPG, PNG o WEBP (máx. 5 MB)</span>
+                </div>
+              </label>
+            </div>
+          }
+        </section>
 
-  <app-modal [open]="woOpen()" (closed)="woOpen.set(false)" title="Registrar W.O.">
-    <p>El rival gana sin jugar. No cuenta para promedios ni carambolas.</p>
-    <fieldset class="wo">
-      <legend class="form-label">¿Quién gana?</legend>
-      @for (s of ['A', 'B']; track s) {
-        <label class="wo__option">
-          <input type="radio" name="wo" [checked]="woSide() === s" (change)="woSide.set($any(s))" />
-          {{ s === 'A' ? m.a.label : m.b.label }}
-        </label>
+        <!-- BARRA FLOTANTE DE GUARDAR (COMPACTA Y SIN OBSTRUIR) -->
+        <div class="savebar glass--strong" aria-live="polite">
+          <div class="savebar__info">
+            <span class="savebar__indicator" [class.is-ok]="evaluation()?.valid"></span>
+            <p class="savebar__summary" [class.is-ok]="evaluation()?.valid">{{ summary() ?? 'Completa los números de los dos jugadores.' }}</p>
+          </div>
+          @if (canEdit()) {
+            <button type="submit" class="btn btn--primary savebar__btn" [disabled]="busy()">
+              <app-icon name="check" [size]="18" /> {{ isCorrection() ? 'Guardar corrección' : 'Guardar resultado' }}
+            </button>
+          }
+        </div>
+      </form>
+
+      <!-- ACCIONES ADICIONALES -->
+      @if (d.allowedActions.enterResults && !isAutomatic()) {
+        <div class="secondary-actions">
+          <span class="secondary-actions__label text-muted">Otras opciones:</span>
+          @if (m.status !== 'FINALIZADA') {
+            <button type="button" class="btn btn--secondary btn--sm" [disabled]="busy()" (click)="toggleLive()">
+              {{ m.status === 'EN_JUEGO' ? 'Volver a pendiente' : 'Poner en juego' }}
+            </button>
+          }
+          <button type="button" class="btn btn--ghost btn--sm" [disabled]="busy()" (click)="openModal('wo')">Registrar W.O.</button>
+          @if (m.status === 'FINALIZADA') {
+            <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="busy()" (click)="openModal('annul')">Anular resultado</button>
+          }
+        </div>
       }
-    </fieldset>
-    <label class="form-field">
-      <span class="form-label">Motivo (opcional)</span>
-      <input class="form-control" maxlength="200" placeholder="No se presentó" [value]="note()" (input)="note.set($any($event.target).value)" />
-    </label>
-    <div modal-actions>
-      <button type="button" class="btn btn--ghost" (click)="woOpen.set(false)">Cancelar</button>
-      <button type="button" class="btn btn--primary" [disabled]="busy()" (click)="walkover()">Registrar W.O.</button>
-    </div>
-  </app-modal>
+    }
 
-  <app-modal [open]="annulOpen()" (closed)="annulOpen.set(false)" title="Anular resultado">
-    <p>La partida vuelve a pendiente. Si ya se jugaron partidas que dependen de ella, el sistema lo impedirá: anula primero esas, empezando por la más reciente.</p>
-    <label class="form-field">
-      <span class="form-label">Motivo (opcional)</span>
-      <input class="form-control" maxlength="200" [value]="note()" (input)="note.set($any($event.target).value)" />
-    </label>
-    <div modal-actions>
-      <button type="button" class="btn btn--ghost" (click)="annulOpen.set(false)">Cancelar</button>
-      <button type="button" class="btn btn--danger" [disabled]="busy()" (click)="annul()">Anular</button>
-    </div>
-  </app-modal>
-} @else if (loadError(); as err) {
-  <app-alert kind="error">{{ err.message }}</app-alert>
-} @else {
-  <p class="text-muted" role="status">Cargando partida…</p>
-}
+    <!-- HISTORIAL DE AUDITORÍA -->
+    @if (d.logs.length) {
+      <section class="audit-history card">
+        <h2 class="audit-history__title">Historial de la partida</h2>
+        <ol class="audit-history__list">
+          @for (l of d.logs; track l.id) {
+            <li class="audit-history__item">
+              <span class="audit-history__action">{{ logLabels[l.action] }}</span>
+              <span class="audit-history__meta text-muted"> · {{ l.user?.email ?? 'usuario eliminado' }} · {{ when(l.createdAt) }}</span>
+              @if (l.note) { <p class="audit-history__note">"{{ l.note }}"</p> }
+            </li>
+          }
+        </ol>
+      </section>
+    }
+
+    <!-- MODAL FOTO AMPLIADA -->
+    <app-modal [open]="photoModalOpen()" (closed)="photoModalOpen.set(false)" title="Planilla de la partida">
+      @if (currentPhotoUrl(); as url) {
+        <div class="modal-photo-box">
+          <img [src]="url" alt="Planilla ampliada" class="modal-photo-box__img" />
+        </div>
+      }
+      <div modal-actions>
+        @if (currentPhotoUrl(); as url) {
+          <a [href]="url" target="_blank" rel="noopener" class="btn btn--secondary">
+            <app-icon name="external-link" [size]="16" /> Abrir en tamaño original
+          </a>
+        }
+        <button type="button" class="btn btn--primary" (click)="photoModalOpen.set(false)">Cerrar</button>
+      </div>
+    </app-modal>
+
+    <!-- MODAL W.O. -->
+    <app-modal [open]="woOpen()" (closed)="woOpen.set(false)" title="Registrar W.O.">
+      <p>El rival gana sin jugar. No cuenta para promedios ni carambolas.</p>
+      <fieldset class="wo">
+        <legend class="form-label">¿Quién gana?</legend>
+        @for (s of ['A', 'B']; track s) {
+          <label class="wo__option">
+            <input type="radio" name="wo" [checked]="woSide() === s" (change)="woSide.set($any(s))" />
+            {{ s === 'A' ? m.a.label : m.b.label }}
+          </label>
+        }
+      </fieldset>
+      <label class="form-field">
+        <span class="form-label">Motivo (opcional)</span>
+        <input class="form-control" maxlength="200" placeholder="No se presentó" [value]="note()" (input)="note.set($any($event.target).value)" />
+      </label>
+      <div modal-actions>
+        <button type="button" class="btn btn--ghost" (click)="woOpen.set(false)">Cancelar</button>
+        <button type="button" class="btn btn--primary" [disabled]="busy()" (click)="walkover()">Registrar W.O.</button>
+      </div>
+    </app-modal>
+
+    <!-- MODAL ANULAR -->
+    <app-modal [open]="annulOpen()" (closed)="annulOpen.set(false)" title="Anular resultado">
+      <p>La partida vuelve a pendiente. Si ya se jugaron partidas que dependen de ella, el sistema lo impedirá: anula primero esas, empezando por la más reciente.</p>
+      <label class="form-field">
+        <span class="form-label">Motivo (opcional)</span>
+        <input class="form-control" maxlength="200" [value]="note()" (input)="note.set($any($event.target).value)" />
+      </label>
+      <div modal-actions>
+        <button type="button" class="btn btn--ghost" (click)="annulOpen.set(false)">Cancelar</button>
+        <button type="button" class="btn btn--danger" [disabled]="busy()" (click)="annul()">Anular</button>
+      </div>
+    </app-modal>
+  } @else if (loadError(); as err) {
+    <app-alert kind="error">{{ err.message }}</app-alert>
+  } @else {
+    <p class="text-muted" role="status">Cargando partida…</p>
+  }
+</div>

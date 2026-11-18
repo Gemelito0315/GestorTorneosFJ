@@ -22,7 +22,7 @@ import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../..
           <span class="match__round">{{ m.roundName }}</span>
         }
         @if (m.status === 'EN_JUEGO') {
-          <span class="badge badge--danger live"><span class="live__dot" aria-hidden="true"></span>En juego{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}</span>
+          <span class="badge badge--danger live"><span class="live__dot" aria-hidden="true"></span>En juego{{ m.tableNumber ? ' · Mesa ' + m.tableNumber : '' }}{{ m.venueName ? ' (' + m.venueName + ')' : '' }}</span>
         } @else if (m.status === 'FINALIZADA') {
           @if (m.result.outcome === 'WO') {
             <span class="badge badge--warning">W.O.</span>
@@ -31,14 +31,17 @@ import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../..
           } @else {
             <span class="badge badge--neutral">Finalizada</span>
           }
-        } @else if (m.scheduledAt || m.tableNumber) {
+        } @else if (m.scheduledAt || m.tableNumber || m.venueName) {
           <span class="match__when">
-            {{ when(m.scheduledAt) }}{{ m.scheduledAt && m.tableNumber ? ' · ' : '' }}{{ m.tableNumber ? 'Mesa ' + m.tableNumber : '' }}
+            {{ when(m.scheduledAt) }}{{ m.scheduledAt && (m.tableNumber || m.venueName) ? ' · ' : '' }}{{ m.tableNumber ? 'Mesa ' + m.tableNumber : '' }}{{ m.venueName ? ' (' + m.venueName + ')' : '' }}
           </span>
         }
       </header>
       @for (side of sides(); track $index) {
         <div class="match__side" [class.is-winner]="side.winner" [class.is-pending]="!side.data.player">
+          @if (side.data.rank !== null) {
+            <span class="match__seed" title="Clasificado #{{ side.data.rank }}">#{{ side.data.rank }}</span>
+          }
           @if (side.data.player; as p) {
             <app-player-avatar [name]="p.name" [photoUrl]="p.photoUrl" [size]="28" [decorative]="true" />
             <a class="match__name" [routerLink]="['/jugadores', p.id]">{{ p.name }}</a>
@@ -83,6 +86,7 @@ import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../..
     @media (prefers-reduced-motion: reduce) { .live__dot { animation: none; } }
     .match__side { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; font-size: var(--fs-sm); }
     .match__side + .match__side { border-top: 1px dashed var(--color-border); }
+    .match__seed { flex-shrink: 0; font-size: 10px; font-weight: var(--fw-bold); color: var(--color-primary, #2563eb); background: color-mix(in srgb, var(--color-primary, #2563eb) 10%, transparent); border-radius: 4px; padding: 1px 4px; min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
     .match__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); text-decoration: none; }
     a.match__name:hover { text-decoration: underline; }
     .is-pending .match__name { color: var(--color-muted); font-style: italic; }

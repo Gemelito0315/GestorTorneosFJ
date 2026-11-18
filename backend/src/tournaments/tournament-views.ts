@@ -9,7 +9,7 @@ import type { PhaseSettings } from './engine/build-fixture.js';
 import type { TournamentConfig } from './engine/config.types.js';
 import { validateTournamentConfig } from './engine/config-validator.js';
 import { advantages, matchContext } from './engine/match-result.js';
-import type { StandingRow } from './engine/standings.js';
+import { computeOverallStandings, manualOrderLookup, type StandingRow } from './engine/standings.js';
 import { type TournamentState, computeTournamentState } from './engine/tournament-state.js';
 import { toStateInput } from './tournament-sync.js';
 import {
@@ -85,6 +85,8 @@ export interface MatchSideView {
   advantage: number;
   /** El jugador se retiró del torneo. */
   withdrawn: boolean;
+  /** Posición de siembra/clasificación (1=mejor clasificado, 32=peor). Solo en fases eliminatorias. */
+  rank: number | null;
 }
 
 export interface MatchView {
@@ -98,6 +100,7 @@ export interface MatchView {
   scheduledAt: Date | null;
   startedAt: Date | null;
   playedAt: Date | null;
+  venueName: string | null;
   tableNumber: number | null;
   /** Para controlar ediciones simultáneas (se envía al cargar el resultado). */
   updatedAt: Date;
@@ -117,6 +120,7 @@ export interface MatchView {
     outcome: 'NORMAL' | 'WO' | 'RETIRO' | null;
     outcomeNote: string | null;
     isAutomatic: boolean;
+    sheetPhotoUrl: string | null;
   };
 }
 
@@ -125,6 +129,32 @@ export interface StandingView extends StandingRow {
   /** Clasifica directo o como "mejor tercero" (provisional mientras no termina el grupo/fase). */
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
   qualificationConfirmed: boolean;
+}
+
+export interface OverallStandingView {
+  position: number;
+  playerId: number;
+  player: PublicPlayerView;
+  groupId: number;
+  groupName: string;
+  groupPosition: number;
+  points: number;
+  played: number;
+  won: number;
+  drawn: number;
+  lost: number;
+  caromsFor: number;
+  caromsAgainst: number;
+  caromDiff: number;
+  innings: number;
+  average: number;
+  highRun: number;
+  eligible: boolean;
+  withdrawn: boolean;
+  qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
+  qualificationConfirmed: boolean;
+  seed: number | null;
+  tieUnresolved: boolean;
 }
 
 export const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -160,6 +190,7 @@ function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): M
       target: player ? (s === 'A' ? mc.targetA : mc.targetB) : null,
       advantage: known ? adv[s] : 0,
       withdrawn: player ? ctx.withdrawn.has(player.id) : false,
+      rank: slot?.sourceType === 'QUALIFIER' ? (slot.rank ?? null) : null,
     };
   };
   const winnerSide =
@@ -175,6 +206,7 @@ function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): M
     scheduledAt: m.scheduledAt,
     startedAt: m.startedAt,
     playedAt: m.playedAt,
+    venueName: m.venueName ?? null,
     tableNumber: m.tableNumber,
     updatedAt: m.updatedAt,
     a: side('A'),
@@ -192,6 +224,7 @@ function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): M
       outcome: m.outcome,
       outcomeNote: m.outcomeNote,
       isAutomatic: m.isAutomatic,
+      sheetPhotoUrl: m.sheetPhotoKey ? storage.publicUrl(m.sheetPhotoKey) : null,
     },
   };
 }
@@ -227,6 +260,8 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
     name: t.name,
     description: t.description,
     venue: t.venue,
+    venues: t.venues ?? null,
+    coverPhotoUrl: t.coverPhotoKey ? storage.publicUrl(t.coverPhotoKey) : null,
     startDate: dateOnly(t.startDate),
     endDate: dateOnly(t.endDate),
     status: t.status,
@@ -245,12 +280,46 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
       const matches = phase.matches.map((m) => toMatchView(storage, m, ctx));
       const qualification = st.qualification.get(phase.id);
       const leagueQualifiers = phase.type === 'TODOS_CONTRA_TODOS' ? (settings.qualification?.qualifiers ?? 0) : 0;
+      const overallStandings: OverallStandingView[] =
+        phase.type === 'GRUPOS'
+          ? computeOverallStandings({
+            groups: phase.groups.map((g) => ({
+              groupId: g.id,
+              groupName: g.name,
+              members: g.players.map((gp) => ({
+                playerId: gp.tournamentPlayer.player.id,
+                name: gp.tournamentPlayer.player.name ?? `Jugador ${gp.tournamentPlayer.player.id}`,
+                seed: gp.tournamentPlayer.seed,
+                withdrawn: withdrawn.has(gp.tournamentPlayer.player.id),
+                withdrewBeforeNextPhase: false,
+              })),
+              standings: st.groups.get(g.id) ?? { rows: [], complete: false, ties: [] },
+            })),
+            qualification,
+            manual: (ids) =>
+              manualOrderLookup(
+                t.phases
+                  .flatMap((p) => p.tiebreaks)
+                  .filter((tb) => tb.phaseId === phase.id && tb.groupId === null)
+                  .map((tb) => tb.playerIds),
+              )(ids),
+          }).map((row) => ({
+            ...row,
+            player: playerViews.get(row.playerId) ?? {
+              id: row.playerId,
+              name: nameOf.get(row.playerId) ?? '',
+              city: '',
+              photoUrl: null,
+            },
+          }))
+          : [];
       return {
         id: phase.id,
         order: phase.order,
         name: phase.name,
         type: phase.type,
         settings: phase.settings,
+        overallStandings,
         groups: phase.groups.map((g) => {
           const standings = st.groups.get(g.id);
           return {

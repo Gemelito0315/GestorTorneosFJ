@@ -106,6 +106,22 @@ export function rankingCriteria(tiebreakers: readonly Tiebreaker[]): Tiebreaker[
   return tiebreakers.includes('POINTS') ? [...tiebreakers] : ['POINTS', ...tiebreakers];
 }
 
+/**
+ * Criterios de clasificación para pasar de fase de grupos al cuadro final.
+ * En billar a tres bandas, el promedio general es el criterio principal para
+ * comparar jugadores que provienen de grupos distintos.
+ */
+export function qualificationCriteria(tiebreakers: readonly Tiebreaker[]): Tiebreaker[] {
+  // Para clasificación entre grupos: GENERAL_AVERAGE primero, luego POINTS,
+  // HIGH_RUN y CAROM_DIFFERENCE. Se ignora HEAD_TO_HEAD (no jugaron entre sí).
+  const base: Tiebreaker[] = ['GENERAL_AVERAGE', 'POINTS', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
+  // Añadir cualquier criterio extra del formato que no esté ya en la lista
+  for (const t of tiebreakers) {
+    if (t !== 'HEAD_TO_HEAD' && !base.includes(t)) base.push(t);
+  }
+  return base;
+}
+
 // ─────────────────────────── Estadísticas ───────────────────────────
 
 export function emptyStats(): StandingStats {
@@ -356,16 +372,17 @@ export interface PhaseQualificationInput {
 }
 
 /**
- * Ranking de clasificados: primero por posición en el grupo (todos los 1º, luego los 2º…, luego
- * los mejores terceros) y, entre jugadores de la misma posición, por los criterios de la fase sin
- * HEAD_TO_HEAD (no se enfrentaron). Si los grupos tienen distinto tamaño se compara por partida jugada.
+ * Ranking global de clasificados de fase de grupos hacia la fase eliminatoria:
+ * 1. Se seleccionan los clasificados de cada grupo (1ºs, 2ºs directos y mejores terceros si aplica).
+ * 2. Se ordenan todos los clasificados unificadamente bajo la jerarquía oficial de 3 bandas:
+ *    Puntos (Pts) -> Promedio General (Prom) -> Serie Mayor (MS) -> Diferencia de carambolas.
+ * De esta forma, el Puesto #1 de la tabla general enfrenta al último clasificado (#K), etc.
  */
 export function computePhaseQualification(input: PhaseQualificationInput): PhaseQualification {
   const { groups, qualifiersPerGroup: q, bestRanked } = input;
   const manual = input.manual ?? NO_MANUAL_ORDER;
   const complete = groups.every((g) => g.standings.complete);
   const perMatch = new Set(groups.map((g) => g.members.length)).size > 1;
-  const criteria = rankingCriteria(input.tiebreakers).filter((c) => c !== 'HEAD_TO_HEAD');
 
   const ranking: QualifierEntry[] = [];
   const qualified = new Map<number, 'DIRECTO' | 'MEJOR_POSICION'>();
@@ -373,6 +390,15 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
 
   const levels = Array.from({ length: q }, (_, i) => i + 1);
   if (bestRanked) levels.push(bestRanked.position);
+
+  interface SelectedQualifier {
+    item: RankItem;
+    groupId: number;
+    level: number;
+    kind: 'DIRECTO' | 'MEJOR_POSICION';
+    tieUnresolved: boolean;
+  }
+  const allSelected: SelectedQualifier[] = [];
 
   for (const level of levels) {
     const isBest = bestRanked !== null && level === bestRanked.position;
@@ -383,38 +409,160 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
       .filter((x) => x.row && x.row.eligible);
     const take = isBest ? Math.min(bestRanked.count, rows.length) : rows.length;
 
-    // Provisional para mostrar (orden actual de cada grupo)
     const items: RankItem[] = rows.map(({ g, row }) => {
       const m = g.members.find((x) => x.playerId === row.playerId)!;
       return { playerId: row.playerId, name: m.name, seed: m.seed, stats: row };
     });
-    const { ranked, ties: levelTies } = rankItems(items, criteria, { headToHead: null, perMatch, manual });
+
+    const selectCriteria: readonly Tiebreaker[] = ['POINTS', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
+    const { ranked } = rankItems(items, selectCriteria, { headToHead: null, perMatch, manual });
     const selected = ranked.slice(0, take);
-    for (const r of selected) qualified.set(r.item.playerId, kind);
-
-    // ¿Se sabe quién ocupa cada puesto de este nivel?
-    const levelUndetermined = rows.some(({ row }) => row.tieUnresolved) || !complete;
-    const cutoffSplitsTie = levelTies.some((t) => !t.manual && t.from <= take && t.to > take);
-    const groupOf = (playerId: number) => rows.find((x) => x.row.playerId === playerId)!.g.groupId;
-
     for (const r of selected) {
-      const unresolved = r.tieUnresolved && (input.rankingNeeded || cutoffSplitsTie);
-      ranking.push({
-        playerId: levelUndetermined || unresolved ? null : r.item.playerId,
-        groupId: groupOf(r.item.playerId),
-        level,
-        kind,
-      });
+      qualified.set(r.item.playerId, kind);
+      const gId = rows.find((x) => x.row.playerId === r.item.playerId)!.g.groupId;
+      allSelected.push({ item: r.item, groupId: gId, level, kind, tieUnresolved: r.tieUnresolved });
     }
+  }
 
-    if (complete && !rows.some(({ row }) => row.tieUnresolved)) {
-      const offset = ranking.length - selected.length;
-      for (const t of levelTies) {
-        const relevant = input.rankingNeeded || (t.from <= take && t.to > take);
-        if (relevant) ties.push({ ...t, from: t.from + offset, to: t.to + offset });
-      }
+  // Ordenamiento global de clasificación (seeding 1 a K para el cuadro):
+  // Jerarquía estricta: Puntos -> Promedio General -> Serie Mayor -> Diferencia carambolas
+  const globalCriteria: readonly Tiebreaker[] = ['POINTS', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
+  const anyGroupTie = groups.some((g) => g.standings.rows.some((r) => r.tieUnresolved));
+  const undetermined = !complete || anyGroupTie;
+
+  const { ranked: globalRanked, ties: globalTies } = rankItems(
+    allSelected.map((x) => x.item),
+    globalCriteria,
+    { headToHead: null, perMatch, manual },
+  );
+
+  for (const r of globalRanked) {
+    const orig = allSelected.find((x) => x.item.playerId === r.item.playerId)!;
+    const unresolved = r.tieUnresolved && input.rankingNeeded;
+    ranking.push({
+      playerId: undetermined || unresolved ? null : r.item.playerId,
+      groupId: orig.groupId,
+      level: orig.level,
+      kind: orig.kind,
+    });
+  }
+
+  if (complete && !anyGroupTie && input.rankingNeeded) {
+    for (const t of globalTies) {
+      ties.push(t);
     }
   }
 
   return { complete, ranking, qualified, ties };
+}
+
+// ─────────────────────────── Tabla General de Posiciones (Ranking Global) ───────────────────────────
+
+export interface OverallStandingRow extends StandingRow {
+  groupId: number;
+  groupName: string;
+  groupPosition: number;
+  seed: number | null;
+  qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
+  qualificationConfirmed: boolean;
+}
+
+export interface OverallStandingsInput {
+  groups: readonly {
+    groupId: number;
+    groupName: string;
+    members: readonly StandingMember[];
+    standings: GroupStandings;
+  }[];
+  qualification?: PhaseQualification;
+  manual?: ManualOrderLookup;
+}
+
+/**
+ * Tabla General unificada de todos los participantes de la fase de grupos.
+ * Ordena del puesto 1 al N aplicando la jerarquía oficial:
+ * 1. Puntos (Pts)
+ * 2. Promedio General (Prom = CF / Ent)
+ * 3. Serie Mayor (MS)
+ * 4. Diferencia de carambolas (CF - CC)
+ */
+export function computeOverallStandings(input: OverallStandingsInput): OverallStandingRow[] {
+  const manual = input.manual ?? NO_MANUAL_ORDER;
+  const perMatch = new Set(input.groups.map((g) => g.members.length)).size > 1;
+  const criteria: readonly Tiebreaker[] = ['POINTS', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
+
+  const allRows: {
+    groupId: number;
+    groupName: string;
+    member: StandingMember;
+    row: StandingRow;
+  }[] = [];
+
+  for (const g of input.groups) {
+    for (const row of g.standings.rows) {
+      const member = g.members.find((m) => m.playerId === row.playerId);
+      if (member) {
+        allRows.push({ groupId: g.groupId, groupName: g.groupName, member, row });
+      }
+    }
+  }
+
+  const eligibleItems: RankItem[] = allRows
+    .filter((x) => x.row.eligible)
+    .map(({ member, row }) => ({
+      playerId: member.playerId,
+      name: member.name,
+      seed: member.seed,
+      stats: row,
+    }));
+
+  const { ranked } = rankItems(eligibleItems, criteria, { headToHead: null, perMatch, manual });
+
+  const seedMap = new Map<number, number>();
+  if (input.qualification) {
+    for (let i = 0; i < input.qualification.ranking.length; i++) {
+      const pid = input.qualification.ranking[i].playerId;
+      if (pid !== null) seedMap.set(pid, i + 1);
+    }
+  }
+
+  const result: OverallStandingRow[] = [];
+  let pos = 1;
+
+  for (const r of ranked) {
+    const orig = allRows.find((x) => x.member.playerId === r.item.playerId)!;
+    const qualMark = input.qualification?.qualified.get(r.item.playerId) ?? null;
+    const confirmed = qualMark !== null && !!input.qualification?.complete && !r.tieUnresolved;
+
+    result.push({
+      ...orig.row,
+      position: pos++,
+      groupId: orig.groupId,
+      groupName: orig.groupName,
+      groupPosition: orig.row.position,
+      qualification: qualMark,
+      qualificationConfirmed: confirmed,
+      seed: seedMap.get(r.item.playerId) ?? null,
+      tieUnresolved: r.tieUnresolved,
+      tieResolvedManually: r.tieResolvedManually,
+    });
+  }
+
+  const ineligible = allRows.filter((x) => !x.row.eligible);
+  for (const x of ineligible.sort((a, b) => a.member.name.localeCompare(b.member.name, 'es'))) {
+    result.push({
+      ...x.row,
+      position: pos++,
+      groupId: x.groupId,
+      groupName: x.groupName,
+      groupPosition: x.row.position,
+      qualification: null,
+      qualificationConfirmed: false,
+      seed: null,
+      tieUnresolved: false,
+      tieResolvedManually: false,
+    });
+  }
+
+  return result;
 }

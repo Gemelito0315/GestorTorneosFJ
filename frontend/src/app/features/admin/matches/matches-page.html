@@ -16,6 +16,19 @@
     </app-alert>
   }
 
+  @if (groupPhaseProgress(); as prog) {
+    @if (!prog.complete) {
+      <div class="phase-locked card" role="status">
+        <app-icon name="info" [size]="20" />
+        <div class="phase-locked__text">
+          <strong>{{ prog.elimPhaseName }} pendiente de definir</strong>
+          <span>Faltan {{ prog.total - prog.done }} de {{ prog.total }} partidas de {{ prog.prevPhaseName }} por terminar. Los cruces del cuadro se asignarán automáticamente al cierre.</span>
+        </div>
+        <span class="badge badge--warning">{{ prog.done }}/{{ prog.total }}</span>
+      </div>
+    }
+  }
+
   @for (tie of t.unresolvedTies; track $index) {
     <div class="tie card" role="alert">
       <app-icon name="alert" [size]="20" />
@@ -83,18 +96,20 @@
         <li class="item" [class.is-busy]="busyId() === m.id">
           <app-match-card [match]="m" [showRound]="true" />
           <div class="item__actions">
-            @if (m.a.player && m.b.player && !(m.status === 'FINALIZADA' && m.result.isAutomatic)) {
+            @if (m.a.player && m.b.player && !(m.status === 'FINALIZADA' && m.result.isAutomatic) && !isElimBlocked(m)) {
               <a [class]="m.status === 'FINALIZADA' ? 'btn btn--sm btn--secondary' : 'btn btn--sm btn--primary'"
                  [routerLink]="['/admin/partidas', m.id]" [queryParams]="{ volver: currentUrl() }">
                 {{ m.status === 'FINALIZADA' ? 'Corregir' : 'Resultado' }}
               </a>
+            } @else if (isElimBlocked(m) && m.status !== 'FINALIZADA') {
+              <span class="btn btn--sm btn--secondary" title="Disponible cuando finalice la fase de grupos" aria-disabled="true">Por definir</span>
             }
-            @if (canStart(m) || (canResults() && m.status === 'EN_JUEGO')) {
+            @if (canStart(m) || (canResults() && m.status === 'EN_JUEGO' && !isElimBlocked(m))) {
               <button type="button" class="btn btn--ghost btn--sm" [disabled]="busyId() !== null" (click)="toggleLive(m)">
                 {{ m.status === 'EN_JUEGO' ? 'Pausar' : 'En juego' }}
               </button>
             }
-            @if (canSchedule() && m.status !== 'FINALIZADA') {
+            @if (canSchedule() && m.status !== 'FINALIZADA' && !isElimBlocked(m)) {
               <button type="button" class="btn btn--ghost btn--sm" [disabled]="busyId() !== null" (click)="openSchedule(m)">
                 <app-icon name="calendar" [size]="16" /> Programar
               </button>

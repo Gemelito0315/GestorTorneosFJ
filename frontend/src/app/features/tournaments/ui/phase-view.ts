@@ -3,11 +3,12 @@ import type { TournamentPhase } from '../../../core/api/api.types';
 import { Bracket } from './bracket';
 import { GroupCard } from './group-card';
 import { MatchCard } from './match-card';
+import { OverallStandingsCard } from './overall-standings-card';
 
 /** Contenido de una fase: grupos/liga con sus jornadas, o el cuadro de eliminación. */
 @Component({
   selector: 'app-phase-view',
-  imports: [Bracket, GroupCard, MatchCard],
+  imports: [Bracket, GroupCard, MatchCard, OverallStandingsCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     @if (phase().type === 'ELIMINACION') {
@@ -20,11 +21,30 @@ import { MatchCard } from './match-card';
       }
       <app-bracket [rounds]="phase().rounds" />
     } @else {
-      <div class="grid groups" [style.--grid-cols]="phase().groups.length > 1 ? 2 : 1">
-        @for (g of phase().groups; track g.id) {
-          <app-group-card [group]="g" />
-        }
-      </div>
+      @if (phase().groups.length > 1) {
+        <div class="view-switch-bar">
+          <div class="segmented" role="group" aria-label="Modo de visualización de posiciones">
+            <button type="button" class="segmented__btn" [class.is-active]="viewMode() === 'groups'"
+                    [attr.aria-pressed]="viewMode() === 'groups'" (click)="viewMode.set('groups')">
+              Por grupos ({{ phase().groups.length }})
+            </button>
+            <button type="button" class="segmented__btn" [class.is-active]="viewMode() === 'overall'"
+                    [attr.aria-pressed]="viewMode() === 'overall'" (click)="viewMode.set('overall')">
+              Tabla general ({{ overallRows().length }})
+            </button>
+          </div>
+        </div>
+      }
+
+      @if (viewMode() === 'overall' && phase().overallStandings?.length) {
+        <app-overall-standings-card [rows]="overallRows()" [complete]="phaseComplete()" />
+      } @else {
+        <div class="grid groups" [style.--grid-cols]="phase().groups.length > 1 ? 2 : 1">
+          @for (g of phase().groups; track g.id) {
+            <app-group-card [group]="g" />
+          }
+        </div>
+      }
 
       <section class="rounds" aria-label="Partidas">
         <div class="rounds__head">
@@ -56,6 +76,7 @@ import { MatchCard } from './match-card';
   `,
   styles: `
     .phase-meta { font-size: var(--fs-sm); margin-bottom: var(--space-3); }
+    .view-switch-bar { display: flex; align-items: center; justify-content: flex-start; margin-bottom: var(--space-4); }
     .groups { margin-bottom: var(--space-5); }
     @media (min-width: 1280px) { .groups { grid-template-columns: repeat(var(--grid-cols), minmax(0, 1fr)); } }
     .rounds__head {
@@ -86,6 +107,10 @@ import { MatchCard } from './match-card';
 export class PhaseView {
   readonly phase = input.required<TournamentPhase>();
   protected readonly groupFilter = signal<number | null>(null);
+  protected readonly viewMode = signal<'groups' | 'overall'>('groups');
+
+  protected readonly overallRows = computed(() => this.phase().overallStandings ?? []);
+  protected readonly phaseComplete = computed(() => this.phase().groups.every((g) => g.complete));
 
   protected readonly visibleRounds = computed(() => {
     const filter = this.groupFilter();

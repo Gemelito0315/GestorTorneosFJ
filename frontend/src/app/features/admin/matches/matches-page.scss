@@ -4,6 +4,8 @@
 .head { margin-bottom: var(--space-4); .page-title { margin: var(--space-2) 0 var(--space-1); } }
 .tie { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); border-left: 4px solid var(--color-warning); }
 .tie__text { flex: 1; min-width: 200px; display: flex; flex-direction: column; font-size: var(--fs-sm); }
+.phase-locked { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-bottom: var(--space-3); border-left: 4px solid var(--color-warning); color: var(--color-ink-soft); }
+.phase-locked__text { flex: 1; min-width: 200px; display: flex; flex-direction: column; font-size: var(--fs-sm); strong { color: var(--color-ink); } }
 .filters { display: flex; flex-direction: column; gap: var(--space-2); margin: var(--space-4) 0; }
 .filters .segmented { overflow-x: auto; max-width: 100%; }
 .filters__selects { display: grid; gap: var(--space-2); grid-template-columns: repeat(auto-fill, minmax(160px, 1fr)); }

@@ -48,7 +48,7 @@ const CLEAR_RESULT = {
 async function loadMatch(tx: Tx, matchId: number) {
   const m = await tx.match.findUnique({
     where: { id: matchId },
-    include: { phase: { select: { id: true, name: true, settings: true, tournamentId: true, tournament: { select: { status: true } } } } },
+    include: { phase: { select: { id: true, order: true, name: true, settings: true, tournamentId: true, tournament: { select: { status: true } } } } },
   });
   if (!m) throw new MatchOpError(404, ErrorCode.NOT_FOUND, `No existe una partida con id ${matchId}.`);
   return m;
@@ -72,6 +72,36 @@ async function lockAndLoad(tx: Tx, matchId: number, action: TournamentAction): P
 function assertPlayersKnown(m: LoadedMatch) {
   if (m.playerAId === null || m.playerBId === null) {
     throw new MatchOpError(409, ErrorCode.MATCH_NOT_READY, 'Todavía no se sabe quién juega esta partida.');
+  }
+}
+
+/**
+ * Verifica que, si esta partida pertenece a una fase eliminatoria de ronda 1,
+ * la fase de grupos anterior esté 100% finalizada. Lanza 409 si no.
+ */
+async function assertPrevPhaseComplete(tx: Tx, m: LoadedMatch) {
+  // Solo aplica a partidas de eliminación de la primera ronda (slots de tipo QUALIFIER)
+  const slots = await tx.matchSlot.findMany({ where: { matchId: m.id }, select: { sourceType: true } });
+  const isQualifier = slots.some((s) => s.sourceType === 'QUALIFIER');
+  if (!isQualifier) return;
+
+  const prevPhase = await tx.phase.findFirst({
+    where: { tournamentId: m.phase.tournamentId, order: m.phase.order - 1 },
+    select: { id: true, name: true },
+  });
+  if (!prevPhase) return;
+
+  const [total, done] = await Promise.all([
+    tx.match.count({ where: { phaseId: prevPhase.id } }),
+    tx.match.count({ where: { phaseId: prevPhase.id, status: 'FINALIZADA' } }),
+  ]);
+
+  if (done < total) {
+    throw new MatchOpError(
+      409,
+      ErrorCode.PHASE_NOT_COMPLETE,
+      `No se puede jugar esta partida hasta que finalice la ${prevPhase.name} (${done}/${total} partidas terminadas).`,
+    );
   }
 }
 
@@ -135,15 +165,16 @@ async function contextFor(tx: Tx, m: LoadedMatch) {
 export interface ScheduleInput {
   scheduledAt?: Date | null;
   tableNumber?: number | null;
+  venueName?: string | null;
 }
 
 export async function scheduleMatch(tx: Tx, matchId: number, input: ScheduleInput, userId: number | null) {
   const m = await lockAndLoad(tx, matchId, 'scheduleMatches');
-  const before = { scheduledAt: m.scheduledAt, tableNumber: m.tableNumber };
+  const before = { scheduledAt: m.scheduledAt, tableNumber: m.tableNumber, venueName: m.venueName };
   const updated = await tx.match.update({
     where: { id: matchId },
-    data: { scheduledAt: input.scheduledAt, tableNumber: input.tableNumber },
-    select: { scheduledAt: true, tableNumber: true },
+    data: { scheduledAt: input.scheduledAt, tableNumber: input.tableNumber, venueName: input.venueName },
+    select: { scheduledAt: true, tableNumber: true, venueName: true },
   });
   await log(tx, matchId, userId, 'PROGRAMACION', before, updated);
 }
@@ -155,6 +186,7 @@ export async function setMatchStatus(tx: Tx, matchId: number, status: 'EN_JUEGO'
       throw new MatchOpError(409, ErrorCode.INVALID_STATE, 'Solo una partida pendiente se puede poner en juego.');
     }
     assertPlayersKnown(m);
+    await assertPrevPhaseComplete(tx, m);
     const tournamentId = m.phase.tournamentId;
     const live = await tx.match.findMany({
       where: { phase: { tournamentId }, status: 'EN_JUEGO', id: { not: m.id } },
@@ -195,6 +227,7 @@ export async function saveResult(tx: Tx, matchId: number, input: ResultInput, op
   assertPlayersKnown(m);
   assertNotAutomatic(m);
   assertFresh(m, opts.expectedUpdatedAt);
+  await assertPrevPhaseComplete(tx, m);
 
   const ctx = await contextFor(tx, m);
   const evaluation = evaluateResult(input, ctx);

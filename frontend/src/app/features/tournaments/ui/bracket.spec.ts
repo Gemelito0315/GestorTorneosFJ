@@ -32,6 +32,7 @@ const match = (id: number, order: number, round: number, roundName: string, a: M
   scheduledAt: null,
   startedAt: null,
   playedAt: null,
+  venueName: null,
   tableNumber: null,
   updatedAt: '2026-11-20T00:00:00.000Z',
   a,

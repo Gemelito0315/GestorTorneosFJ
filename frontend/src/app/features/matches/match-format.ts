@@ -25,6 +25,7 @@ export const LOG_ACTION_LABELS: Record<MatchLogAction, string> = {
   ANULACION: 'Anuló el resultado',
   PROGRAMACION: 'Programó la partida',
   ESTADO: 'Cambió el estado',
+  FOTO: 'Foto de planilla',
 };
 
 /** Marcador con la ventaja del hándicap aparte: "12 (+5) = 17" (o solo "12" sin ventaja). */

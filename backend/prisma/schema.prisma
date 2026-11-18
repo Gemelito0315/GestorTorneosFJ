@@ -56,6 +56,7 @@ enum MatchLogAction {
   ANULACION
   PROGRAMACION
   ESTADO
+  FOTO
 }
 
 /// Lado de una partida (jugador A o B)
@@ -137,6 +138,8 @@ model Tournament {
   name        String
   description String?
   venue       String? // sede / club donde se juega
+  venues      Json? // sedes configuradas con sus mesas: [{ id, name, city?, address?, tableCount, tables? }]
+  coverPhotoKey String? // foto de portada / afiche del torneo
   startDate   DateTime         @db.Date
   endDate     DateTime?        @db.Date
   status      TournamentStatus @default(BORRADOR)
@@ -291,7 +294,9 @@ model Match {
   scheduledAt DateTime? // fecha y hora programada
   startedAt   DateTime? // cuándo pasó a EN_JUEGO
   playedAt    DateTime? // fecha y hora en que terminó
+  venueName   String? // nombre de la sede donde se juega
   tableNumber Int? // mesa donde se juega
+  sheetPhotoKey String? // foto de la planilla / acta / marcador de la partida
 
   /// Origen de cada lado (A y B). Para saber a dónde avanza el ganador de esta
   /// partida: slots con sourceMatchId = esta partida (MATCH_WINNER / MATCH_LOSER).

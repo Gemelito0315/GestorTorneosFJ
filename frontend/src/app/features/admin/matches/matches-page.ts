@@ -2,7 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { toFriendlyError } from '../../../core/api/api-error';
-import type { AdminTournamentDetail, MatchStatus, TournamentMatch, UnresolvedTie } from '../../../core/api/api.types';
+import type { AdminTournamentDetail, MatchStatus, TournamentMatch, TournamentPhase, UnresolvedTie } from '../../../core/api/api.types';
 import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
@@ -74,11 +74,39 @@ export class MatchesPage {
     const phase = this.phase();
     return t.phases
       .filter((p) => !phase || p.id === phase.id)
-      .flatMap((p) => p.matches.map((m) => ({ m, phaseName: p.name })))
+      .flatMap((p) => p.matches.map((m) => ({ m, phaseName: p.name, phaseOrder: p.order })))
       .filter(({ m }) => (!status || m.status === status) && (!group || m.groupId === group) && (!table || m.tableNumber === table))
       // En juego primero; luego por fase y número
       .sort((x, y) => Number(y.m.status === 'EN_JUEGO') - Number(x.m.status === 'EN_JUEGO'));
   });
+
+  /**
+   * Resumen del progreso de la fase de grupos para la fase eliminatoria.
+   * Null si no aplica (el torneo no tiene fase previa de grupos).
+   */
+  protected readonly groupPhaseProgress = computed(() => {
+    const t = this.t();
+    if (!t) return null;
+    const phases = t.phases;
+    const elimPhase = phases.find((p) => p.type === 'ELIMINACION');
+    if (!elimPhase) return null;
+    const prevPhase = phases.find((p) => p.order === elimPhase.order - 1 && p.type === 'GRUPOS');
+    if (!prevPhase) return null;
+    const done = prevPhase.matches.filter((m) => m.status === 'FINALIZADA').length;
+    const total = prevPhase.matches.length;
+    const complete = done === total && total > 0;
+    return { done, total, complete, prevPhaseName: prevPhase.name, elimPhaseName: elimPhase.name };
+  });
+
+  /**
+   * ¿La fase eliminatoria está bloqueada porque la de grupos no ha terminado?
+   */
+  protected readonly groupPhaseBlocked = computed(() => {
+    const prog = this.groupPhaseProgress();
+    if (!prog) return false;
+    return !prog.complete;
+  });
+
   protected readonly played = computed(() => {
     const all = (this.t()?.phases ?? []).flatMap((p) => p.matches);
     return { done: all.filter((m) => m.status === 'FINALIZADA').length, total: all.length };
@@ -110,7 +138,17 @@ export class MatchesPage {
   }
 
   protected canStart(m: TournamentMatch) {
-    return this.canResults() && m.status === 'PENDIENTE' && !!m.a.player && !!m.b.player;
+    if (!m.a.player || !m.b.player) return false;
+    if (this.isElimBlocked(m)) return false;
+    return this.canResults() && m.status === 'PENDIENTE';
+  }
+
+  /**
+   * ¿Esta partida está bloqueada porque proviene de QUALIFIER y la fase de grupos no cerró?
+   */
+  protected isElimBlocked(m: TournamentMatch): boolean {
+    if (!this.groupPhaseBlocked()) return false;
+    return m.a.sourceType === 'QUALIFIER' || m.b.sourceType === 'QUALIFIER';
   }
 
   protected async toggleLive(m: TournamentMatch) {

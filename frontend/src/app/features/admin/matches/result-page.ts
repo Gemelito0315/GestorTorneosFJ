@@ -18,9 +18,9 @@ import { type ResultField, type ResultInput, type Side, evaluateResult } from '.
 type NumberField = 'caromsA' | 'caromsB' | 'innings' | 'highRunA' | 'highRunB' | 'tiebreakA' | 'tiebreakB';
 
 /**
- * Carga / corrección del resultado de una partida (ADMIN+). Pensada para el celular en la mesa:
- * números grandes con botones −/+, validación en vivo con las mismas reglas que el backend
- * (result-rules.ts) y el ganador calculado al instante. También W.O. y anulación.
+ * Carga / corrección del resultado de una partida (ADMIN+).
+ * Diseño profesional de consola de mesa con validación en vivo, promedio dinámico,
+ * soporte de subida de foto de la planilla / marcador, W.O. y anulación.
  */
 @Component({
   selector: 'app-result-page',
@@ -61,6 +61,18 @@ export class ResultPage {
   protected readonly woSide = signal<Side>('A');
   protected readonly note = signal('');
 
+  // Foto de planilla / acta
+  protected readonly selectedPhotoFile = signal<File | null>(null);
+  protected readonly photoPreviewUrl = signal<string | null>(null);
+  protected readonly photoModalOpen = signal(false);
+  protected readonly photoDeleted = signal(false);
+
+  protected readonly currentPhotoUrl = computed(() => {
+    if (this.photoPreviewUrl()) return this.photoPreviewUrl();
+    if (this.photoDeleted()) return null;
+    return this.match()?.result?.sheetPhotoUrl ?? null;
+  });
+
   protected readonly outcomeLabels = OUTCOME_LABELS;
   protected readonly logLabels = LOG_ACTION_LABELS;
   protected readonly when = formatDateTime;
@@ -79,7 +91,7 @@ export class ResultPage {
   protected readonly isCorrection = computed(() => this.match()?.status === 'FINALIZADA');
 
   /** Reglas efectivas (con la distancia de cada jugador si hay hándicap). */
-  private readonly ctx = computed(() => {
+  protected readonly ctx = computed(() => {
     const r = this.d()?.rules;
     return r ? { targetA: r.targetA, targetB: r.targetB, inningsLimit: r.inningsLimit, allowDraws: r.allowDraws } : null;
   });
@@ -92,9 +104,26 @@ export class ResultPage {
     if (!ctx || basics.some((x) => x === null || x === undefined)) return null;
     return evaluateResult(this.input(), ctx);
   });
+
   protected readonly showTiebreak = computed(() => {
     const v = this.values();
     return !!this.evaluation()?.needsTiebreak || v.tiebreakA != null || v.tiebreakB != null;
+  });
+
+  /** Promedio calculado en vivo para jugador A */
+  protected readonly avgA = computed(() => {
+    const c = this.values().caromsA;
+    const inn = this.values().innings;
+    if (c == null || !inn || inn <= 0) return null;
+    return (c / inn).toFixed(3);
+  });
+
+  /** Promedio calculado en vivo para jugador B */
+  protected readonly avgB = computed(() => {
+    const c = this.values().caromsB;
+    const inn = this.values().innings;
+    if (c == null || !inn || inn <= 0) return null;
+    return (c / inn).toFixed(3);
   });
 
   /** Texto del resultado en vivo: "Gana José Pérez (llegó a su distancia)". */
@@ -126,6 +155,12 @@ export class ResultPage {
           tiebreakA: played ? r.tiebreakA : null,
           tiebreakB: played ? r.tiebreakB : null,
         });
+        this.selectedPhotoFile.set(null);
+        if (this.photoPreviewUrl()) {
+          URL.revokeObjectURL(this.photoPreviewUrl()!);
+          this.photoPreviewUrl.set(null);
+        }
+        this.photoDeleted.set(false);
         this.submitted.set(false);
       });
     });
@@ -158,6 +193,40 @@ export class ResultPage {
     if (r) this.form.controls[side === 'A' ? 'caromsA' : 'caromsB'].setValue(side === 'A' ? r.targetA : r.targetB);
   }
 
+  protected onPhotoSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file) return;
+
+    if (!file.type.match(/^image\/(jpeg|png|webp)$/i)) {
+      this.toast.error('Formato no válido. Usa una foto JPG, PNG o WEBP.');
+      input.value = '';
+      return;
+    }
+
+    if (file.size > 5 * 1024 * 1024) {
+      this.toast.error('La foto supera el tamaño máximo de 5 MB.');
+      input.value = '';
+      return;
+    }
+
+    this.selectedPhotoFile.set(file);
+    if (this.photoPreviewUrl()) {
+      URL.revokeObjectURL(this.photoPreviewUrl()!);
+    }
+    this.photoPreviewUrl.set(URL.createObjectURL(file));
+    this.photoDeleted.set(false);
+  }
+
+  protected removePhoto() {
+    this.selectedPhotoFile.set(null);
+    if (this.photoPreviewUrl()) {
+      URL.revokeObjectURL(this.photoPreviewUrl()!);
+      this.photoPreviewUrl.set(null);
+    }
+    this.photoDeleted.set(true);
+  }
+
   protected async save() {
     this.submitted.set(true);
     const e = this.evaluation();
@@ -165,11 +234,32 @@ export class ResultPage {
       this.toast.error(e?.errors[0]?.message ?? 'Completa carambolas, entradas y mayor serie de los dos jugadores.');
       return;
     }
-    await this.run(
-      () => this.api.saveResult(this.match()!.id, this.input(), this.match()!.updatedAt),
-      this.isCorrection() ? 'Resultado corregido.' : 'Resultado guardado.',
-      true,
-    );
+
+    this.busy.set(true);
+    try {
+      await this.api.saveResult(this.match()!.id, this.input(), this.match()!.updatedAt);
+
+      if (this.selectedPhotoFile()) {
+        try {
+          await this.api.uploadSheetPhoto(this.match()!.id, this.selectedPhotoFile()!);
+        } catch {
+          this.toast.error('El resultado se guardó, pero no se pudo subir la foto de la planilla.');
+        }
+      } else if (this.photoDeleted() && this.match()?.result?.sheetPhotoUrl) {
+        try {
+          await this.api.deleteSheetPhoto(this.match()!.id);
+        } catch { }
+      }
+
+      this.toast.success(this.isCorrection() ? 'Resultado corregido.' : 'Resultado guardado.');
+      await this.router.navigateByUrl(this.backUrl());
+    } catch (err) {
+      const friendly = toFriendlyError(err);
+      this.toast.error(friendly.message);
+      if (apiErrorCode(err) === 'STALE_MATCH') this.resource.reload();
+    } finally {
+      this.busy.set(false);
+    }
   }
 
   protected async walkover() {

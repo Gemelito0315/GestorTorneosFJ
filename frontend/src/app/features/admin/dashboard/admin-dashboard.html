@@ -1,0 +1,250 @@
+<div class="dashboard">
+  <!-- Cabecera y selector de torneo -->
+  <header class="dash-header">
+    <div>
+      <h1 class="page-title">Mesa de control</h1>
+      <p class="page-subtitle">Monitoreo de mesas, partidas en curso y llamado a juego en tiempo real.</p>
+    </div>
+
+    <div class="dash-controls">
+      @if (tournaments().length) {
+      <label class="tournament-selector">
+        <span class="visually-hidden">Seleccionar torneo</span>
+        <select class="form-control" [value]="selectedTournamentId()" (change)="selectTournament($event)">
+          @for (t of tournaments(); track t.id) {
+          <option [value]="t.id">
+            {{ t.name }} ({{ statusLabels[t.status] }})
+          </option>
+          }
+        </select>
+      </label>
+      }
+      <button type="button" class="btn btn--secondary btn--sm" [disabled]="busy()" (click)="refresh()"
+        title="Actualizar datos">
+        <app-icon name="refresh" [size]="16" /> Actualizar
+      </button>
+    </div>
+  </header>
+
+  @if (tournament(); as t) {
+  <!-- ── Indicadores Rápidos (KPIs) ── -->
+  <section class="grid kpis" style="--grid-cols: 4">
+    <div class="kpi card">
+      <div class="kpi__head">
+        <span class="kpi__label">Torneo actual</span>
+        <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
+      </div>
+      <strong class="kpi__title">{{ t.name }}</strong>
+      <span class="kpi__sub text-muted">
+        @if (t.venue) { <app-icon name="map-pin" [size]="13" /> {{ t.venue }} · }
+        {{ t.playerCount }} inscritos
+      </span>
+    </div>
+
+    <div class="kpi card" [class.is-highlight]="liveMatches().length > 0">
+      <div class="kpi__head">
+        <span class="kpi__label">En juego ahora</span>
+        @if (liveMatches().length > 0) {
+        <span class="live__dot" aria-hidden="true"></span>
+        }
+      </div>
+      <strong class="kpi__value numeric" [class.danger-text]="liveMatches().length > 0">
+        {{ liveMatches().length }}
+      </strong>
+      <span class="kpi__sub text-muted">
+        {{ occupiedTablesCount() }} de {{ totalConfiguredTables() }} mesas en uso
+      </span>
+    </div>
+
+    <div class="kpi card">
+      <div class="kpi__head">
+        <span class="kpi__label">Partidas pendientes</span>
+        <app-icon name="calendar" [size]="16" />
+      </div>
+      <strong class="kpi__value numeric">{{ pendingMatches().length }}</strong>
+      <span class="kpi__sub text-muted">
+        {{ readyToPlayMatches().length }} listas para llamar
+      </span>
+    </div>
+
+    <div class="kpi card">
+      <div class="kpi__head">
+        <span class="kpi__label">Finalizadas</span>
+        <app-icon name="check" [size]="16" />
+      </div>
+      <strong class="kpi__value numeric">{{ finishedMatches().length }}</strong>
+      <span class="kpi__sub text-muted">
+        de {{ allMatches().length }} partidas totales
+      </span>
+    </div>
+  </section>
+
+  <!-- ── Accesos Rápidos de Operación ── -->
+  <nav class="actions-bar" aria-label="Acciones rápidas">
+    <a class="action-btn card" [routerLink]="['/admin/torneos', t.id, 'partidas']">
+      <app-icon name="bar-chart" [size]="20" />
+      <div>
+        <strong>Partidas y resultados</strong>
+        <span>Cargar y verificar marcadores</span>
+      </div>
+    </a>
+    <a class="action-btn card" [routerLink]="['/admin/torneos', t.id, 'inscripciones']">
+      <app-icon name="users" [size]="20" />
+      <div>
+        <strong>Inscripciones</strong>
+        <span>Ver y agregar jugadores</span>
+      </div>
+    </a>
+    <a class="action-btn card" routerLink="/admin/jugadores">
+      <app-icon name="user" [size]="20" />
+      <div>
+        <strong>Directorio de jugadores</strong>
+        <span>Buscar o crear perfiles</span>
+      </div>
+    </a>
+    <a class="action-btn card" [routerLink]="['/torneos', t.id]" target="_blank">
+      <app-icon name="external-link" [size]="20" />
+      <div>
+        <strong>Ver sitio público</strong>
+        <span>Pantalla para el público</span>
+      </div>
+    </a>
+  </nav>
+
+  <!-- ── Monitor de Mesas en Vivo ── -->
+  <section class="tables-section">
+    <div class="section-head">
+      <div>
+        <h2>Monitor de mesas en vivo</h2>
+        <p class="text-muted">Estado de cada mesa por establecimiento. Carga marcadores o llama partidas directamente.
+        </p>
+      </div>
+    </div>
+
+    @for (group of tableGroups(); track group.venueName) {
+    <div class="venue-group">
+      <div class="venue-group__header">
+        <app-icon name="building" [size]="20" />
+        <h3>{{ group.venueName }}</h3>
+        <span class="badge badge--neutral">{{ group.tables.length }} mesas</span>
+      </div>
+
+      <div class="tables-grid">
+        @for (slot of group.tables; track slot.tableNumber) {
+        <div class="table-card card" [class.is-busy]="!!slot.match" [class.is-free]="!slot.match">
+          <header class="table-card__head">
+            <span class="table-number">Mesa {{ slot.tableNumber }}</span>
+            @if (slot.match) {
+            <span class="badge badge--danger live">
+              <span class="live__dot" aria-hidden="true"></span> En juego
+            </span>
+            } @else {
+            <span class="badge badge--success">Libre</span>
+            }
+          </header>
+
+          @if (slot.match; as m) {
+          <!-- Mesa Ocupada -->
+          <div class="table-card__body">
+            <span class="table-match-label text-muted">
+              P{{ m.order }} · {{ m.roundName ?? 'Partida' }}
+            </span>
+
+            <div class="table-players">
+              <div class="table-player">
+                <app-player-avatar [name]="m.a.label" [photoUrl]="m.a.player?.photoUrl ?? null" [size]="28"
+                  [decorative]="true" />
+                <span class="table-player__name" [title]="m.a.label">{{ m.a.label }}</span>
+                @if (m.a.target) {
+                <span class="target-badge">{{ m.a.target }} car.</span>
+                }
+              </div>
+              <span class="table-vs">vs</span>
+              <div class="table-player">
+                <app-player-avatar [name]="m.b.label" [photoUrl]="m.b.player?.photoUrl ?? null" [size]="28"
+                  [decorative]="true" />
+                <span class="table-player__name" [title]="m.b.label">{{ m.b.label }}</span>
+                @if (m.b.target) {
+                <span class="target-badge">{{ m.b.target }} car.</span>
+                }
+              </div>
+            </div>
+          </div>
+
+          <footer class="table-card__actions">
+            <a class="btn btn--primary btn--sm full-w" [routerLink]="['/admin/partidas', m.id]"
+              [queryParams]="{ volver: '/admin' }">
+              <app-icon name="edit" [size]="14" /> Cargar resultado
+            </a>
+            <button type="button" class="btn btn--ghost btn--xs" [disabled]="busy()" (click)="returnToPending(m.id)"
+              title="Volver a poner en espera">
+              Pausar
+            </button>
+          </footer>
+          } @else {
+          <!-- Mesa Libre -->
+          <div class="table-card__empty">
+            <p class="text-muted">Mesa lista para jugar</p>
+            @if (readyToPlayMatches().length > 0) {
+            <label class="assign-quick">
+              <span class="visually-hidden">Llamar a mesa {{ slot.tableNumber }}</span>
+              <select class="form-control mini" [disabled]="busy()"
+                (change)="setMatchInPlay(+$any($event.target).value, slot.tableNumber, slot.venueName); $any($event.target).value = ''">
+                <option value="">Llamar partida…</option>
+                @for (p of readyToPlayMatches(); track p.id) {
+                <option [value]="p.id">P{{ p.order }}: {{ p.a.label }} vs {{ p.b.label }}</option>
+                }
+              </select>
+            </label>
+            } @else {
+            <span class="badge badge--neutral">Sin partidas en espera</span>
+            }
+          </div>
+          }
+        </div>
+        }
+      </div>
+    </div>
+    }
+  </section>
+
+  <!-- ── Partidas Listas para Llamar ── -->
+  @if (readyToPlayMatches().length > 0) {
+  <section class="card queue-section">
+    <div class="section-head">
+      <div>
+        <h2>Partidas listas para llamar ({{ readyToPlayMatches().length }})</h2>
+        <p class="text-muted">Partidas donde ambos rivales ya están definidos y pueden pasar a mesa.</p>
+      </div>
+    </div>
+
+    <div class="queue-list">
+      @for (m of readyToPlayMatches(); track m.id) {
+      <div class="queue-item solid">
+        <span class="queue-item__order numeric">P{{ m.order }}</span>
+        <div class="queue-item__info">
+          <strong>{{ m.a.label }} vs {{ m.b.label }}</strong>
+          <span class="text-muted">{{ m.roundName ?? 'Fase de grupos' }}</span>
+        </div>
+        <div class="queue-item__action">
+          <a class="btn btn--secondary btn--sm" [routerLink]="['/admin/partidas', m.id]"
+            [queryParams]="{ volver: '/admin' }">
+            Abrir partida
+          </a>
+        </div>
+      </div>
+      }
+    </div>
+  </section>
+  }
+  } @else {
+  <div class="empty card">
+    <app-icon name="trophy" [size]="48" />
+    <h2>No hay torneos disponibles</h2>
+    <p class="text-muted">Crea un torneo nuevo o programa uno para empezar a operar las mesas.</p>
+    @if (auth.user()?.role === 'SUPER_ADMIN') {
+    <a class="btn btn--primary" routerLink="/super-admin/torneos/nuevo">Crear torneo</a>
+    }
+  </div>
+  }
+</div>

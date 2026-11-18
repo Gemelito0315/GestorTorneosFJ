@@ -9,6 +9,7 @@ import { ErrorCode } from '../common/errors/error-codes.js';
 import { Prisma, MatchStatus } from '../generated/prisma/client.js';
 import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ImageService } from '../storage/image.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import { type EnrolledEntrant, FixtureConfigError, type GroupPlan, buildFixture, groupMatches } from './engine/build-fixture.js';
 import type { TournamentConfig } from './engine/config.types.js';
@@ -53,6 +54,7 @@ export class TournamentsService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly image: ImageService,
   ) {}
 
   // ─────────────── Formato ───────────────
@@ -125,11 +127,13 @@ export class TournamentsService {
     const config = dto.config as TournamentConfig;
     this.assertConfig(config);
     this.assertDates(dto.startDate, dto.endDate ?? null);
+    const venue = dto.venue ?? (dto.venues && dto.venues.length ? dto.venues.map((v) => v.name).join(', ') : null);
     const t = await this.prisma.tournament.create({
       data: {
         name: dto.name,
         description: dto.description ?? null,
-        venue: dto.venue ?? null,
+        venue,
+        venues: (dto.venues ?? undefined) as unknown as Prisma.InputJsonValue | undefined,
         startDate: toDate(dto.startDate),
         endDate: dto.endDate ? toDate(dto.endDate) : null,
         config: config as unknown as Prisma.InputJsonValue,
@@ -142,7 +146,7 @@ export class TournamentsService {
 
   async update(id: number, dto: UpdateTournamentDto) {
     const t = await this.getOrThrow(id);
-    const infoChanged = ['name', 'description', 'venue', 'startDate', 'endDate'].some(
+    const infoChanged = ['name', 'description', 'venue', 'venues', 'startDate', 'endDate'].some(
       (k) => dto[k as keyof UpdateTournamentDto] !== undefined,
     );
     if (infoChanged) this.assertPolicy('editInfo', t.status);
@@ -154,6 +158,11 @@ export class TournamentsService {
     const endDate = dto.endDate !== undefined ? dto.endDate : dateOnly(t.endDate);
     this.assertDates(startDate, endDate);
 
+    let venue = dto.venue;
+    if (venue === undefined && dto.venues !== undefined) {
+      venue = dto.venues && dto.venues.length ? dto.venues.map((v) => v.name).join(', ') : null;
+    }
+
     const fixtureDiscarded = !!dto.config && t.fixtureGeneratedAt !== null;
     await this.prisma.$transaction(async (tx) => {
       await tx.tournament.update({
@@ -161,7 +170,8 @@ export class TournamentsService {
         data: {
           name: dto.name,
           description: dto.description,
-          venue: dto.venue,
+          venue: venue !== undefined ? venue : undefined,
+          venues: dto.venues !== undefined ? ((dto.venues ?? Prisma.JsonNull) as unknown as Prisma.InputJsonValue) : undefined,
           startDate: dto.startDate ? toDate(dto.startDate) : undefined,
           endDate: dto.endDate === undefined ? undefined : dto.endDate ? toDate(dto.endDate) : null,
           config: dto.config ? (dto.config as unknown as Prisma.InputJsonValue) : undefined,
@@ -176,7 +186,62 @@ export class TournamentsService {
   async remove(id: number) {
     const t = await this.getOrThrow(id);
     this.assertPolicy('delete', t.status, (await this.matchCounts(id)).playedMatches);
+    if (t.coverPhotoKey) {
+      await this.storage.delete(t.coverPhotoKey).catch(() => {});
+    }
     await this.prisma.tournament.delete({ where: { id } });
+  }
+
+  async uploadCover(id: number, file: Express.Multer.File) {
+    const t = await this.prisma.tournament.findUnique({
+      where: { id },
+      select: { id: true, coverPhotoKey: true },
+    });
+    if (!t) throw this.notFound(id);
+
+    const processed = await this.image.processCover(file.buffer);
+    const newKey = await this.storage.save(processed.data, {
+      folder: 'tournaments',
+      extension: processed.extension,
+      contentType: processed.contentType,
+    });
+
+    const oldKey = t.coverPhotoKey;
+    try {
+      await this.prisma.tournament.update({
+        where: { id },
+        data: { coverPhotoKey: newKey },
+      });
+    } catch (err) {
+      await this.storage.delete(newKey);
+      throw err;
+    }
+
+    if (oldKey) {
+      await this.storage.delete(oldKey).catch(() => {});
+    }
+
+    return {
+      coverPhotoKey: newKey,
+      coverPhotoUrl: this.storage.publicUrl(newKey),
+    };
+  }
+
+  async deleteCover(id: number) {
+    const t = await this.prisma.tournament.findUnique({
+      where: { id },
+      select: { id: true, coverPhotoKey: true },
+    });
+    if (!t) throw this.notFound(id);
+    if (!t.coverPhotoKey) return { ok: true };
+
+    const oldKey = t.coverPhotoKey;
+    await this.prisma.tournament.update({
+      where: { id },
+      data: { coverPhotoKey: null },
+    });
+    await this.storage.delete(oldKey).catch(() => {});
+    return { ok: true };
   }
 
   // ─────────────── Fixture ───────────────
@@ -400,6 +465,8 @@ export class TournamentsService {
         id: t.id,
         name: t.name,
         venue: t.venue,
+        venues: t.venues,
+        coverPhotoUrl: t.coverPhotoKey ? this.storage.publicUrl(t.coverPhotoKey) : null,
         startDate: dateOnly(t.startDate),
         endDate: dateOnly(t.endDate),
         status: t.status,

@@ -13,7 +13,7 @@ const ADMIN_TOURNAMENTS_URL = `${environment.apiUrl}/admin/tournaments`;
 export class MatchesApi {
   private readonly http = inject(HttpClient);
 
-  schedule(id: number, body: { scheduledAt?: string | null; tableNumber?: number | null }) {
+  schedule(id: number, body: { scheduledAt?: string | null; tableNumber?: number | null; venueName?: string | null }) {
     return firstValueFrom(this.http.patch<AdminMatchDetail>(`${ADMIN_MATCHES_URL}/${id}/schedule`, body));
   }
 
@@ -54,5 +54,19 @@ export class MatchesApi {
 
   resolveTie(tournamentId: number, body: { phaseId: number; groupId: number | null; playerIds: number[]; note: string }) {
     return firstValueFrom(this.http.post<{ ok: true }>(`${ADMIN_TOURNAMENTS_URL}/${tournamentId}/tiebreaks`, body));
+  }
+
+  uploadSheetPhoto(id: number, file: File) {
+    const formData = new FormData();
+    formData.append('photo', file);
+    return firstValueFrom(
+      this.http.post<{ sheetPhotoKey: string; sheetPhotoUrl: string }>(`${ADMIN_MATCHES_URL}/${id}/sheet-photo`, formData),
+    );
+  }
+
+  deleteSheetPhoto(id: number) {
+    return firstValueFrom(
+      this.http.delete<{ ok: true }>(`${ADMIN_MATCHES_URL}/${id}/sheet-photo`),
+    );
   }
 }

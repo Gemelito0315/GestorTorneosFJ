@@ -40,6 +40,7 @@ export const ErrorCode = {
   TIE_NOT_FOUND: 'TIE_NOT_FOUND',
   TOO_MANY_REQUESTS: 'TOO_MANY_REQUESTS',
   INTERNAL_ERROR: 'INTERNAL_ERROR',
+  PHASE_NOT_COMPLETE: 'PHASE_NOT_COMPLETE',
 } as const;
 
 export type ErrorCode = (typeof ErrorCode)[keyof typeof ErrorCode];

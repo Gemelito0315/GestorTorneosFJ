@@ -97,4 +97,16 @@ export class TournamentsApi {
   withdraw(id: number, enrollmentId: number): Promise<EnrollmentChange> {
     return firstValueFrom(this.http.delete<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players/${enrollmentId}`));
   }
+
+  // ─────────────── Foto de portada ───────────────
+
+  uploadCover(id: number, file: File): Promise<{ coverPhotoKey: string; coverPhotoUrl: string }> {
+    const form = new FormData();
+    form.append('photo', file, file.name);
+    return firstValueFrom(this.http.post<{ coverPhotoKey: string; coverPhotoUrl: string }>(`${ADMIN_TOURNAMENTS_URL}/${id}/cover`, form));
+  }
+
+  deleteCover(id: number): Promise<void> {
+    return firstValueFrom(this.http.delete<void>(`${ADMIN_TOURNAMENTS_URL}/${id}/cover`));
+  }
 }

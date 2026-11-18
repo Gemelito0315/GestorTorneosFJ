@@ -90,6 +90,15 @@ export type PhaseType = 'GRUPOS' | 'TODOS_CONTRA_TODOS' | 'ELIMINACION';
 export type Tiebreaker = 'POINTS' | 'WINS' | 'HEAD_TO_HEAD' | 'GENERAL_AVERAGE' | 'HIGH_RUN' | 'CAROM_DIFFERENCE';
 export type Pairing = 'SEEDED' | 'GROUP_CROSS' | 'RANKED';
 
+export interface TournamentVenue {
+  id: string;
+  name: string;
+  city?: string | null;
+  address?: string | null;
+  tableCount: number;
+  tables?: number[];
+}
+
 export interface Rules {
   distance: number;
   inningsLimit: number | null;
@@ -169,6 +178,8 @@ export interface TournamentSummary {
   id: number;
   name: string;
   venue: string | null;
+  venues?: TournamentVenue[] | null;
+  coverPhotoUrl?: string | null;
   startDate: string;
   endDate: string | null;
   status: TournamentStatus;
@@ -197,6 +208,8 @@ export interface MatchSide {
   advantage: number;
   /** Se retiró del torneo. */
   withdrawn: boolean;
+  /** Posición de siembra/clasificación (1=mejor, 32=peor). Solo en Dieciseisavos de final. */
+  rank?: number | null;
 }
 
 export type MatchOutcome = 'NORMAL' | 'WO' | 'RETIRO';
@@ -214,6 +227,7 @@ export interface TournamentMatch {
   scheduledAt: string | null;
   startedAt: string | null;
   playedAt: string | null;
+  venueName?: string | null;
   tableNumber: number | null;
   /** Para controlar ediciones simultáneas (se envía al cargar el resultado). */
   updatedAt: string;
@@ -232,6 +246,7 @@ export interface TournamentMatch {
     outcome: MatchOutcome | null;
     outcomeNote: string | null;
     isAutomatic: boolean;
+    sheetPhotoUrl?: string | null;
   };
 }
 
@@ -282,6 +297,13 @@ export interface TournamentGroup {
   standings: StandingRow[];
 }
 
+export interface OverallStandingRow extends StandingRow {
+  groupId: number;
+  groupName: string;
+  groupPosition: number;
+  seed: number | null;
+}
+
 export interface UnresolvedTie {
   phaseId: number;
   /** null = empate entre jugadores de distintos grupos. */
@@ -304,6 +326,7 @@ export interface TournamentPhase {
     bracket?: { size: number; rounds: number; byes: number; entrants: number; pairing: Pairing; thirdPlaceMatch: boolean };
   };
   groups: TournamentGroup[];
+  overallStandings?: OverallStandingRow[];
   matches: TournamentMatch[];
   rounds: MatchRound[];
 }
@@ -313,6 +336,8 @@ export interface TournamentDetail {
   name: string;
   description: string | null;
   venue: string | null;
+  venues?: TournamentVenue[] | null;
+  coverPhotoUrl?: string | null;
   startDate: string;
   endDate: string | null;
   status: TournamentStatus;
@@ -362,13 +387,14 @@ export interface TournamentInfo {
   name: string;
   description?: string | null;
   venue?: string | null;
+  venues?: TournamentVenue[] | null;
   startDate: string;
   endDate?: string | null;
 }
 
 // ─────────────── Partidas (panel) ───────────────
 
-export type MatchLogAction = 'CARGA' | 'CORRECCION' | 'WO' | 'ANULACION' | 'PROGRAMACION' | 'ESTADO';
+export type MatchLogAction = 'CARGA' | 'CORRECCION' | 'WO' | 'ANULACION' | 'PROGRAMACION' | 'ESTADO' | 'FOTO';
 
 export interface MatchLog {
   id: number;

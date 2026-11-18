@@ -9,6 +9,7 @@ import type {
   TournamentConfig,
   TournamentGroup,
   TournamentStatus,
+  TournamentVenue,
 } from '../../../core/api/api.types';
 import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
@@ -81,6 +82,13 @@ export class TournamentManage {
     description: ['', [Validators.maxLength(2000)]],
   });
 
+  // ── Sedes / establecimientos ──
+  protected readonly venues = signal<TournamentVenue[]>([]);
+  protected readonly venuesDirty = signal(false);
+
+  // ── Foto de portada ──
+  protected readonly coverUploading = signal(false);
+
   // ── Formato (copia editable) ──
   protected readonly draftConfig = linkedSignal<TournamentConfig | null>(() => {
     const t = this.t();
@@ -110,6 +118,8 @@ export class TournamentManage {
         endDate: t.endDate ?? '',
         description: t.description ?? '',
       });
+      this.venues.set(t.venues ? structuredClone(t.venues) : []);
+      this.venuesDirty.set(false);
       if (t.allowedActions.editInfo) this.infoForm.enable();
       else this.infoForm.disable();
     });
@@ -157,6 +167,63 @@ export class TournamentManage {
     });
   }
 
+  // ── Sedes ──
+  protected addVenue() {
+    const id = `sede-${this.venues().length + 1}-${Date.now().toString().slice(-4)}`;
+    this.venues.update((v) => [...v, { id, name: '', tableCount: 4 }]);
+    this.venuesDirty.set(true);
+  }
+
+  protected removeVenue(index: number) {
+    this.venues.update((v) => v.filter((_, i) => i !== index));
+    this.venuesDirty.set(true);
+  }
+
+  protected updateVenue(index: number, field: keyof TournamentVenue, value: unknown) {
+    this.venues.update((v) =>
+      v.map((venue, i) => (i === index ? { ...venue, [field]: value } : venue)),
+    );
+    this.venuesDirty.set(true);
+  }
+
+  protected totalTables(): number {
+    return this.venues().reduce((sum, v) => sum + (v.tableCount || 0), 0);
+  }
+
+  // ── Foto de portada ──
+  protected async onCoverSelected(event: Event) {
+    const input = event.target as HTMLInputElement;
+    const file = input.files?.[0];
+    if (!file || !this.t()) return;
+    this.coverUploading.set(true);
+    try {
+      const res = await this.api.uploadCover(this.t()!.id, file);
+      this.toast.success('Foto de portada actualizada.');
+      this.t.update((cur) => (cur ? { ...cur, coverPhotoUrl: res.coverPhotoUrl } : cur));
+      this.resource.reload();
+    } catch (err) {
+      this.showError(err);
+    } finally {
+      this.coverUploading.set(false);
+      input.value = '';
+    }
+  }
+
+  protected async removeCover() {
+    if (!this.t()) return;
+    this.coverUploading.set(true);
+    try {
+      await this.api.deleteCover(this.t()!.id);
+      this.toast.success('Foto de portada eliminada.');
+      this.t.update((cur) => (cur ? { ...cur, coverPhotoUrl: null } : cur));
+      this.resource.reload();
+    } catch (err) {
+      this.showError(err);
+    } finally {
+      this.coverUploading.set(false);
+    }
+  }
+
   // ── Datos ──
   protected async saveInfo() {
     if (this.infoForm.invalid) {
@@ -164,16 +231,18 @@ export class TournamentManage {
       return;
     }
     const v = this.infoForm.getRawValue();
-    await this.run(() =>
-      this.api.update(this.t()!.id, {
+    const venueList = this.venues().filter((s) => s.name.trim());
+    await this.run(async () => {
+      await this.api.update(this.t()!.id, {
         name: v.name.trim(),
-        venue: v.venue.trim() || null,
+        venue: v.venue.trim() || (venueList.length === 1 ? venueList[0].name : null),
+        venues: venueList.length ? venueList : null,
         startDate: v.startDate,
         endDate: v.endDate || null,
         description: v.description.trim() || null,
-      }),
-      'Datos guardados.',
-    );
+      });
+      this.venuesDirty.set(false);
+    }, 'Datos guardados.');
   }
 
   // ── Formato ──

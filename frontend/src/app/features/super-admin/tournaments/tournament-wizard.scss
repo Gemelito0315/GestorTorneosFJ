@@ -54,6 +54,7 @@
 .is-current .stepper__label { display: inline; }
 
 .step h2 { font-size: var(--fs-xl); margin-bottom: var(--space-2); }
+.step h3 { font-size: var(--fs-lg); margin: var(--space-4) 0 var(--space-1); }
 
 .fields {
   display: grid;
@@ -63,6 +64,124 @@
 }
 textarea.form-control { resize: vertical; }
 
+// ── Foto de portada ──
+.cover-section {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.cover-upload {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  padding: var(--space-3) var(--space-4);
+  border: 2px dashed var(--color-border);
+  border-radius: var(--radius-lg);
+  color: var(--color-muted);
+  cursor: pointer;
+  transition: border-color 0.15s, color 0.15s;
+
+  &:hover {
+    border-color: var(--color-ink-soft);
+    color: var(--color-ink);
+  }
+}
+
+.cover-preview {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+
+  img {
+    display: block;
+    max-width: 100%;
+    max-height: 200px;
+    border-radius: var(--radius-lg);
+    object-fit: cover;
+  }
+}
+
+.cover-remove {
+  position: absolute;
+  top: var(--space-1);
+  right: var(--space-1);
+  display: grid;
+  place-items: center;
+  width: 28px;
+  height: 28px;
+  border: none;
+  border-radius: 50%;
+  background: rgb(0 0 0 / 0.6);
+  color: #fff;
+  cursor: pointer;
+}
+
+// ── Sedes / Establecimientos ──
+.venues-section {
+  margin-top: var(--space-3);
+  border-top: 1px solid var(--color-border);
+  padding-top: var(--space-3);
+}
+
+.venues-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  flex-wrap: wrap;
+
+  h3 { margin: 0; }
+}
+
+.venues-list {
+  display: grid;
+  gap: var(--space-3);
+  margin-top: var(--space-2);
+  @include tokens.up(md) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+.venue-card {
+  padding: var(--space-3);
+  border-radius: var(--radius-lg);
+
+  &__header {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    margin-bottom: var(--space-2);
+
+    strong { flex: 1; }
+  }
+
+  &__fields {
+    display: grid;
+    gap: var(--space-1) var(--space-2);
+    @include tokens.up(md) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  }
+}
+
+.venue-remove {
+  display: grid;
+  place-items: center;
+  width: 24px;
+  height: 24px;
+  border: none;
+  background: none;
+  color: var(--color-muted);
+  cursor: pointer;
+  &:hover { color: var(--color-danger); }
+}
+
+.venues-summary {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-top: var(--space-2);
+  font-size: var(--fs-sm);
+}
+
+// ── Plantillas ──
 .templates {
   display: grid;
   gap: var(--space-3);
@@ -99,3 +218,9 @@ textarea.form-control { resize: vertical; }
   dd { margin: 0; }
 }
 .review__phases { margin: 0 0 var(--space-1); padding-left: var(--space-4); }
+.review__cover {
+  max-width: 280px;
+  max-height: 120px;
+  border-radius: var(--radius-md);
+  object-fit: cover;
+}

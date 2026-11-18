@@ -3,6 +3,7 @@ import type { AuthUser } from '../auth/auth.types.js';
 import { ErrorCode } from '../common/errors/error-codes.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
+import { ImageService } from '../storage/image.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import type { PhaseSettings } from '../tournaments/engine/build-fixture.js';
 import { advantages, matchContext } from '../tournaments/engine/match-result.js';
@@ -35,6 +36,7 @@ export class MatchesService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly storage: StorageService,
+    private readonly image: ImageService,
   ) {}
 
   /** Partida + reglas que aplican (distancia y ventaja de cada lado) + historial, para el formulario de carga. */
@@ -94,6 +96,7 @@ export class MatchesService {
         {
           scheduledAt: dto.scheduledAt === undefined ? undefined : dto.scheduledAt === null ? null : new Date(dto.scheduledAt),
           tableNumber: dto.tableNumber,
+          venueName: dto.venueName,
         },
         user.id,
       ),
@@ -153,6 +156,93 @@ export class MatchesService {
         TX_OPTIONS,
       ),
     );
+    return { ok: true };
+  }
+
+  async uploadSheetPhoto(matchId: number, photo: Express.Multer.File, user: AuthUser) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: { id: true, sheetPhotoKey: true },
+    });
+    if (!match) {
+      throw new NotFoundException({
+        code: ErrorCode.NOT_FOUND,
+        message: `No existe una partida con id ${matchId}.`,
+      });
+    }
+
+    const processed = await this.image.processSheet(photo.buffer);
+    const newKey = await this.storage.save(processed.data, {
+      folder: 'matches',
+      extension: processed.extension,
+      contentType: processed.contentType,
+    });
+
+    const oldKey = match.sheetPhotoKey;
+    try {
+      await this.prisma.$transaction(async (tx) => {
+        await tx.match.update({
+          where: { id: matchId },
+          data: { sheetPhotoKey: newKey },
+        });
+        await tx.matchResultLog.create({
+          data: {
+            matchId,
+            userId: user.id,
+            action: 'FOTO',
+            before: oldKey ? { sheetPhotoKey: oldKey } : undefined,
+            after: { sheetPhotoKey: newKey },
+            note: 'Foto de planilla / marcador subida',
+          },
+        });
+      });
+    } catch (error) {
+      await this.storage.delete(newKey);
+      throw error;
+    }
+
+    if (oldKey) {
+      await this.storage.delete(oldKey);
+    }
+
+    return {
+      sheetPhotoKey: newKey,
+      sheetPhotoUrl: this.storage.publicUrl(newKey),
+    };
+  }
+
+  async deleteSheetPhoto(matchId: number, user: AuthUser) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: { id: true, sheetPhotoKey: true },
+    });
+    if (!match) {
+      throw new NotFoundException({
+        code: ErrorCode.NOT_FOUND,
+        message: `No existe una partida con id ${matchId}.`,
+      });
+    }
+    if (!match.sheetPhotoKey) return { ok: true };
+
+    const oldKey = match.sheetPhotoKey;
+    await this.prisma.$transaction(async (tx) => {
+      await tx.match.update({
+        where: { id: matchId },
+        data: { sheetPhotoKey: null },
+      });
+      await tx.matchResultLog.create({
+        data: {
+          matchId,
+          userId: user.id,
+          action: 'FOTO',
+          before: { sheetPhotoKey: oldKey },
+          after: { sheetPhotoKey: null },
+          note: 'Foto de planilla eliminada',
+        },
+      });
+    });
+
+    await this.storage.delete(oldKey);
     return { ok: true };
   }
 
