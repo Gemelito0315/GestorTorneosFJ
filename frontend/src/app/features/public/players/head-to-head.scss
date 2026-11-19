@@ -1,15 +1,5 @@
 @use 'tokens';
 
-.back {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-1);
-  margin-bottom: var(--space-4);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--color-ink-soft);
-  text-decoration: none;
-}
 
 .duel {
   display: grid;

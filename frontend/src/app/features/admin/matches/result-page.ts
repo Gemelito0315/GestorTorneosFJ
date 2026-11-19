@@ -14,17 +14,18 @@ import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { ADMIN_MATCHES_URL, MatchesApi } from '../../matches/matches-api';
 import { LOG_ACTION_LABELS, OUTCOME_LABELS, formatAverage, formatDateTime } from '../../matches/match-format';
 import { type ResultField, type ResultInput, type Side, evaluateResult } from '../../matches/result-rules';
+import { SheetPhotoField } from './sheet-photo-field';
 
 type NumberField = 'caromsA' | 'caromsB' | 'innings' | 'highRunA' | 'highRunB' | 'tiebreakA' | 'tiebreakB';
 
 /**
- * Carga / corrección del resultado de una partida (ADMIN+).
- * Diseño profesional de consola de mesa con validación en vivo, promedio dinámico,
- * soporte de subida de foto de la planilla / marcador, W.O. y anulación.
+ * Carga / corrección del resultado de una partida (ADMIN+). Pensada para el celular en la mesa:
+ * números grandes con botones −/+, validación en vivo con las mismas reglas que el backend
+ * (result-rules.ts), ganador y promedio al instante, foto de la planilla (privada), W.O. y anulación.
  */
 @Component({
   selector: 'app-result-page',
-  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PlayerAvatar],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PlayerAvatar, SheetPhotoField],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './result-page.html',
   styleUrl: './result-page.scss',
@@ -61,22 +62,13 @@ export class ResultPage {
   protected readonly woSide = signal<Side>('A');
   protected readonly note = signal('');
 
-  // Foto de planilla / acta
-  protected readonly selectedPhotoFile = signal<File | null>(null);
-  protected readonly photoPreviewUrl = signal<string | null>(null);
-  protected readonly photoModalOpen = signal(false);
-  protected readonly photoDeleted = signal(false);
-
-  protected readonly currentPhotoUrl = computed(() => {
-    if (this.photoPreviewUrl()) return this.photoPreviewUrl();
-    if (this.photoDeleted()) return null;
-    return this.match()?.result?.sheetPhotoUrl ?? null;
-  });
+  // Foto de la planilla (privada): elegida / quitada en <app-sheet-photo-field>, se envía al guardar
+  protected readonly photoFile = signal<File | null>(null);
+  protected readonly photoRemoved = signal(false);
 
   protected readonly outcomeLabels = OUTCOME_LABELS;
   protected readonly logLabels = LOG_ACTION_LABELS;
   protected readonly when = formatDateTime;
-  protected readonly avg = formatAverage;
 
   protected readonly backUrl = computed(() => {
     const v = this.volver();
@@ -110,21 +102,9 @@ export class ResultPage {
     return !!this.evaluation()?.needsTiebreak || v.tiebreakA != null || v.tiebreakB != null;
   });
 
-  /** Promedio calculado en vivo para jugador A */
-  protected readonly avgA = computed(() => {
-    const c = this.values().caromsA;
-    const inn = this.values().innings;
-    if (c == null || !inn || inn <= 0) return null;
-    return (c / inn).toFixed(3);
-  });
-
-  /** Promedio calculado en vivo para jugador B */
-  protected readonly avgB = computed(() => {
-    const c = this.values().caromsB;
-    const inn = this.values().innings;
-    if (c == null || !inn || inn <= 0) return null;
-    return (c / inn).toFixed(3);
-  });
+  /** Promedio en vivo de cada jugador (carambolas reales ÷ entradas; la ventaja no cuenta): "0,750". */
+  protected readonly avgA = computed(() => formatAverage(this.values().caromsA ?? null, this.values().innings ?? null));
+  protected readonly avgB = computed(() => formatAverage(this.values().caromsB ?? null, this.values().innings ?? null));
 
   /** Texto del resultado en vivo: "Gana José Pérez (llegó a su distancia)". */
   protected readonly summary = computed(() => {
@@ -155,12 +135,8 @@ export class ResultPage {
           tiebreakA: played ? r.tiebreakA : null,
           tiebreakB: played ? r.tiebreakB : null,
         });
-        this.selectedPhotoFile.set(null);
-        if (this.photoPreviewUrl()) {
-          URL.revokeObjectURL(this.photoPreviewUrl()!);
-          this.photoPreviewUrl.set(null);
-        }
-        this.photoDeleted.set(false);
+        this.photoFile.set(null);
+        this.photoRemoved.set(false);
         this.submitted.set(false);
       });
     });
@@ -193,40 +169,6 @@ export class ResultPage {
     if (r) this.form.controls[side === 'A' ? 'caromsA' : 'caromsB'].setValue(side === 'A' ? r.targetA : r.targetB);
   }
 
-  protected onPhotoSelected(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
-
-    if (!file.type.match(/^image\/(jpeg|png|webp)$/i)) {
-      this.toast.error('Formato no válido. Usa una foto JPG, PNG o WEBP.');
-      input.value = '';
-      return;
-    }
-
-    if (file.size > 5 * 1024 * 1024) {
-      this.toast.error('La foto supera el tamaño máximo de 5 MB.');
-      input.value = '';
-      return;
-    }
-
-    this.selectedPhotoFile.set(file);
-    if (this.photoPreviewUrl()) {
-      URL.revokeObjectURL(this.photoPreviewUrl()!);
-    }
-    this.photoPreviewUrl.set(URL.createObjectURL(file));
-    this.photoDeleted.set(false);
-  }
-
-  protected removePhoto() {
-    this.selectedPhotoFile.set(null);
-    if (this.photoPreviewUrl()) {
-      URL.revokeObjectURL(this.photoPreviewUrl()!);
-      this.photoPreviewUrl.set(null);
-    }
-    this.photoDeleted.set(true);
-  }
-
   protected async save() {
     this.submitted.set(true);
     const e = this.evaluation();
@@ -237,20 +179,9 @@ export class ResultPage {
 
     this.busy.set(true);
     try {
-      await this.api.saveResult(this.match()!.id, this.input(), this.match()!.updatedAt);
-
-      if (this.selectedPhotoFile()) {
-        try {
-          await this.api.uploadSheetPhoto(this.match()!.id, this.selectedPhotoFile()!);
-        } catch {
-          this.toast.error('El resultado se guardó, pero no se pudo subir la foto de la planilla.');
-        }
-      } else if (this.photoDeleted() && this.match()?.result?.sheetPhotoUrl) {
-        try {
-          await this.api.deleteSheetPhoto(this.match()!.id);
-        } catch { }
-      }
-
+      const id = this.match()!.id;
+      await this.api.saveResult(id, this.input(), this.match()!.updatedAt);
+      await this.savePhoto(id);
       this.toast.success(this.isCorrection() ? 'Resultado corregido.' : 'Resultado guardado.');
       await this.router.navigateByUrl(this.backUrl());
     } catch (err) {
@@ -285,6 +216,18 @@ export class ResultPage {
     this.note.set('');
     this.woSide.set('A');
     (kind === 'wo' ? this.woOpen : this.annulOpen).set(true);
+  }
+
+  /** Sube o quita la foto de la planilla. El resultado ya quedó guardado: un error aquí solo se avisa. */
+  private async savePhoto(matchId: number) {
+    const file = this.photoFile();
+    try {
+      if (file) await this.api.uploadSheetPhoto(matchId, file);
+      else if (this.photoRemoved()) await this.api.deleteSheetPhoto(matchId);
+    } catch (err) {
+      const what = file ? 'subir' : 'quitar';
+      this.toast.error(`El resultado se guardó, pero no se pudo ${what} la foto de la planilla: ${toFriendlyError(err).message}`);
+    }
   }
 
   private input(): ResultInput {
