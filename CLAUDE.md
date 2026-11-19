@@ -157,6 +157,9 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - **Advantage** of each player = (the higher distance of the two in that match) − (their own distance). Example: A plays to 20 and B to 15 → B starts with +5, A with 0.
   - **Score** = real caroms + advantage.
   - The first to reach **their own** distance wins. If the innings limit is reached and nobody got there, the higher score wins (A 16, B 12 → A = 16, B = 12 + 5 = 17 → B wins). Equal scores = draw, or a mandatory tiebreak if the phase does not allow draws.
+  - **White ball and equalizing inning (contrasalida)**: every result records who broke with the white ball (`Match.breakSide`). If the white reaches its distance in its inning n: with `equalizingInning` the yellow plays its inning n too (reaching = draw, 1 point in groups or a tiebreak where draws are not allowed); without it the yellow ends with n − 1 innings. If the yellow reaches first, both have n innings. If nobody reaches, both played the limit. The advantage also counts in the equalizing inning, never in stats.
+  - `equalizingInning` lives in the phase rules (`RulesOverride`). Phases stored before it existed have no value: always read it with `hasEqualizingInning(rules, phase.type)` (default: yes in GRUPOS/TODOS_CONTRA_TODOS, no in ELIMINACION). `matchContext()` takes it as its 4th argument.
+  - Innings are **per player** (`inningsA/B`) and so is the inning of the high run (`highRunInningA/B`, required when the high run is > 0, between 1 and that player's innings). Averages and the minimum high run (`ceil(caroms / own innings)`) use each player's own innings.
   - The advantage **never** counts for stats: average, high run, caroms for/against and carom difference use real caroms only.
   - The UI shows the score with the advantage apart, e.g. "12 (+5) = 17", and the result form shows each player's advantage.
 - **Pure engine:**
@@ -223,7 +226,7 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
       - the "listas para llamar" queue;
       - it reads the panel detail (`/admin/tournaments/:id`).
     - `admin/matches/matches-page` (`/admin/torneos/:id/partidas`): filters as query params `fase/grupo/estado/mesa`, schedule (with venue when the tournament has venues), live, manual tie order.
-    - `admin/matches/result-page` (`/admin/partidas/:id?volver=`): mobile result form. The sheet photo lives in `SheetPhotoField` and is uploaded after the result is saved; a photo error is shown, never swallowed.
+    - `admin/matches/result-page` (`/admin/partidas/:id?volver=`): mobile result form. It asks who broke with the white ball, then each player's caroms, innings, high run and its inning (one `#sidePanel` template for both sides); it fills the yellow's innings from the white's (`expectedYellowInnings`) and shows the phase's equalizing-inning rule. The sheet photo lives in `SheetPhotoField` and is uploaded after the result is saved; a photo error is shown, never swallowed.
   - The public tournament detail reloads every 60 s in the browser while EN_CURSO.
 
 ### Player stats (`src/stats/`)
@@ -232,7 +235,8 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 - **One definition of what counts:** `playerMatchRows()` in `player-match-rows.ts` is a SQL subquery with one row per player and match. Every stats query (profile, history, head-to-head, ranking) builds on it, so the numbers match everywhere. It mirrors `computeStats()` in `standings.ts`:
   - only `FINALIZADA` matches with both players, in public tournaments (not BORRADOR);
   - result G/E/P like the standings: a draw is `NORMAL` without a winner, and anything else without a win is a loss;
-  - `withStats` (caroms, innings, average, high run) is only `NORMAL` with numbers. W.O. and withdrawals count for played/won/lost only;
+  - `withStats` (caroms, innings, average, high run) is only `NORMAL` with numbers and **own innings > 0** (a yellow that never got to play, with 0 innings, has no numbers). W.O. and withdrawals count for played/won/lost only;
+  - `innings` and `highRunInning` in the subquery are that player's own (`inningsA/B`, `highRunInningA/B`);
   - `caromsA/B` are real caroms, so the handicap advantage never enters, and `tiebreakA/B` are never summed.
 
   If you change what counts, change `playerMatchRows()` and `computeStats()` together. The e2e test `test/stats.e2e-spec.ts` checks that per-phase stats equal the standings rows.
@@ -259,7 +263,7 @@ Tables are mapped to snake_case plurals (`@@map`), but **columns stay camelCase*
 - When `prisma migrate dev` proposes DROP+ADD for a rename, use `--create-only` and hand-edit the SQL (`RENAME COLUMN`, backfill, then `SET NOT NULL`). Then check that `prisma migrate diff --from-config-datasource --to-schema prisma/schema.prisma --script` is empty.
 - `Tournament` → `TournamentPlayer` (enrollment; holds per-tournament `seed` and `targetPoints` handicap, plus the precalculated `placement`/`placementRank`) → `GroupPlayer` (group membership).
 - `Tournament` → `Phase` (ordered by `order`, typed `GRUPOS | TODOS_CONTRA_TODOS | ELIMINACION`) → `Group` → `Match`.
-- `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished `NORMAL` match means a draw. Results also carry `outcome`, `isAutomatic`, `tiebreakA/B`, `startedAt`, and an audit trail in `MatchResultLog`. Manual tie orders live in `StandingTiebreak`.
+- `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished `NORMAL` match means a draw. Results also carry `breakSide` (who broke with the white ball; null on results entered before it existed), per-player `inningsA/B` and `highRunInningA/B`, `outcome`, `isAutomatic`, `tiebreakA/B`, `startedAt`, and an audit trail in `MatchResultLog`. Manual tie orders live in `StandingTiebreak`. (The old shared `innings` column was copied to both sides and dropped in migration `resultados_por_jugador`.)
 - Media and venues: `Tournament.coverPhotoKey` (public cover), `Tournament.venues` (Json), `Match.venueName`, `Match.sheetPhotoKey` (private sheet photo). `MatchLogAction` includes `FOTO`.
 - Match origins: `MatchSlot` (one per side, unique `[matchId, side]`) with `sourceType` PLAYER | GROUP_POSITION | STANDING | QUALIFIER | MATCH_WINNER | MATCH_LOSER and a display `label`. To find where a match's winner goes, query the slots with `sourceMatchId = match.id`. (This replaced the old `nextMatchId`/`nextMatchSlot`.)
 - `TournamentStatus`: BORRADOR (private) → PROGRAMADO (published, "Próximos") → EN_CURSO → FINALIZADO. `Phase.settings` stores the resolved rules plus qualification/bracket metadata.
@@ -333,10 +337,15 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
     - `.back` (the "Volver" link);
     - `.num-stepper` / `.num-stepper-field` (the −/+ number control). The wizard already uses `.stepper` for its steps, so do not reuse that name;
     - `.savebar` (sticky glass action bar);
-    - `.live-dot`, `.text-danger`.
+    - `.live-dot`, `.text-danger`;
+    - `.ball` / `.ball--yellow` / `.ball-chip` (white and yellow ball markers), `.choice` + `.choice__text` (a radio inside a card-like label; `.is-checked` when selected), `.stat-bubble` (small label + number).
   - **Style budget:** a component stylesheet warns at 6 kB and **fails the production build at 8 kB**. When a page grows, extract subcomponents or move reusable patterns to `_components.scss`.
   - **No literal colors** in components: use the tokens (`--color-teal-soft`, `--color-danger-bg`, `--color-surface-alt`…). A token that does not exist, like `--color-primary`, silently falls back to whatever value is written next to it.
 - **Modals:** project buttons with `<div modal-actions>…</div>`.
+
+## Plan in progress
+
+**[docs/plan-torneos-grandes.md](docs/plan-torneos-grandes.md)** is the plan currently being implemented (approved by the owner): shifts (turnos) with check-in, global group numbering, variable qualification with an automatic adjustment round, white/yellow ball with optional equalizing inning (contrasalida), per-player innings and high-run inning, all with handicap. It is split into PRs; read it before touching results, standings, fixtures or enrollments, and mark each PR as complete in that file when it is finished.
 
 ## Future improvements (agreed with the owner)
 

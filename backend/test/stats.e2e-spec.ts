@@ -73,25 +73,41 @@ describe('Estadísticas (e2e)', () => {
   const put = (m: MatchJson, body: object) => auth(http().put(`/api/admin/matches/${m.id}/result`)).send(body).expect(200);
   const run = (caroms: number, innings: number) => Math.min(caroms, Math.ceil(caroms / innings) + 2);
 
-  /** Gana `side` llegando a SU distancia; el otro hace 10. */
-  const win = (m: MatchJson, side: 'A' | 'B') => {
+  /**
+   * Gana `side` llegando a SU distancia en 25 entradas; el otro hace 10.
+   * Por defecto el ganador es la amarilla (los dos juegan 25 entradas). Con `whiteWins` sale con la blanca y,
+   * en una fase sin contrasalida (eliminación), el perdedor termina con 24 entradas.
+   */
+  const win = (m: MatchJson, side: 'A' | 'B', o: { whiteWins?: boolean } = {}) => {
     const [a, b] = [m.a.player!.id, m.b.player!.id];
     const caromsA = side === 'A' ? target(a) : 10;
     const caromsB = side === 'B' ? target(b) : 10;
-    return put(m, { caromsA, caromsB, innings: 25, highRunA: run(caromsA, 25), highRunB: run(caromsB, 25) });
+    const other = side === 'A' ? 'B' : 'A';
+    const loserInnings = o.whiteWins ? 24 : 25;
+    const inningsA = side === 'A' ? 25 : loserInnings;
+    const inningsB = side === 'B' ? 25 : loserInnings;
+    return put(m, {
+      breakSide: o.whiteWins ? side : other,
+      caromsA, caromsB, inningsA, inningsB,
+      highRunA: run(caromsA, inningsA), highRunB: run(caromsB, inningsB), highRunInningA: 3, highRunInningB: 5,
+    });
   };
-  /** Los dos llegan a su distancia (entrada de igualación) → empate. */
+  /** La blanca (A) llega a su distancia y la amarilla iguala en la contrasalida → empate. */
   const draw = (m: MatchJson) => {
     const [a, b] = [target(m.a.player!.id), target(m.b.player!.id)];
-    return put(m, { caromsA: a, caromsB: b, innings: 30, highRunA: run(a, 30), highRunB: run(b, 30) });
+    return put(m, {
+      breakSide: 'A', caromsA: a, caromsB: b, inningsA: 30, inningsB: 30,
+      highRunA: run(a, 30), highRunB: run(b, 30), highRunInningA: 1, highRunInningB: 30,
+    });
   };
   /** Igualados en puntaje (con la ventaja) al límite de 40 entradas; desempate 2-1 para A. */
   const tieWithTiebreak = (m: MatchJson) => {
-    const adv = advantages(matchContext({ distance: 20, handicap: true, inningsLimit: 40, allowDraws: false }, target(m.a.player!.id), target(m.b.player!.id)));
+    const adv = advantages(matchContext({ distance: 20, handicap: true, inningsLimit: 40, allowDraws: false }, target(m.a.player!.id), target(m.b.player!.id), false));
     const caromsA = 10;
     const caromsB = caromsA + adv.A - adv.B;
     return put(m, {
-      caromsA, caromsB, innings: 40, highRunA: run(caromsA, 40), highRunB: run(caromsB, 40), tiebreakA: 2, tiebreakB: 1,
+      breakSide: 'A', caromsA, caromsB, inningsA: 40, inningsB: 40,
+      highRunA: run(caromsA, 40), highRunB: run(caromsB, 40), highRunInningA: 40, highRunInningB: 2, tiebreakA: 2, tiebreakB: 1,
     });
   };
 
@@ -162,7 +178,7 @@ describe('Estadísticas (e2e)', () => {
     await tieWithTiebreak(semis[0]);
     await win(semis[1], 'A');
     const final = (await allMatches()).find((m) => m.groupId === null && m.round === 2)!;
-    await win(final, 'B');
+    await win(final, 'B', { whiteWins: true }); // sin contrasalida: A (amarilla) queda con 24 entradas
     championId = final.b.player!.id;
   });
 
@@ -297,7 +313,8 @@ describe('Estadísticas (e2e)', () => {
     expect(h2h.b.stats.won).toBe(h2h.a.stats.lost);
     expect(h2h.a.stats.drawn).toBe(h2h.draws);
     expect(h2h.a.stats.caroms).toBe(h2h.b.stats.caromsAgainst);
-    expect(h2h.a.stats.innings).toBe(h2h.b.stats.innings);
+    // Entradas por jugador: en la final B salió con la blanca y llegó, y A (sin contrasalida) jugó una menos
+    expect(h2h.a.stats.innings).toBe(h2h.b.stats.innings - 1);
     expect(h2h.b.stats.won).toBeGreaterThanOrEqual(1); // b ganó la final
     const list = await history(a, `&opponentId=${b}`);
     expect(list.total).toBe(h2h.played);

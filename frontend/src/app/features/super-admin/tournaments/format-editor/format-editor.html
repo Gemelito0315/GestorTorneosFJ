@@ -214,6 +214,17 @@
             } @else {
               <p class="form-hint full">En una eliminación nunca hay empate.</p>
             }
+            <label class="form-field">
+              <span class="form-label">Contrasalida</span>
+              <select class="form-control"
+                      (change)="setOverride(i, 'equalizingInning', $any($event.target).value === '' ? undefined : $any($event.target).value === 'true')">
+                <option value="" [selected]="phase.overrides?.equalizingInning === undefined">
+                  Por defecto ({{ phase.type === 'ELIMINACION' ? 'no' : 'sí' }})
+                </option>
+                <option value="true" [selected]="phase.overrides?.equalizingInning === true">Sí: la amarilla puede igualar</option>
+                <option value="false" [selected]="phase.overrides?.equalizingInning === false">No: la amarilla queda con una entrada menos</option>
+              </select>
+            </label>
           </div>
         </details>
 

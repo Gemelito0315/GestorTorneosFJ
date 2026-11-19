@@ -24,7 +24,9 @@ export interface StandingMatch {
   winnerId: number | null;
   caromsA: number | null;
   caromsB: number | null;
-  innings: number | null;
+  /** Entradas de cada jugador (sin contrasalida la amarilla puede tener una menos). */
+  inningsA: number | null;
+  inningsB: number | null;
   highRunA: number | null;
   highRunB: number | null;
 }
@@ -132,11 +134,13 @@ export function computeStats(playerId: number, matches: readonly StandingMatch[]
       s.lost++;
       s.points += points.loss;
     }
-    if (m.outcome === 'NORMAL' && m.caromsA !== null && m.caromsB !== null && m.innings !== null) {
+    // Mismo criterio que playerMatchRows() ("withStats"): NORMAL, con números y con entradas propias
+    const ownInnings = isA ? m.inningsA : m.inningsB;
+    if (m.outcome === 'NORMAL' && m.caromsA !== null && m.caromsB !== null && ownInnings !== null && ownInnings > 0) {
       s.playedWithStats++;
       s.caromsFor += isA ? m.caromsA : m.caromsB;
       s.caromsAgainst += isA ? m.caromsB : m.caromsA;
-      s.innings += m.innings;
+      s.innings += ownInnings;
       s.highRun = Math.max(s.highRun, (isA ? m.highRunA : m.highRunB) ?? 0);
     }
   }

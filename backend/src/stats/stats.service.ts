@@ -16,7 +16,7 @@ import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import type { PhaseSettings } from '../tournaments/engine/build-fixture.js';
-import { advantages, matchContext } from '../tournaments/engine/match-result.js';
+import { advantages, targetFor } from '../tournaments/engine/match-result.js';
 import type { Placement } from '../tournaments/engine/placement.js';
 import { dateOnly, toPublicPlayer } from '../tournaments/tournament-views.js';
 import type {
@@ -232,7 +232,7 @@ export class StatsService {
     return {
       items: items.map((r): HistoryItemDto => {
         const rules = (r.settings as unknown as PhaseSettings).rules;
-        const adv = advantages(matchContext(rules, r.ownTarget, r.oppTarget));
+        const adv = advantages({ targetA: targetFor(rules, r.ownTarget), targetB: targetFor(rules, r.oppTarget) });
         const ending = r.outcome !== 'NORMAL' ? r.outcome : r.tiebreakFor !== null ? 'DESEMPATE' : 'NORMAL';
         return {
           matchId: r.matchId,

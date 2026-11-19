@@ -84,6 +84,11 @@ export class RulesDto {
   @ApiProperty({ description: 'Distancia propia por jugador (TournamentPlayer.targetPoints)' })
   @IsBoolean({ message: 'handicap debe ser true o false' })
   handicap: boolean;
+
+  @ApiPropertyOptional({ description: 'Contrasalida: si la blanca llega, la amarilla tiene una última entrada para igualar. Sin valor: sí en grupos y liga, no en eliminación' })
+  @IsOptional()
+  @IsBoolean({ message: 'equalizingInning debe ser true o false' })
+  equalizingInning?: boolean;
 }
 
 /** Lo que una fase puede sobrescribir (el hándicap es solo general). */
@@ -108,6 +113,11 @@ export class RulesOverrideDto {
   @IsOptional()
   @apply(...tiebreakerRules)
   tiebreakers?: Tiebreaker[];
+
+  @ApiPropertyOptional({ description: 'Contrasalida: si la blanca llega, la amarilla tiene una última entrada para igualar. Sin valor: sí en grupos y liga, no en eliminación' })
+  @IsOptional()
+  @IsBoolean({ message: 'equalizingInning debe ser true o false' })
+  equalizingInning?: boolean;
 }
 
 export class GroupSizingDto {

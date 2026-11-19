@@ -247,8 +247,9 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
 
 - **Programar** (torneo PROGRAMADO o EN CURSO): fecha/hora (hora de Colombia) y mesa.
 - **En juego** (solo EN CURSO): se destaca en la página pública. No se permiten dos partidas en la misma mesa ni un jugador en dos partidas a la vez.
-- **Cargar resultado** (solo EN CURSO): carambolas, entradas y mayor serie de cada jugador. Se valida en vivo y **el ganador se calcula solo**:
+- **Cargar resultado** (solo EN CURSO): quién salió con la **bola blanca** (lo define el arrime y lo anota el juez), y de cada jugador carambolas, **entradas**, mayor serie y **la entrada en que la hizo**. Se valida en vivo y **el ganador se calcula solo**:
   - Gana el primero que llega a su distancia.
+  - **Contrasalida** (se configura por fase; por defecto sí en grupos y liga, no en eliminación): si la blanca llega, la amarilla tiene una última entrada para igualar; si iguala es empate. Sin contrasalida la amarilla termina con una entrada menos, por eso las entradas se guardan por jugador y los promedios son exactos. El formulario sugiere las entradas de la amarilla.
   - Si se llega al límite de entradas, gana el de mayor puntaje.
   - En eliminación no hay empate: si terminan igualados se cargan **tiros de desempate**, que no cuentan para los promedios.
 - **Hándicap**: ventaja de cada jugador = (distancia más alta de los dos) − (su distancia). Puntaje = carambolas + ventaja; se muestra así: `12 (+5) = 17`. La ventaja nunca cuenta para las estadísticas.

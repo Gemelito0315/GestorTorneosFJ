@@ -42,6 +42,22 @@ export interface Rules {
   tiebreakers: Tiebreaker[];
   /** true = cada jugador puede tener su propia distancia (TournamentPlayer.targetPoints). */
   handicap: boolean;
+  /**
+   * Contrasalida: si la blanca llega a su distancia, la amarilla tiene una última entrada para igualar.
+   * Sin valor = según la fase (sí en grupos y liga, no en eliminación); ver `hasEqualizingInning`.
+   */
+  equalizingInning?: boolean;
+}
+
+/** Contrasalida por defecto según el tipo de fase: sí en grupos y liga, no en eliminación. */
+export const defaultEqualizingInning = (type: PhaseType) => type !== 'ELIMINACION';
+
+/**
+ * ¿La fase tiene contrasalida? Las fases guardadas antes de esta regla no tienen el dato
+ * (Phase.settings.rules): se usa el valor por defecto de su tipo.
+ */
+export function hasEqualizingInning(rules: Partial<Rules>, type: PhaseType): boolean {
+  return rules.equalizingInning ?? defaultEqualizingInning(type);
 }
 
 export type RulesOverride = Partial<Omit<Rules, 'points'>> & { points?: Partial<Points> };
@@ -97,6 +113,7 @@ export function resolveRules(rules: Rules, phase: PhaseConfig): Rules {
     points: { ...rules.points, ...o.points },
     tiebreakers: o.tiebreakers ?? rules.tiebreakers,
     handicap: o.handicap ?? rules.handicap,
+    equalizingInning: o.equalizingInning ?? rules.equalizingInning ?? defaultEqualizingInning(phase.type),
   };
   if (phase.type === 'ELIMINACION') resolved.allowDraws = false;
   return resolved;

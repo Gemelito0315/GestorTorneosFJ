@@ -106,6 +106,8 @@ export interface Rules {
   points: { win: number; draw: number; loss: number };
   tiebreakers: Tiebreaker[];
   handicap: boolean;
+  /** Contrasalida. Sin valor: sí en grupos y liga, no en eliminación (ver `hasEqualizingInning`). */
+  equalizingInning?: boolean;
 }
 
 export type RulesOverride = Partial<Omit<Rules, 'points' | 'handicap'>> & {
@@ -236,9 +238,16 @@ export interface TournamentMatch {
   result: {
     caromsA: number | null;
     caromsB: number | null;
-    innings: number | null;
+    /** Quién salió con la blanca (null = resultado anterior a este dato o sin resultado). */
+    breakSide: 'A' | 'B' | null;
+    /** Entradas de cada jugador (sin contrasalida la amarilla puede tener una menos). */
+    inningsA: number | null;
+    inningsB: number | null;
     highRunA: number | null;
     highRunB: number | null;
+    /** Entrada en que hizo la mayor serie. */
+    highRunInningA: number | null;
+    highRunInningB: number | null;
     tiebreakA: number | null;
     tiebreakB: number | null;
     winnerId: number | null;
@@ -420,6 +429,8 @@ export interface AdminMatchDetail {
     handicap: boolean;
     inningsLimit: number | null;
     allowDraws: boolean;
+    /** Contrasalida: si la blanca llega, la amarilla tiene una última entrada para igualar. */
+    equalizingInning: boolean;
     targetA: number;
     targetB: number;
     advantageA: number;

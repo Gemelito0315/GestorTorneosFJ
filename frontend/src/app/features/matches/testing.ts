@@ -33,7 +33,8 @@ export function makeMatch(over: Partial<TournamentMatch> = {}, result: Partial<T
     b: side(2, 'Martín Gómez'),
     ...over,
     result: {
-      caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null, tiebreakA: null, tiebreakB: null,
+      breakSide: null, caromsA: null, caromsB: null, inningsA: null, inningsB: null,
+      highRunA: null, highRunB: null, highRunInningA: null, highRunInningB: null, tiebreakA: null, tiebreakB: null,
       winnerId: null, winnerSide: null, outcome: null, outcomeNote: null, isAutomatic: false, sheetPhotoUrl: null,
       ...result,
     },
@@ -60,7 +61,7 @@ export function adminMatch(over: Partial<AdminMatchDetail> = {}, rules: Partial<
     group: null,
     match: makeMatch({ groupId: null, roundName: 'Cuartos de final' }),
     rules: {
-      distance: 30, handicap: false, inningsLimit: 50, allowDraws: false,
+      distance: 30, handicap: false, inningsLimit: 50, allowDraws: false, equalizingInning: false,
       targetA: 30, targetB: 30, advantageA: 0, advantageB: 0,
       ...rules,
     },

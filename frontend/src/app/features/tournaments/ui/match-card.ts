@@ -63,7 +63,7 @@ import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../..
       }
       @if (played()) {
         <p class="match__foot numeric">
-          {{ m.result.innings }} entr. · Prom. {{ avg(m.result.caromsA, m.result.innings) }} / {{ avg(m.result.caromsB, m.result.innings) }}
+          {{ inningsText() }} entr. · Prom. {{ avg(m.result.caromsA, m.result.inningsA) }} / {{ avg(m.result.caromsB, m.result.inningsB) }}
           · MS {{ m.result.highRunA }} / {{ m.result.highRunB }}
           @if (m.result.tiebreakA !== null) { · Desempate {{ m.result.tiebreakA }}-{{ m.result.tiebreakB }} }
         </p>
@@ -107,6 +107,11 @@ export class MatchCard {
   protected readonly when = formatDateTime;
   protected readonly avg = formatAverage;
   protected readonly played = computed(() => hasPlayedResult(this.match()));
+  /** Entradas de cada jugador: "25" si son iguales, "25 / 24" si la amarilla jugó una menos (sin contrasalida). */
+  protected readonly inningsText = computed(() => {
+    const { inningsA, inningsB } = this.match().result;
+    return inningsA === inningsB ? `${inningsA}` : `${inningsA} / ${inningsB}`;
+  });
 
   protected readonly sides = computed(() => {
     const m = this.match();

@@ -7,6 +7,7 @@
 import { ErrorCode } from '../common/errors/error-codes.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PhaseSettings } from '../tournaments/engine/build-fixture.js';
+import { hasEqualizingInning } from '../tournaments/engine/config.types.js';
 import { type ResultInput, type Side, evaluateResult, matchContext } from '../tournaments/engine/match-result.js';
 import { playerSetKey } from '../tournaments/engine/standings.js';
 import { computeTournamentState } from '../tournaments/engine/tournament-state.js';
@@ -35,11 +36,13 @@ export class MatchOpError extends Error {
 
 const RESULT_FIELDS = {
   status: true, outcome: true, outcomeNote: true, winnerId: true,
-  caromsA: true, caromsB: true, innings: true, highRunA: true, highRunB: true, tiebreakA: true, tiebreakB: true,
+  breakSide: true, caromsA: true, caromsB: true, inningsA: true, inningsB: true,
+  highRunA: true, highRunB: true, highRunInningA: true, highRunInningB: true, tiebreakA: true, tiebreakB: true,
 } as const;
 
 const CLEAR_RESULT = {
-  caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null,
+  breakSide: null, caromsA: null, caromsB: null, inningsA: null, inningsB: null,
+  highRunA: null, highRunB: null, highRunInningA: null, highRunInningB: null,
   tiebreakA: null, tiebreakB: null, winnerId: null, outcome: null, outcomeNote: null, isAutomatic: false, playedAt: null,
 } as const;
 
@@ -48,7 +51,7 @@ const CLEAR_RESULT = {
 async function loadMatch(tx: Tx, matchId: number) {
   const m = await tx.match.findUnique({
     where: { id: matchId },
-    include: { phase: { select: { id: true, order: true, name: true, settings: true, tournamentId: true, tournament: { select: { status: true, venues: true } } } } },
+    include: { phase: { select: { id: true, order: true, name: true, type: true, settings: true, tournamentId: true, tournament: { select: { status: true, venues: true } } } } },
   });
   if (!m) throw new MatchOpError(404, ErrorCode.NOT_FOUND, `No existe una partida con id ${matchId}.`);
   return m;
@@ -157,7 +160,7 @@ async function contextFor(tx: Tx, m: LoadedMatch) {
     select: { playerId: true, targetPoints: true },
   });
   const own = (id: number | null) => enrollments.find((e) => e.playerId === id)?.targetPoints ?? null;
-  return matchContext(settings.rules, own(m.playerAId), own(m.playerBId));
+  return matchContext(settings.rules, own(m.playerAId), own(m.playerBId), hasEqualizingInning(settings.rules, m.phase.type));
 }
 
 // ─────────────────────────── Programación y estado ───────────────────────────
@@ -256,11 +259,15 @@ export async function saveResult(tx: Tx, matchId: number, input: ResultInput, op
     outcome: 'NORMAL' as const,
     outcomeNote: null,
     isAutomatic: false,
+    breakSide: input.breakSide,
     caromsA: input.caromsA,
     caromsB: input.caromsB,
-    innings: input.innings,
+    inningsA: input.inningsA,
+    inningsB: input.inningsB,
     highRunA: input.highRunA,
     highRunB: input.highRunB,
+    highRunInningA: input.highRunA > 0 ? (input.highRunInningA ?? null) : null,
+    highRunInningB: input.highRunB > 0 ? (input.highRunInningB ?? null) : null,
     tiebreakA: evaluation.decidedBy === 'DESEMPATE' ? input.tiebreakA! : null,
     tiebreakB: evaluation.decidedBy === 'DESEMPATE' ? input.tiebreakB! : null,
     winnerId,

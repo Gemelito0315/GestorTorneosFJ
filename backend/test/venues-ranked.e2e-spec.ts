@@ -51,7 +51,11 @@ describe('Sedes y cuadro RANKED (e2e)', () => {
     const aWins = m.a.player!.id < m.b.player!.id;
     const run = (c: number) => Math.min(c, Math.ceil(c / innings) + 1);
     return auth(http().put(`/api/admin/matches/${m.id}/result`))
-      .send({ caromsA: aWins ? 20 : 10, caromsB: aWins ? 10 : 20, innings, highRunA: run(aWins ? 20 : 10), highRunB: run(aWins ? 10 : 20) })
+      .send({
+        breakSide: aWins ? 'B' : 'A', // gana la amarilla: los dos juegan las mismas entradas
+        caromsA: aWins ? 20 : 10, caromsB: aWins ? 10 : 20, inningsA: innings, inningsB: innings,
+        highRunA: run(aWins ? 20 : 10), highRunB: run(aWins ? 10 : 20), highRunInningA: 1, highRunInningB: 1,
+      })
       .expect(200);
   };
 

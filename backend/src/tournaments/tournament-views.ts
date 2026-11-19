@@ -8,7 +8,7 @@ import type { StorageService } from '../storage/storage.service.js';
 import type { PhaseSettings } from './engine/build-fixture.js';
 import type { TournamentConfig } from './engine/config.types.js';
 import { validateTournamentConfig } from './engine/config-validator.js';
-import { advantages, matchContext } from './engine/match-result.js';
+import { advantages, targetFor } from './engine/match-result.js';
 import { computeOverallStandings, type StandingRow } from './engine/standings.js';
 import { type TournamentState, computeTournamentState } from './engine/tournament-state.js';
 import { toStateInput } from './tournament-sync.js';
@@ -109,9 +109,14 @@ export interface MatchView {
   result: {
     caromsA: number | null;
     caromsB: number | null;
-    innings: number | null;
+    /** Quién salió con la blanca (null = resultado anterior a este dato o sin resultado). */
+    breakSide: 'A' | 'B' | null;
+    inningsA: number | null;
+    inningsB: number | null;
     highRunA: number | null;
     highRunB: number | null;
+    highRunInningA: number | null;
+    highRunInningB: number | null;
     tiebreakA: number | null;
     tiebreakB: number | null;
     winnerId: number | null;
@@ -179,7 +184,10 @@ interface MatchContext {
 function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): MatchView {
   const rules = ctx.settings.rules;
   const known = m.playerAId !== null && m.playerBId !== null;
-  const mc = matchContext(rules, ctx.ownTarget.get(m.playerAId ?? -1), ctx.ownTarget.get(m.playerBId ?? -1));
+  const mc = {
+    targetA: targetFor(rules, ctx.ownTarget.get(m.playerAId ?? -1)),
+    targetB: targetFor(rules, ctx.ownTarget.get(m.playerBId ?? -1)),
+  };
   const adv = advantages(mc);
   const side = (s: 'A' | 'B'): MatchSideView => {
     const slot = m.slots.find((x) => x.side === s);
@@ -216,9 +224,13 @@ function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): M
     result: {
       caromsA: m.caromsA,
       caromsB: m.caromsB,
-      innings: m.innings,
+      breakSide: m.breakSide,
+      inningsA: m.inningsA,
+      inningsB: m.inningsB,
       highRunA: m.highRunA,
       highRunB: m.highRunB,
+      highRunInningA: m.highRunInningA,
+      highRunInningB: m.highRunInningB,
       tiebreakA: m.tiebreakA,
       tiebreakB: m.tiebreakB,
       winnerId: m.winnerId,
