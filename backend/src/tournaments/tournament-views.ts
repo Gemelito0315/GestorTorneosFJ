@@ -9,7 +9,7 @@ import type { PhaseSettings } from './engine/build-fixture.js';
 import type { TournamentConfig } from './engine/config.types.js';
 import { validateTournamentConfig } from './engine/config-validator.js';
 import { advantages, matchContext } from './engine/match-result.js';
-import { computeOverallStandings, manualOrderLookup, type StandingRow } from './engine/standings.js';
+import { computeOverallStandings, type StandingRow } from './engine/standings.js';
 import { type TournamentState, computeTournamentState } from './engine/tournament-state.js';
 import { toStateInput } from './tournament-sync.js';
 import {
@@ -295,14 +295,12 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
               })),
               standings: st.groups.get(g.id) ?? { rows: [], complete: false, ties: [] },
             })),
+            tiebreakers: settings.rules.tiebreakers,
             qualification,
-            manual: (ids) =>
-              manualOrderLookup(
-                t.phases
-                  .flatMap((p) => p.tiebreaks)
-                  .filter((tb) => tb.phaseId === phase.id && tb.groupId === null)
-                  .map((tb) => tb.playerIds),
-              )(ids),
+            // La siembra "Clasificado nº k" solo existe si un cuadro RANKED toma clasificados de esta fase
+            showSeed: t.phases.some((p) =>
+              p.matches.some((m) => m.slots.some((sl) => sl.sourceType === 'QUALIFIER' && sl.sourcePhaseId === phase.id)),
+            ),
           }).map((row) => ({
             ...row,
             player: playerViews.get(row.playerId) ?? {
