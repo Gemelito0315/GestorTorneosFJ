@@ -1,27 +1,12 @@
 import { httpResource } from '@angular/common/http';
-import {
-  ChangeDetectionStrategy,
-  Component,
-  computed,
-  effect,
-  inject,
-  linkedSignal,
-  signal,
-} from '@angular/core';
-import { Router, RouterLink } from '@angular/router';
+import { ChangeDetectionStrategy, Component, computed, effect, inject, signal } from '@angular/core';
+import { RouterLink } from '@angular/router';
 import { toFriendlyError } from '../../../core/api/api-error';
-import type {
-  AdminTournamentDetail,
-  Page,
-  TournamentDetail,
-  TournamentMatch,
-  TournamentSummary,
-  TournamentVenue,
-} from '../../../core/api/api.types';
+import type { AdminTournamentDetail, Page, TournamentMatch, TournamentSummary } from '../../../core/api/api.types';
 import { AuthService } from '../../../core/auth/auth.service';
 import { ToastService } from '../../../core/ui/toast.service';
-import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
+import { Modal } from '../../../shared/modal/modal';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { MatchesApi } from '../../matches/matches-api';
 import { STATUS_BADGE, STATUS_LABELS, formatDateRange } from '../../tournaments/tournament-labels';
@@ -40,13 +25,12 @@ interface VenueTableGroup {
 
 @Component({
   selector: 'app-admin-dashboard',
-  imports: [RouterLink, Icon, PlayerAvatar],
+  imports: [RouterLink, Icon, Modal, PlayerAvatar],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './admin-dashboard.html',
   styleUrl: './admin-dashboard.scss',
 })
 export class AdminDashboard {
-  private readonly router = inject(Router);
   private readonly toast = inject(ToastService);
   private readonly matchesApi = inject(MatchesApi);
   protected readonly auth = inject(AuthService);
@@ -82,9 +66,10 @@ export class AdminDashboard {
   }
 
   // ── Detalle del torneo seleccionado ──
-  protected readonly detailResource = httpResource<TournamentDetail>(() => {
+  /** Detalle del panel (incluye datos privados como la foto de la planilla). */
+  protected readonly detailResource = httpResource<AdminTournamentDetail>(() => {
     const id = this.selectedTournamentId();
-    return id ? `${TOURNAMENTS_URL}/${id}` : undefined;
+    return id ? `${ADMIN_TOURNAMENTS_URL}/${id}` : undefined;
   });
 
   protected readonly tournament = computed(() => {
@@ -140,7 +125,8 @@ export class AdminDashboard {
           const match = live.find(
             (m) =>
               m.tableNumber === i &&
-              (m.venueName === v.name || (!m.venueName && venues.length === 1)),
+              // Misma regla que el backend: sede sin distinguir mayúsculas; sin sede = la única sede
+              (m.venueName ? m.venueName.toLocaleLowerCase('es') === v.name.toLocaleLowerCase('es') : venues.length === 1),
           ) ?? null;
           slots.push({ tableNumber: i, venueName: v.name, match });
         }
@@ -153,7 +139,7 @@ export class AdminDashboard {
     const slots: TableSlot[] = [];
     for (let i = 1; i <= maxTable; i++) {
       const match = live.find((m) => m.tableNumber === i) ?? null;
-      slots.push({ tableNumber: i, venueName: t.venue, match });
+      slots.push({ tableNumber: i, venueName: null, match }); // sin sedes configuradas la mesa no lleva sede
     }
     return [{ venueName: t.venue ?? 'Sede Principal', tables: slots }];
   });
@@ -173,13 +159,24 @@ export class AdminDashboard {
     if (id) this.selectedTournamentId.set(id);
   }
 
-  protected async setMatchInPlay(matchId: number, tableNumber?: number, venueName?: string | null) {
+  /** Partida elegida para una mesa libre: se confirma antes de ponerla en juego. */
+  protected readonly pendingCall = signal<{ match: TournamentMatch; tableNumber: number; venueName: string | null } | null>(null);
+
+  protected askToCall(event: Event, tableNumber: number, venueName: string | null) {
+    const select = event.target as HTMLSelectElement;
+    const match = this.readyToPlayMatches().find((m) => m.id === Number(select.value));
+    select.value = '';
+    if (match) this.pendingCall.set({ match, tableNumber, venueName });
+  }
+
+  protected async confirmCall() {
+    const call = this.pendingCall();
+    if (!call) return;
     this.busy.set(true);
     try {
-      if (tableNumber) {
-        await this.matchesApi.schedule(matchId, { tableNumber, venueName });
-      }
-      await this.matchesApi.setStatus(matchId, 'EN_JUEGO');
+      await this.matchesApi.schedule(call.match.id, { tableNumber: call.tableNumber, venueName: call.venueName });
+      await this.matchesApi.setStatus(call.match.id, 'EN_JUEGO');
+      this.pendingCall.set(null);
       this.toast.success('Partida puesta en juego.');
       this.detailResource.reload();
     } catch (err) {
