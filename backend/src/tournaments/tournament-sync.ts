@@ -126,7 +126,8 @@ export function toStateInput(row: StateRow): StateInput {
         winnerId: m.winnerId,
         caromsA: m.caromsA,
         caromsB: m.caromsB,
-        innings: m.innings,
+        inningsA: m.inningsA,
+        inningsB: m.inningsB,
         highRunA: m.highRunA,
         highRunB: m.highRunB,
         slots: m.slots.map((s) => ({
@@ -185,7 +186,8 @@ export async function syncTournament(tx: Tx, tournamentId: number): Promise<Sync
     if (c.result === 'SET_AUTO') {
       Object.assign(data, {
         status: 'FINALIZADA', outcome: c.auto.outcome, outcomeNote: c.auto.note, isAutomatic: true, winnerId: c.winnerId,
-        caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null, tiebreakA: null, tiebreakB: null,
+        caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null,
+        highRunInningA: null, highRunInningB: null, breakSide: null, tiebreakA: null, tiebreakB: null,
         playedAt: current.playedAt ?? now,
       });
     } else if (c.result === 'CLEAR_AUTO') {

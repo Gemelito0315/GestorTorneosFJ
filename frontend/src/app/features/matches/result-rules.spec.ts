@@ -1,14 +1,19 @@
 /**
  * Mismos casos que el backend (engine/results.spec.ts): esta copia valida en vivo el formulario.
  */
-import { type MatchRulesContext, type ResultInput, evaluateResult, matchContext } from './result-rules';
+import { type MatchRulesContext, type ResultInput, evaluateResult, expectedYellowInnings, matchContext } from './result-rules';
 
 const ctx = (over: Partial<MatchRulesContext> = {}): MatchRulesContext => ({
-  targetA: 30, targetB: 30, inningsLimit: 50, allowDraws: true, ...over,
+  targetA: 30, targetB: 30, inningsLimit: 50, allowDraws: true, equalizingInning: true, ...over,
 });
-const res = (over: Partial<ResultInput> = {}): ResultInput => ({
-  caromsA: 30, caromsB: 20, innings: 40, highRunA: 5, highRunB: 4, ...over,
-});
+/** A sale con la blanca y llega a 30 en 40 entradas; B (amarilla) hace 20. */
+const res = (over: Partial<ResultInput> & { innings?: number } = {}): ResultInput => {
+  const { innings, ...rest } = over;
+  return {
+    breakSide: 'A', caromsA: 30, caromsB: 20, inningsA: innings ?? 40, inningsB: innings ?? 40,
+    highRunA: 5, highRunB: 4, highRunInningA: 12, highRunInningB: 7, ...rest,
+  };
+};
 const fields = (r: ReturnType<typeof evaluateResult>) => r.errors.map((e) => e.field);
 
 describe('result-rules (validación en vivo)', () => {
@@ -17,11 +22,28 @@ describe('result-rules (validación en vivo)', () => {
     expect(fields(evaluateResult(res({ caromsA: 31 }), ctx()))).toEqual(['caromsA']);
   });
 
-  it('valida la mayor serie y que la partida haya terminado', () => {
+  it('valida la mayor serie, su entrada y que la partida haya terminado', () => {
     expect(fields(evaluateResult(res({ highRunB: 21 }), ctx()))).toEqual(['highRunB']);
-    expect(fields(evaluateResult(res({ innings: 10, highRunA: 2 }), ctx()))).toEqual(['highRunA']);
+    expect(fields(evaluateResult(res({ innings: 10, highRunA: 2, highRunInningA: 5, highRunInningB: 5 }), ctx()))).toEqual(['highRunA']);
+    expect(fields(evaluateResult(res({ highRunInningA: null }), ctx()))).toEqual(['highRunInningA']);
+    expect(fields(evaluateResult(res({ highRunInningA: 41 }), ctx()))).toEqual(['highRunInningA']);
     expect(fields(evaluateResult(res({ caromsA: 25 }), ctx()))).toEqual(['result']);
-    expect(fields(evaluateResult(res({ innings: 51 }), ctx()))).toContain('innings');
+    expect(fields(evaluateResult(res({ innings: 51 }), ctx()))).toEqual(['inningsA', 'inningsB']);
+  });
+
+  it('contrasalida: con ella la amarilla iguala (empate); sin ella termina con una entrada menos', () => {
+    expect(evaluateResult(res({ caromsB: 30 }), ctx())).toMatchObject({ valid: true, winnerSide: null, decidedBy: 'EMPATE' });
+    expect(fields(evaluateResult(res({ inningsB: 39 }), ctx()))).toEqual(['inningsB']);
+    const noEq = ctx({ equalizingInning: false });
+    expect(evaluateResult(res({ inningsB: 39 }), noEq)).toMatchObject({ valid: true, winnerSide: 'A' });
+    expect(fields(evaluateResult(res(), noEq))).toEqual(['inningsB']);
+    expect(fields(evaluateResult(res({ caromsB: 30, inningsB: 39 }), noEq))).toEqual(['caromsB']);
+  });
+
+  it('sugiere las entradas de la amarilla', () => {
+    expect(expectedYellowInnings(25, true, true)).toBe(25);
+    expect(expectedYellowInnings(25, true, false)).toBe(24);
+    expect(expectedYellowInnings(25, false, false)).toBe(25);
   });
 
   it('límite de entradas: gana quien tiene más; igualados → empate o desempate obligatorio', () => {
@@ -34,10 +56,19 @@ describe('result-rules (validación en vivo)', () => {
   });
 
   it('hándicap: A a 20 y B a 15 → B con +5; al límite A 16 vs B 12 + 5 = 17 gana B; 17 vs 17 empate', () => {
-    const h = (allowDraws = true) => matchContext({ distance: 30, handicap: true, inningsLimit: 50, allowDraws }, 20, 15);
+    const h = (allowDraws = true) => matchContext({ distance: 30, handicap: true, inningsLimit: 50, allowDraws }, 20, 15, true);
     const limit = (caromsA: number, caromsB: number) => res({ caromsA, caromsB, innings: 50, highRunA: 3, highRunB: 2 });
     expect(evaluateResult(limit(16, 12), h())).toMatchObject({ advantageA: 0, advantageB: 5, scoreA: 16, scoreB: 17, winnerSide: 'B' });
     expect(evaluateResult(limit(17, 12), h())).toMatchObject({ valid: true, winnerSide: null, decidedBy: 'EMPATE' });
     expect(evaluateResult(limit(17, 12), h(false))).toMatchObject({ valid: false, needsTiebreak: true });
+  });
+
+  it('contrasalida + hándicap: B (blanca) llega a 15 y A iguala a 20 → empate; sin contrasalida A queda con una entrada menos', () => {
+    const rules = { distance: 20, handicap: true, inningsLimit: 20, allowDraws: true };
+    const draw = { breakSide: 'B' as const, caromsA: 20, caromsB: 15, inningsA: 10, inningsB: 10, highRunA: 4, highRunB: 3, highRunInningA: 2, highRunInningB: 9 };
+    expect(evaluateResult(draw, matchContext(rules, 20, 15, true))).toMatchObject({ valid: true, winnerSide: null, scoreA: 20, scoreB: 20 });
+    const ko = matchContext({ ...rules, allowDraws: false }, 20, 15, false);
+    expect(evaluateResult({ ...draw, caromsA: 18, inningsA: 9 }, ko)).toMatchObject({ valid: true, winnerSide: 'B' });
+    expect(fields(evaluateResult({ ...draw, caromsA: 18 }, ko))).toEqual(['inningsA']);
   });
 });

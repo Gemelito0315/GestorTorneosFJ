@@ -13,15 +13,21 @@ import { Modal } from '../../../shared/modal/modal';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { ADMIN_MATCHES_URL, MatchesApi } from '../../matches/matches-api';
 import { LOG_ACTION_LABELS, OUTCOME_LABELS, formatAverage, formatDateTime } from '../../matches/match-format';
-import { type ResultField, type ResultInput, type Side, evaluateResult } from '../../matches/result-rules';
+import { type ResultField, type ResultInput, type Side, evaluateResult, expectedYellowInnings, otherSide } from '../../matches/result-rules';
 import { SheetPhotoField } from './sheet-photo-field';
 
-type NumberField = 'caromsA' | 'caromsB' | 'innings' | 'highRunA' | 'highRunB' | 'tiebreakA' | 'tiebreakB';
+type NumberField =
+  | 'caromsA' | 'caromsB' | 'inningsA' | 'inningsB' | 'highRunA' | 'highRunB'
+  | 'highRunInningA' | 'highRunInningB' | 'tiebreakA' | 'tiebreakB';
+
+/** Campos que pueden quedar vacíos sin ser un error por sí mismos (el validador dice cuándo hacen falta). */
+const OPTIONAL_FIELDS: readonly ResultField[] = ['tiebreakA', 'tiebreakB', 'highRunInningA', 'highRunInningB'];
 
 /**
  * Carga / corrección del resultado de una partida (ADMIN+). Pensada para el celular en la mesa:
- * números grandes con botones −/+, validación en vivo con las mismas reglas que el backend
- * (result-rules.ts), ganador y promedio al instante, foto de la planilla (privada), W.O. y anulación.
+ * quién salió con la blanca (arrime), números grandes con botones −/+, entradas y mayor serie (con su
+ * entrada) de cada jugador, validación en vivo con las mismas reglas que el backend (result-rules.ts),
+ * ganador y promedio al instante, foto de la planilla (privada), W.O. y anulación.
  */
 @Component({
   selector: 'app-result-page',
@@ -45,15 +51,20 @@ export class ResultPage {
   protected readonly loadError = computed(() => (this.resource.error() ? toFriendlyError(this.resource.error()) : null));
 
   protected readonly form = this.fb.group({
+    breakSide: this.fb.control<Side | null>(null),
     caromsA: this.fb.control<number | null>(null),
     caromsB: this.fb.control<number | null>(null),
-    innings: this.fb.control<number | null>(null),
+    inningsA: this.fb.control<number | null>(null),
+    inningsB: this.fb.control<number | null>(null),
     highRunA: this.fb.control<number | null>(null),
     highRunB: this.fb.control<number | null>(null),
+    highRunInningA: this.fb.control<number | null>(null),
+    highRunInningB: this.fb.control<number | null>(null),
     tiebreakA: this.fb.control<number | null>(null),
     tiebreakB: this.fb.control<number | null>(null),
   });
-  private readonly values = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
+  protected readonly values = toSignal(this.form.valueChanges, { initialValue: this.form.getRawValue() });
+  protected readonly sides: readonly Side[] = ['A', 'B'];
 
   protected readonly submitted = signal(false);
   protected readonly busy = signal(false);
@@ -85,14 +96,34 @@ export class ResultPage {
   /** Reglas efectivas (con la distancia de cada jugador si hay hándicap). */
   protected readonly ctx = computed(() => {
     const r = this.d()?.rules;
-    return r ? { targetA: r.targetA, targetB: r.targetB, inningsLimit: r.inningsLimit, allowDraws: r.allowDraws } : null;
+    return r
+      ? { targetA: r.targetA, targetB: r.targetB, inningsLimit: r.inningsLimit, allowDraws: r.allowDraws, equalizingInning: r.equalizingInning }
+      : null;
+  });
+
+  /** La amarilla: el que NO salió con la blanca (null mientras no se elija). */
+  protected readonly yellow = computed(() => {
+    const white = this.values().breakSide;
+    return white ? otherSide(white) : null;
+  });
+
+  /** Entradas que le corresponden a la amarilla según lo que hizo la blanca (con o sin contrasalida). */
+  protected readonly suggestedYellowInnings = computed(() => {
+    const v = this.values();
+    const r = this.d()?.rules;
+    const white = v.breakSide;
+    if (!r || !white) return null;
+    const innings = white === 'A' ? v.inningsA : v.inningsB;
+    if (innings == null) return null;
+    const reached = (white === 'A' ? v.caromsA : v.caromsB) === (white === 'A' ? r.targetA : r.targetB);
+    return expectedYellowInnings(innings, reached, r.equalizingInning);
   });
 
   /** Evaluación en vivo: null mientras falten los datos básicos. */
   protected readonly evaluation = computed(() => {
     const v = this.values();
     const ctx = this.ctx();
-    const basics = [v.caromsA, v.caromsB, v.innings, v.highRunA, v.highRunB];
+    const basics = [v.breakSide, v.caromsA, v.caromsB, v.inningsA, v.inningsB, v.highRunA, v.highRunB];
     if (!ctx || basics.some((x) => x === null || x === undefined)) return null;
     return evaluateResult(this.input(), ctx);
   });
@@ -103,8 +134,8 @@ export class ResultPage {
   });
 
   /** Promedio en vivo de cada jugador (carambolas reales ÷ entradas; la ventaja no cuenta): "0,750". */
-  protected readonly avgA = computed(() => formatAverage(this.values().caromsA ?? null, this.values().innings ?? null));
-  protected readonly avgB = computed(() => formatAverage(this.values().caromsB ?? null, this.values().innings ?? null));
+  protected readonly avgA = computed(() => formatAverage(this.values().caromsA ?? null, this.values().inningsA ?? null));
+  protected readonly avgB = computed(() => formatAverage(this.values().caromsB ?? null, this.values().inningsB ?? null));
 
   /** Texto del resultado en vivo: "Gana José Pérez (llegó a su distancia)". */
   protected readonly summary = computed(() => {
@@ -127,11 +158,16 @@ export class ResultPage {
         const r = m.result;
         const played = m.status === 'FINALIZADA' && r.outcome === 'NORMAL';
         this.form.reset({
+          // Un resultado cargado antes de registrar la blanca no la tiene: se pide al corregir
+          breakSide: played ? r.breakSide : null,
           caromsA: played ? r.caromsA : null,
           caromsB: played ? r.caromsB : null,
-          innings: played ? r.innings : null,
+          inningsA: played ? r.inningsA : null,
+          inningsB: played ? r.inningsB : null,
           highRunA: played ? r.highRunA : null,
           highRunB: played ? r.highRunB : null,
+          highRunInningA: played ? r.highRunInningA : null,
+          highRunInningB: played ? r.highRunInningB : null,
           tiebreakA: played ? r.tiebreakA : null,
           tiebreakB: played ? r.tiebreakB : null,
         });
@@ -140,16 +176,29 @@ export class ResultPage {
         this.submitted.set(false);
       });
     });
+
+    // Al cargar las entradas de la blanca, completa las de la amarilla si todavía están vacías
+    effect(() => {
+      const suggested = this.suggestedYellowInnings();
+      const yellow = this.yellow();
+      if (suggested === null || !yellow || !this.canEdit()) return;
+      untracked(() => {
+        const control = this.form.controls[yellow === 'A' ? 'inningsA' : 'inningsB'];
+        if (control.value === null) control.setValue(suggested);
+      });
+    });
   }
 
   /** Errores de un campo: se muestran si tiene valor o si ya se intentó guardar. */
   protected errorsFor(field: ResultField): string[] {
     const e = this.evaluation();
     const v = this.values() as Record<string, number | null | undefined>;
+    const messages = e?.errors.filter((x) => x.field === field).map((x) => x.message) ?? [];
     if (field !== 'result' && v[field] == null) {
-      return this.submitted() && !field.startsWith('tiebreak') ? ['Obligatorio.'] : [];
+      if (OPTIONAL_FIELDS.includes(field)) return this.submitted() ? messages : [];
+      return this.submitted() ? [field === 'breakSide' ? 'Elige quién salió con la blanca.' : 'Obligatorio.'] : [];
     }
-    return e?.errors.filter((x) => x.field === field).map((x) => x.message) ?? [];
+    return messages;
   }
 
   protected ctrl(field: NumberField) {
@@ -163,6 +212,18 @@ export class ResultPage {
     control.markAsDirty();
   }
 
+  protected setBreakSide(side: Side) {
+    this.form.controls.breakSide.setValue(side);
+    this.form.controls.breakSide.markAsDirty();
+  }
+
+  /** Usa las entradas sugeridas para la amarilla. */
+  protected useSuggestedInnings() {
+    const yellow = this.yellow();
+    const suggested = this.suggestedYellowInnings();
+    if (yellow && suggested !== null) this.form.controls[yellow === 'A' ? 'inningsA' : 'inningsB'].setValue(suggested);
+  }
+
   /** El jugador llegó a su distancia: completa las carambolas de un toque. */
   protected fillTarget(side: Side) {
     const r = this.d()?.rules;
@@ -173,7 +234,11 @@ export class ResultPage {
     this.submitted.set(true);
     const e = this.evaluation();
     if (!e?.valid) {
-      this.toast.error(e?.errors[0]?.message ?? 'Completa carambolas, entradas y mayor serie de los dos jugadores.');
+      this.toast.error(
+        this.values().breakSide
+          ? (e?.errors[0]?.message ?? 'Completa carambolas, entradas y mayor serie de los dos jugadores.')
+          : 'Elige quién salió con la bola blanca.',
+      );
       return;
     }
 
@@ -233,11 +298,15 @@ export class ResultPage {
   private input(): ResultInput {
     const v = this.form.getRawValue();
     return {
+      breakSide: v.breakSide!,
       caromsA: v.caromsA!,
       caromsB: v.caromsB!,
-      innings: v.innings!,
+      inningsA: v.inningsA!,
+      inningsB: v.inningsB!,
       highRunA: v.highRunA!,
       highRunB: v.highRunB!,
+      highRunInningA: v.highRunInningA,
+      highRunInningB: v.highRunInningB,
       tiebreakA: v.tiebreakA,
       tiebreakB: v.tiebreakB,
     };

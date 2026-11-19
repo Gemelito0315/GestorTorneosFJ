@@ -19,7 +19,7 @@ const POINTS = { win: 2, draw: 1, loss: 0 };
 
 /** Partida terminada: A hace `ca`, B hace `cb` en `inn` entradas; `w` = ganador (null = empate). */
 const m = (a: number, b: number, w: number | null, ca: number, cb: number, inn = 20, hrA = 4, hrB = 4): StandingMatch => ({
-  playerAId: a, playerBId: b, outcome: 'NORMAL', winnerId: w, caromsA: ca, caromsB: cb, innings: inn, highRunA: hrA, highRunB: hrB,
+  playerAId: a, playerBId: b, outcome: 'NORMAL', winnerId: w, caromsA: ca, caromsB: cb, inningsA: inn, inningsB: inn, highRunA: hrA, highRunB: hrB,
 });
 
 function group(id: number, ids: number[], matches: StandingMatch[], tiebreakers: Tiebreaker[] = ['POINTS', 'GENERAL_AVERAGE']) {

@@ -29,6 +29,66 @@
     </div>
   </ng-template>
 
+  <!-- Panel de un jugador (A o B): carambolas, entradas, mayor serie y su entrada -->
+  <ng-template #sidePanel let-s>
+    @let info = s === 'A' ? match()!.a : match()!.b;
+    @let target = s === 'A' ? d()!.rules.targetA : d()!.rules.targetB;
+    @let adv = s === 'A' ? d()!.rules.advantageA : d()!.rules.advantageB;
+    @let isWin = evaluation()?.valid && evaluation()?.winnerSide === s;
+    @let ball = values().breakSide ? (values().breakSide === s ? 'blanca' : 'amarilla') : null;
+    @let isYellow = yellow() === s;
+    @let inningsValue = s === 'A' ? values().inningsA : values().inningsB;
+    <section class="side-panel" [class.is-winner]="isWin">
+      <header class="side-panel__head">
+        <app-player-avatar [name]="info.label" [photoUrl]="info.player?.photoUrl ?? null" [size]="48" [decorative]="true" />
+        <div class="side-panel__player-info">
+          <div class="side-panel__name-row">
+            <strong class="side-panel__name">{{ info.label }}</strong>
+            @if (isWin) { <span class="badge badge--success">Ganador</span> }
+          </div>
+          <div class="side-panel__badges">
+            @if (ball) {
+              <span class="ball-chip"><span class="ball" [class.ball--yellow]="ball === 'amarilla'" aria-hidden="true"></span>{{ ball === 'blanca' ? 'Blanca' : 'Amarilla' }}</span>
+            }
+            <span class="target-badge">Meta: {{ target }}</span>
+            @if (adv) { <span class="badge badge--success">ventaja +{{ adv }}</span> }
+          </div>
+        </div>
+      </header>
+
+      <div class="side-panel__fields">
+        <div class="field-with-quick">
+          <ng-container *ngTemplateOutlet="stepper; context: { field: 'caroms' + s, label: 'Carambolas' }" />
+          @if (canEdit()) {
+            <button type="button" class="btn btn--secondary btn--sm btn--target-pill" (click)="fillTarget(s)">Llegó a {{ target }}</button>
+          }
+        </div>
+
+        @if (adv && evaluation(); as e) {
+          <p class="side__score numeric">Puntaje: {{ s === 'A' ? form.controls.caromsA.value : form.controls.caromsB.value }} (+{{ adv }}) = {{ s === 'A' ? e.scoreA : e.scoreB }}</p>
+        }
+
+        <div class="side-panel__row-meta">
+          <ng-container *ngTemplateOutlet="stepper; context: { field: 'innings' + s, label: 'Entradas', compact: true }" />
+          <div class="stat-bubble">
+            <span class="stat-bubble__label">Promedio</span>
+            <strong class="stat-bubble__value numeric">{{ s === 'A' ? avgA() : avgB() }}</strong>
+          </div>
+        </div>
+        @if (canEdit() && isYellow && suggestedYellowInnings() !== null && inningsValue !== suggestedYellowInnings()) {
+          <button type="button" class="btn btn--ghost btn--sm" (click)="useSuggestedInnings()">
+            Le corresponden {{ suggestedYellowInnings() }} entradas · usar
+          </button>
+        }
+
+        <div class="side-panel__pair">
+          <ng-container *ngTemplateOutlet="stepper; context: { field: 'highRun' + s, label: 'Mayor serie', compact: true }" />
+          <ng-container *ngTemplateOutlet="stepper; context: { field: 'highRunInning' + s, label: 'En la entrada', compact: true }" />
+        </div>
+      </div>
+    </section>
+  </ng-template>
+
   @if (d(); as d) {
     @let m = d.match;
     <header class="head">
@@ -37,6 +97,7 @@
         <p class="head__rules text-muted">
           A <strong>{{ d.rules.distance }}</strong> carambolas
           @if (d.rules.inningsLimit) { · límite <strong>{{ d.rules.inningsLimit }}</strong> entradas }
+          · {{ d.rules.equalizingInning ? 'con contrasalida' : 'sin contrasalida' }}
           · {{ d.rules.allowDraws ? 'se permite empate' : 'sin empate (desempate obligatorio)' }}
           @if (d.rules.handicap) { · <span class="badge badge--success">con hándicap</span> }
         </p>
@@ -63,68 +124,43 @@
       <app-alert kind="warning">Los resultados se cargan con el torneo en curso.</app-alert>
     } @else if (m.result.outcome === 'WO') {
       <app-alert kind="info">Esta partida está registrada como W.O.{{ m.result.outcomeNote ? ' (' + m.result.outcomeNote + ')' : '' }}. Si se jugó, carga el resultado para reemplazarlo.</app-alert>
+    } @else if (isCorrection() && m.result.outcome === 'NORMAL' && !m.result.breakSide) {
+      <app-alert kind="info">Este resultado se cargó antes de registrar la salida. Para corregirlo, indica quién salió con la blanca.</app-alert>
     }
 
     @if (ready()) {
       <form class="result-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
         <!-- Tablero digital estilo marcador oficial -->
         <div class="scoreboard card">
+          <!-- Salida: la define el arrime y la anota el juez en la planilla -->
+          <fieldset class="break">
+            <legend class="form-label">¿Quién salió con la bola blanca?</legend>
+            <div class="break__options">
+              @for (s of sides; track s) {
+                @let p = s === 'A' ? m.a : m.b;
+                <label class="choice" [class.is-checked]="values().breakSide === s">
+                  <input type="radio" name="breakSide" [checked]="values().breakSide === s" [disabled]="!canEdit() || busy()" (change)="setBreakSide(s)" />
+                  <span class="choice__text">{{ p.label }}</span>
+                </label>
+              }
+            </div>
+            @for (e of errorsFor('breakSide'); track e) { <p class="form-error" role="alert">{{ e }}</p> }
+          </fieldset>
+
           <div class="scoreboard__grid">
-            <!-- JUGADOR A -->
-            @let sideA = m.a;
-            @let targetA = d.rules.targetA;
-            @let advA = d.rules.advantageA;
-            @let isWinA = evaluation()?.valid && evaluation()?.winnerSide === 'A';
-            <section class="side-panel side-panel--a" [class.is-winner]="isWinA">
-              <header class="side-panel__head">
-                <app-player-avatar [name]="sideA.label" [photoUrl]="sideA.player?.photoUrl ?? null" [size]="48" [decorative]="true" />
-                <div class="side-panel__player-info">
-                  <div class="side-panel__name-row">
-                    <strong class="side-panel__name">{{ sideA.label }}</strong>
-                    @if (isWinA) { <span class="badge badge--success">Ganador</span> }
-                  </div>
-                  <div class="side-panel__badges">
-                    <span class="target-badge">Meta: {{ targetA }}</span>
-                    @if (advA) { <span class="badge badge--success">ventaja +{{ advA }}</span> }
-                  </div>
-                </div>
-              </header>
+            <ng-container *ngTemplateOutlet="sidePanel; context: { $implicit: 'A' }" />
 
-              <div class="side-panel__fields">
-                <div class="field-with-quick">
-                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'caromsA', label: 'Carambolas' }" />
-                  @if (canEdit()) {
-                    <button type="button" class="btn btn--secondary btn--sm btn--target-pill" (click)="fillTarget('A')">Llegó a {{ targetA }}</button>
-                  }
-                </div>
-
-                @if (advA && evaluation(); as e) {
-                  <p class="side__score numeric">Puntaje: {{ form.controls.caromsA.value }} (+{{ advA }}) = {{ e.scoreA }}</p>
-                }
-
-                <div class="side-panel__row-meta">
-                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'highRunA', label: 'Mayor serie', compact: true }" />
-                  <div class="stat-bubble">
-                    <span class="stat-bubble__label">Promedio</span>
-                    <strong class="stat-bubble__value numeric">{{ avgA() }}</strong>
-                  </div>
-                </div>
-              </div>
-            </section>
-
-            <!-- CONSOLA CENTRAL (ENTRADAS & ESTADO) -->
+            <!-- CONSOLA CENTRAL (REGLA DE SALIDA & ESTADO) -->
             <section class="center-panel">
               <div class="center-panel__hud">
-                <span class="center-panel__title">Entradas</span>
-                <div class="center-panel__stepper-wrap">
-                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'innings', label: '', compact: true }" />
-                </div>
+                <span class="center-panel__title">{{ d.rules.equalizingInning ? 'Con contrasalida' : 'Sin contrasalida' }}</span>
                 <span class="center-panel__hint text-muted">
-                  @if (d.rules.inningsLimit) {
-                    Límite: {{ d.rules.inningsLimit }} entradas
+                  @if (d.rules.equalizingInning) {
+                    Si la blanca llega, la amarilla tiene una última entrada para igualar.
                   } @else {
-                    Ambos jugadores
+                    Si la blanca llega, la amarilla termina con una entrada menos.
                   }
+                  @if (d.rules.inningsLimit) { Límite: {{ d.rules.inningsLimit }} entradas. }
                 </span>
 
                 <div class="badge summary" [class.badge--success]="evaluation()?.valid" [class.badge--neutral]="!evaluation()?.valid">
@@ -134,47 +170,7 @@
               </div>
             </section>
 
-            <!-- JUGADOR B -->
-            @let sideB = m.b;
-            @let targetB = d.rules.targetB;
-            @let advB = d.rules.advantageB;
-            @let isWinB = evaluation()?.valid && evaluation()?.winnerSide === 'B';
-            <section class="side-panel side-panel--b" [class.is-winner]="isWinB">
-              <header class="side-panel__head">
-                <app-player-avatar [name]="sideB.label" [photoUrl]="sideB.player?.photoUrl ?? null" [size]="48" [decorative]="true" />
-                <div class="side-panel__player-info">
-                  <div class="side-panel__name-row">
-                    <strong class="side-panel__name">{{ sideB.label }}</strong>
-                    @if (isWinB) { <span class="badge badge--success">Ganador</span> }
-                  </div>
-                  <div class="side-panel__badges">
-                    <span class="target-badge">Meta: {{ targetB }}</span>
-                    @if (advB) { <span class="badge badge--success">ventaja +{{ advB }}</span> }
-                  </div>
-                </div>
-              </header>
-
-              <div class="side-panel__fields">
-                <div class="field-with-quick">
-                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'caromsB', label: 'Carambolas' }" />
-                  @if (canEdit()) {
-                    <button type="button" class="btn btn--secondary btn--sm btn--target-pill" (click)="fillTarget('B')">Llegó a {{ targetB }}</button>
-                  }
-                </div>
-
-                @if (advB && evaluation(); as e) {
-                  <p class="side__score numeric">Puntaje: {{ form.controls.caromsB.value }} (+{{ advB }}) = {{ e.scoreB }}</p>
-                }
-
-                <div class="side-panel__row-meta">
-                  <ng-container *ngTemplateOutlet="stepper; context: { field: 'highRunB', label: 'Mayor serie', compact: true }" />
-                  <div class="stat-bubble">
-                    <span class="stat-bubble__label">Promedio</span>
-                    <strong class="stat-bubble__value numeric">{{ avgB() }}</strong>
-                  </div>
-                </div>
-              </div>
-            </section>
+            <ng-container *ngTemplateOutlet="sidePanel; context: { $implicit: 'B' }" />
           </div>
 
           <!-- DESEMPATE (OBLIGATORIO EN ELIMINACIÓN DIRECTA) -->
@@ -252,10 +248,10 @@
       <p>El rival gana sin jugar. No cuenta para promedios ni carambolas.</p>
       <fieldset class="wo">
         <legend class="form-label">¿Quién gana?</legend>
-        @for (s of ['A', 'B']; track s) {
-          <label class="wo__option">
-            <input type="radio" name="wo" [checked]="woSide() === s" (change)="woSide.set($any(s))" />
-            {{ s === 'A' ? m.a.label : m.b.label }}
+        @for (s of sides; track s) {
+          <label class="choice" [class.is-checked]="woSide() === s">
+            <input type="radio" name="wo" [checked]="woSide() === s" (change)="woSide.set(s)" />
+            <span class="choice__text">{{ s === 'A' ? m.a.label : m.b.label }}</span>
           </label>
         }
       </fieldset>

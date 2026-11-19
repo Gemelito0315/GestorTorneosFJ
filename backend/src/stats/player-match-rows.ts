@@ -9,8 +9,10 @@
  *    (no BORRADOR). Las EN_JUEGO no cuentan.
  *  - result: G (ganó) · E (empate = NORMAL sin ganador) · P (cualquier otro caso, incluido un
  *    W.O./retiro sin ganador), igual que la tabla.
- *  - withStats: solo NORMAL con carambolas y entradas cargadas. W.O. y retiros cuentan para
- *    PJ/PG/PP pero NO para carambolas, entradas, promedio ni mayor serie.
+ *  - withStats: solo NORMAL con carambolas y entradas PROPIAS (> 0) cargadas. W.O. y retiros cuentan
+ *    para PJ/PG/PP pero NO para carambolas, entradas, promedio ni mayor serie.
+ *  - innings son las entradas de ESE jugador (sin contrasalida la amarilla puede tener una menos);
+ *    highRunInning = entrada en que hizo su mayor serie.
  *  - caromsA/B son carambolas REALES (la ventaja del hándicap nunca se guarda) y los tiros de
  *    desempate (tiebreakA/B) van aparte: nunca se suman.
  *
@@ -53,7 +55,7 @@ export function playerMatchRows(f: MatchRowFilter = {}): Prisma.Sql {
       m.outcome::text AS outcome,
       m."outcomeNote",
       m."winnerId",
-      (m.outcome = 'NORMAL' AND m."caromsA" IS NOT NULL AND m."caromsB" IS NOT NULL AND m.innings IS NOT NULL AND m.innings > 0) AS "withStats",
+      (m.outcome = 'NORMAL' AND m."caromsA" IS NOT NULL AND m."caromsB" IS NOT NULL AND s.innings IS NOT NULL AND s.innings > 0) AS "withStats",
       CASE
         WHEN m."winnerId" = s."playerId" THEN 'G'
         WHEN m."winnerId" IS NULL AND m.outcome = 'NORMAL' THEN 'E'
@@ -61,17 +63,18 @@ export function playerMatchRows(f: MatchRowFilter = {}): Prisma.Sql {
       END AS result,
       s."caromsFor",
       s."caromsAgainst",
-      m.innings,
+      s.innings,
       s."highRun",
+      s."highRunInning",
       s."tiebreakFor",
       s."tiebreakAgainst"
     FROM matches m
     JOIN phases ph ON ph.id = m."phaseId"
     JOIN tournaments t ON t.id = ph."tournamentId"
     CROSS JOIN LATERAL (VALUES
-      ('A', m."playerAId", m."playerBId", m."caromsA", m."caromsB", m."highRunA", m."tiebreakA", m."tiebreakB"),
-      ('B', m."playerBId", m."playerAId", m."caromsB", m."caromsA", m."highRunB", m."tiebreakB", m."tiebreakA")
-    ) AS s(side, "playerId", "opponentId", "caromsFor", "caromsAgainst", "highRun", "tiebreakFor", "tiebreakAgainst")
+      ('A', m."playerAId", m."playerBId", m."caromsA", m."caromsB", m."inningsA", m."highRunA", m."highRunInningA", m."tiebreakA", m."tiebreakB"),
+      ('B', m."playerBId", m."playerAId", m."caromsB", m."caromsA", m."inningsB", m."highRunB", m."highRunInningB", m."tiebreakB", m."tiebreakA")
+    ) AS s(side, "playerId", "opponentId", "caromsFor", "caromsAgainst", innings, "highRun", "highRunInning", "tiebreakFor", "tiebreakAgainst")
     WHERE ${Prisma.join(conditions, ' AND ')}
   `;
 }

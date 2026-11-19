@@ -19,6 +19,7 @@ import {
   setMatchStatus,
 } from '../src/matches/match-operations.js';
 import type { PhaseSettings } from '../src/tournaments/engine/build-fixture.js';
+import { hasEqualizingInning } from '../src/tournaments/engine/config.types.js';
 import { type ResultInput, type Side, evaluateResult } from '../src/tournaments/engine/match-result.js';
 import { seededRng } from '../src/tournaments/engine/random.js';
 
@@ -33,13 +34,40 @@ const rng = seededRng(2026);
 const between = (min: number, max: number) => min + Math.floor(rng() * (max - min + 1));
 const TOURNAMENT = 'Copa Demo – Grupos + Eliminación';
 
-/** Resultado realista: el ganador llega a la distancia; el perdedor se queda corto. */
-function winResult(winner: Side, target: number, inningsLimit: number): ResultInput {
+/** Mayor serie verosímil para `caroms` en `innings` entradas, con la entrada en que la hizo. */
+function highRun(caroms: number, innings: number): { run: number; inning: number | null } {
+  if (caroms === 0) return { run: 0, inning: null };
+  return { run: Math.min(caroms, Math.ceil(caroms / innings) + between(1, 5)), inning: between(1, innings) };
+}
+
+/** Las mismas entradas para los dos (empate en la contrasalida o límite de entradas). */
+function evenResult(caromsA: number, caromsB: number, innings: number, extra: Partial<ResultInput> = {}): ResultInput {
+  const [a, b] = [highRun(caromsA, innings), highRun(caromsB, innings)];
+  return {
+    breakSide: 'A', caromsA, caromsB, inningsA: innings, inningsB: innings,
+    highRunA: a.run, highRunB: b.run, highRunInningA: a.inning, highRunInningB: b.inning, ...extra,
+  };
+}
+
+/**
+ * Resultado realista: el ganador llega a la distancia; el perdedor se queda corto.
+ * Sale con la blanca A o B al azar (arrime). Si gana la blanca y no hay contrasalida, la amarilla
+ * termina con una entrada menos; en los demás casos los dos juegan las mismas entradas.
+ */
+function winResult(winner: Side, target: number, inningsLimit: number, equalizingInning: boolean): ResultInput {
+  const breakSide: Side = rng() < 0.5 ? 'A' : 'B';
   const innings = between(Math.ceil(target * 0.8), inningsLimit - 2);
+  const loserInnings = winner === breakSide && !equalizingInning ? innings - 1 : innings;
   const loser = between(Math.floor(target * 0.45), target - 2);
-  const run = (caroms: number) => Math.min(caroms, Math.ceil(caroms / innings) + between(1, 5));
-  const [caromsA, caromsB] = winner === 'A' ? [target, loser] : [loser, target];
-  return { caromsA, caromsB, innings, highRunA: run(caromsA), highRunB: run(caromsB) };
+  const w = highRun(target, innings);
+  const l = highRun(loser, loserInnings);
+  const forA = winner === 'A' ? { c: target, n: innings, h: w } : { c: loser, n: loserInnings, h: l };
+  const forB = winner === 'B' ? { c: target, n: innings, h: w } : { c: loser, n: loserInnings, h: l };
+  return {
+    breakSide,
+    caromsA: forA.c, caromsB: forB.c, inningsA: forA.n, inningsB: forB.n,
+    highRunA: forA.h.run, highRunB: forB.h.run, highRunInningA: forA.h.inning, highRunInningB: forB.h.inning,
+  };
 }
 
 const tx = <T>(fn: (db: Prisma.TransactionClient) => Promise<T>) => prisma.$transaction(fn, { timeout: 30_000 });
@@ -73,6 +101,8 @@ async function main() {
   let [groups, knockout] = await loadPhases();
   const groupRules = (groups.settings as unknown as PhaseSettings).rules;
   const koRules = (knockout.settings as unknown as PhaseSettings).rules;
+  const groupEqualizing = hasEqualizingInning(groupRules, 'GRUPOS');
+  const koEqualizing = hasEqualizingInning(koRules, 'ELIMINACION');
   let loaded = 0;
 
   // ── Grupos: mesa = grupo (A→1…), una jornada por franja horaria ──
@@ -88,13 +118,13 @@ async function main() {
     } else {
       let result: ResultInput;
       if (i === 2) {
-        // Empate: los dos llegan a 30 (entrada de igualación)
-        result = { caromsA: 30, caromsB: 30, innings: 44, highRunA: 6, highRunB: 5 };
+        // Empate: la blanca (A) llega a 30 y la amarilla iguala en la contrasalida
+        result = evenResult(30, 30, 44);
       } else if (i === 9) {
         // Al límite de entradas sin que nadie llegue
-        result = { caromsA: 27, caromsB: 24, innings: groupRules.inningsLimit ?? 50, highRunA: 5, highRunB: 4 };
+        result = evenResult(27, 24, groupRules.inningsLimit ?? 50);
       } else {
-        result = winResult(pickWinner(m.playerAId!, m.playerBId!), groupRules.distance, groupRules.inningsLimit ?? 60);
+        result = winResult(pickWinner(m.playerAId!, m.playerBId!), groupRules.distance, groupRules.inningsLimit ?? 60, groupEqualizing);
       }
       await tx((db) => saveResult(db, m.id, result, { userId, playedAt }));
     }
@@ -113,11 +143,13 @@ async function main() {
     let result: ResultInput;
     if (i === 1) {
       // Igualados al límite de entradas → desempate (no cuenta para promedios)
-      result = { caromsA: 31, caromsB: 31, innings: limit, highRunA: 5, highRunB: 6, tiebreakA: 2, tiebreakB: 1 };
+      result = evenResult(31, 31, limit, { tiebreakA: 2, tiebreakB: 1 });
     } else {
-      result = winResult(pickWinner(m.playerAId, m.playerBId), koRules.distance, limit);
+      result = winResult(pickWinner(m.playerAId, m.playerBId), koRules.distance, limit, koEqualizing);
     }
-    const check = evaluateResult(result, { targetA: koRules.distance, targetB: koRules.distance, inningsLimit: koRules.inningsLimit, allowDraws: false });
+    const check = evaluateResult(result, {
+      targetA: koRules.distance, targetB: koRules.distance, inningsLimit: koRules.inningsLimit, allowDraws: false, equalizingInning: koEqualizing,
+    });
     if (!check.valid) throw new Error(`Resultado de ejemplo inválido en P${m.order}: ${check.errors[0].message}`);
     await tx((db) => saveResult(db, m.id, result, { userId, playedAt: new Date(when.getTime() + 2 * 3_600_000) }));
     loaded++;

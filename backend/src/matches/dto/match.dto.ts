@@ -71,9 +71,17 @@ export class MatchResultDto {
   @apply(...count('caromsB'))
   caromsB: number;
 
-  @ApiProperty({ example: 41, description: 'Entradas (las juegan ambos jugadores)' })
-  @apply(...count('innings'))
-  innings: number;
+  @ApiProperty({ enum: ['A', 'B'], description: 'Quién salió con la bola blanca (lo define el arrime y lo anota el juez)' })
+  @IsIn(['A', 'B'], { message: 'Indica quién salió con la bola blanca (A o B)' })
+  breakSide: 'A' | 'B';
+
+  @ApiProperty({ example: 41, description: 'Entradas del jugador A' })
+  @apply(...count('inningsA'))
+  inningsA: number;
+
+  @ApiProperty({ example: 40, description: 'Entradas del jugador B (sin contrasalida, la amarilla puede tener una menos)' })
+  @apply(...count('inningsB'))
+  inningsB: number;
 
   @ApiProperty({ example: 6 })
   @apply(...count('highRunA'))
@@ -82,6 +90,20 @@ export class MatchResultDto {
   @ApiProperty({ example: 4 })
   @apply(...count('highRunB'))
   highRunB: number;
+
+  @ApiPropertyOptional({ nullable: true, example: 12, description: 'Entrada en que A hizo su mayor serie (obligatoria si la serie es mayor que 0)' })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('highRunInningA'))
+  highRunInningA?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, example: 7 })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('highRunInningB'))
+  highRunInningB?: number | null;
 
   @ApiPropertyOptional({ nullable: true, description: 'Tiros de desempate (solo si terminan igualados y la fase no admite empate)' })
   @IsOptional()

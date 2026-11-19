@@ -6,6 +6,7 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ImageService } from '../storage/image.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import type { PhaseSettings } from '../tournaments/engine/build-fixture.js';
+import { type PhaseType, hasEqualizingInning } from '../tournaments/engine/config.types.js';
 import { advantages, matchContext } from '../tournaments/engine/match-result.js';
 import { checkAction } from '../tournaments/engine/tournament-policy.js';
 import { TOURNAMENT_DETAIL_INCLUDE, toTournamentDetail } from '../tournaments/tournament-views.js';
@@ -55,7 +56,8 @@ export class MatchesService {
     const match = phase.matches.find((m) => m.id === matchId)!;
     const rules = (phase.settings as unknown as PhaseSettings).rules;
     const own = (id: number | undefined) => t.players.find((p) => p.playerId === id)?.targetPoints ?? null;
-    const ctx = matchContext(rules, own(match.a.player?.id), own(match.b.player?.id));
+    const equalizingInning = hasEqualizingInning(rules, phase.type as PhaseType);
+    const ctx = matchContext(rules, own(match.a.player?.id), own(match.b.player?.id), equalizingInning);
     const adv = advantages(ctx);
 
     const logs = await this.prisma.matchResultLog.findMany({
@@ -75,6 +77,7 @@ export class MatchesService {
         handicap: rules.handicap,
         inningsLimit: rules.inningsLimit,
         allowDraws: rules.allowDraws,
+        equalizingInning,
         targetA: ctx.targetA,
         targetB: ctx.targetB,
         advantageA: adv.A,
@@ -113,11 +116,15 @@ export class MatchesService {
         tx,
         matchId,
         {
+          breakSide: dto.breakSide,
           caromsA: dto.caromsA,
           caromsB: dto.caromsB,
-          innings: dto.innings,
+          inningsA: dto.inningsA,
+          inningsB: dto.inningsB,
           highRunA: dto.highRunA,
           highRunB: dto.highRunB,
+          highRunInningA: dto.highRunInningA ?? null,
+          highRunInningB: dto.highRunInningB ?? null,
           tiebreakA: dto.tiebreakA ?? null,
           tiebreakB: dto.tiebreakB ?? null,
         },

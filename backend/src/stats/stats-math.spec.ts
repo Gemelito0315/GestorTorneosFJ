@@ -8,7 +8,7 @@ const mark = (over: Partial<MatchMark>): MatchMark => ({
 describe('stats-math', () => {
   it('promedio con el mismo redondeo que la tabla de posiciones', () => {
     const s = computeStats(1, [
-      { playerAId: 1, playerBId: 2, outcome: 'NORMAL', winnerId: 1, caromsA: 30, caromsB: 12, innings: 41, highRunA: 5, highRunB: 3 },
+      { playerAId: 1, playerBId: 2, outcome: 'NORMAL', winnerId: 1, caromsA: 30, caromsB: 12, inningsA: 41, inningsB: 41, highRunA: 5, highRunB: 3 },
     ], { win: 2, draw: 1, loss: 0 });
     expect(average(30, 41)).toBe(s.average);
     expect(average(0, 0)).toBe(0);

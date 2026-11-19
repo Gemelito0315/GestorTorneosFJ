@@ -55,13 +55,17 @@ describe('Partidas y resultados (e2e)', () => {
   const groupMatches = async () => (await allMatches()).filter((m) => m.groupId !== null);
   const knockout = async () => (await allMatches()).filter((m) => m.groupId === null);
 
-  /** Resultado válido en el que gana `side` 20 a 12 en 30 entradas. */
+  /** Resultado válido en cualquier fase: gana `side` 20 a 12 en 30 entradas, saliendo con la amarilla. */
   const win = (side: 'A' | 'B') => ({
+    breakSide: side === 'A' ? 'B' : 'A',
     caromsA: side === 'A' ? 20 : 12,
     caromsB: side === 'B' ? 20 : 12,
-    innings: 30,
+    inningsA: 30,
+    inningsB: 30,
     highRunA: 4,
     highRunB: 3,
+    highRunInningA: 10,
+    highRunInningB: 21,
   });
   /** Gana el de menor id. */
   const lowerWins = (m: MatchJson) => (m.a.player!.id < m.b.player!.id ? 'A' : 'B');
@@ -162,6 +166,28 @@ describe('Partidas y resultados (e2e)', () => {
     const pub = await http().get(`/api/tournaments/${tournamentId}`).expect(200);
     expect(pub.body.phases[0].groups[0].standings).toHaveLength(3);
     expect(JSON.stringify(pub.body)).not.toContain('@');
+  });
+
+  it('blanca y contrasalida: en grupos la amarilla iguala; en eliminación termina con una entrada menos', async () => {
+    const [g] = await groupMatches();
+    const groupInfo = await auth(http().get(`/api/admin/matches/${g.id}`)).expect(200);
+    expect(groupInfo.body.rules.equalizingInning).toBe(true);
+    // Se guardan las entradas y la entrada de la mayor serie de cada jugador, y quién salió con la blanca
+    expect(groupInfo.body.match.result).toMatchObject({ inningsA: 30, inningsB: 30, highRunInningA: 10, highRunInningB: 21 });
+    expect(['A', 'B']).toContain(groupInfo.body.match.result.breakSide);
+    // Con contrasalida, si gana la blanca la amarilla juega las mismas entradas
+    const bad = await put(g, { ...win('A'), breakSide: 'A', inningsB: 29 }).expect(400);
+    expect(bad.body.details[0]).toContain('inningsB');
+
+    const [semi] = (await knockout()).filter((m) => m.round === 1);
+    const koInfo = await auth(http().get(`/api/admin/matches/${semi.id}`)).expect(200);
+    expect(koInfo.body.rules.equalizingInning).toBe(false);
+    // Sin contrasalida, si gana la blanca la amarilla no puede tener las mismas entradas
+    const same = await put(semi, { ...win('A'), breakSide: 'A' }).expect(400);
+    expect(same.body.details[0]).toContain('inningsB');
+    // Quién salió con la blanca es obligatorio
+    const missing = await put(semi, { ...win('A'), breakSide: undefined }).expect(400);
+    expect(missing.body.code).toBe('VALIDATION_ERROR');
   });
 
   it('corrección: bloqueada si cambia una partida ya jugada; anulando hacia atrás se puede', async () => {

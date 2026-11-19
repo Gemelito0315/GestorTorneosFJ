@@ -275,9 +275,16 @@ model Match {
 
   caromsA  Int? // carambolas del jugador A
   caromsB  Int? // carambolas del jugador B
-  innings  Int? // entradas (las juegan ambos jugadores)
+  /// Entradas de cada jugador. Sin contrasalida, la amarilla termina con una entrada menos que la blanca.
+  inningsA Int?
+  inningsB Int?
   highRunA Int? // mayor serie del jugador A
   highRunB Int? // mayor serie del jugador B
+  /// Entrada en la que hizo su mayor serie (null si la serie es 0 o el resultado es anterior a este dato)
+  highRunInningA Int?
+  highRunInningB Int?
+  /// Quién salió con la bola blanca (lo define el arrime). null = resultado cargado antes de registrarlo.
+  breakSide MatchSide?
 
   /// Tiros de desempate (solo si terminan igualados y la fase no admite empate). NO cuentan para promedios.
   tiebreakA Int?

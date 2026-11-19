@@ -60,7 +60,8 @@ export interface StateMatch {
   winnerId: number | null;
   caromsA: number | null;
   caromsB: number | null;
-  innings: number | null;
+  inningsA: number | null;
+  inningsB: number | null;
   highRunA: number | null;
   highRunB: number | null;
   slots: StateSlot[];
@@ -362,11 +363,11 @@ export function computeTournamentState(input: StateInput): TournamentState {
         auto
           ? {
               playerAId: m.playerAId, playerBId: m.playerBId, outcome: auto.outcome, winnerId: e.winnerId,
-              caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null,
+              caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null,
             }
           : {
               playerAId: m.playerAId, playerBId: m.playerBId, outcome: m.outcome ?? 'NORMAL', winnerId: m.winnerId,
-              caromsA: m.caromsA, caromsB: m.caromsB, innings: m.innings, highRunA: m.highRunA, highRunB: m.highRunB,
+              caromsA: m.caromsA, caromsB: m.caromsB, inningsA: m.inningsA, inningsB: m.inningsB, highRunA: m.highRunA, highRunB: m.highRunB,
             },
       );
     }
@@ -441,7 +442,7 @@ export function applySyncPlan(input: StateInput, plan: SyncPlan): void {
     if (c.result === 'SET_AUTO') {
       Object.assign(m, {
         status: 'FINALIZADA', isAutomatic: true, outcome: c.auto.outcome, winnerId: c.winnerId,
-        caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null,
+        caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null,
       });
     } else if (c.result === 'CLEAR_AUTO') {
       Object.assign(m, { status: 'PENDIENTE', isAutomatic: false, outcome: null, winnerId: null });

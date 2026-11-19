@@ -18,7 +18,7 @@ describe('MatchCard', () => {
     const el = render(
       makeMatch(
         { status: 'FINALIZADA', a: side(1, 'José Pérez', { target: 20 }), b: side(2, 'Martín Gómez', { target: 15, advantage: 5 }) },
-        { caromsA: 16, caromsB: 12, innings: 50, highRunA: 3, highRunB: 2, winnerId: 2, winnerSide: 'B', outcome: 'NORMAL' },
+        { caromsA: 16, caromsB: 12, inningsA: 50, inningsB: 50, highRunA: 3, highRunB: 2, winnerId: 2, winnerSide: 'B', outcome: 'NORMAL' },
       ),
     );
     const scores = [...el.querySelectorAll('.match__score')].map((s) => s.textContent?.trim());
@@ -29,9 +29,17 @@ describe('MatchCard', () => {
     expect(text(el)).toContain('MS 3 / 2');
   });
 
+  it('sin contrasalida muestra las entradas de cada jugador y su promedio exacto', () => {
+    const el = render(
+      makeMatch({ status: 'FINALIZADA' }, { breakSide: 'A', caromsA: 30, caromsB: 24, inningsA: 25, inningsB: 24, highRunA: 5, highRunB: 4, winnerId: 1, winnerSide: 'A', outcome: 'NORMAL' }),
+    );
+    expect(text(el)).toContain('25 / 24 entr.');
+    expect(text(el)).toContain('Prom. 1,200 / 1,000');
+  });
+
   it('marca el desempate y el W.O. (sin números)', () => {
     const tiebreak = render(
-      makeMatch({ status: 'FINALIZADA' }, { caromsA: 20, caromsB: 20, innings: 50, highRunA: 3, highRunB: 4, tiebreakA: 2, tiebreakB: 1, winnerId: 1, winnerSide: 'A', outcome: 'NORMAL' }),
+      makeMatch({ status: 'FINALIZADA' }, { caromsA: 20, caromsB: 20, inningsA: 50, inningsB: 50, highRunA: 3, highRunB: 4, tiebreakA: 2, tiebreakB: 1, winnerId: 1, winnerSide: 'A', outcome: 'NORMAL' }),
     );
     expect(text(tiebreak)).toContain('Desempate 2-1');
 

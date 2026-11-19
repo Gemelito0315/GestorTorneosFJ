@@ -38,7 +38,8 @@ const match = (id: number, order: number, round: number, roundName: string, a: M
   a,
   b,
   result: {
-    caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null, tiebreakA: null, tiebreakB: null,
+    breakSide: null, caromsA: null, caromsB: null, inningsA: null, inningsB: null,
+    highRunA: null, highRunB: null, highRunInningA: null, highRunInningB: null, tiebreakA: null, tiebreakB: null,
     winnerId: null, winnerSide: null, outcome: null, outcomeNote: null, isAutomatic: false,
   },
 });

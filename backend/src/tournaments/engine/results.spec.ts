@@ -2,7 +2,7 @@
  * Tests de resultados, tablas de posiciones y avance del torneo (sin base de datos).
  */
 import { buildFixture } from './build-fixture.js';
-import type { Tiebreaker, TournamentConfig } from './config.types.js';
+import { type Tiebreaker, type TournamentConfig, hasEqualizingInning, resolveRules } from './config.types.js';
 import { type MatchRulesContext, type ResultInput, evaluateResult, matchContext } from './match-result.js';
 import { seededRng } from './random.js';
 import { type StandingMatch, type StandingMember, computeGroupStandings, manualOrderLookup } from './standings.js';
@@ -16,11 +16,17 @@ const ctx = (over: Partial<MatchRulesContext> = {}): MatchRulesContext => ({
   targetB: 30,
   inningsLimit: 50,
   allowDraws: true,
+  equalizingInning: true,
   ...over,
 });
-const res = (over: Partial<ResultInput> = {}): ResultInput => ({
-  caromsA: 30, caromsB: 20, innings: 40, highRunA: 5, highRunB: 4, ...over,
-});
+/** Por defecto: A sale con la blanca y llega a 30 en 40 entradas; B (amarilla) hace 20 en su contrasalida. */
+const res = (over: Partial<ResultInput> & { innings?: number } = {}): ResultInput => {
+  const { innings, ...rest } = over;
+  return {
+    breakSide: 'A', caromsA: 30, caromsB: 20, inningsA: innings ?? 40, inningsB: innings ?? 40,
+    highRunA: 5, highRunB: 4, highRunInningA: 12, highRunInningB: 7, ...rest,
+  };
+};
 const fields = (r: ReturnType<typeof evaluateResult>) => r.errors.map((e) => e.field);
 
 describe('evaluateResult: distancia y validaciones', () => {
@@ -34,15 +40,19 @@ describe('evaluateResult: distancia y validaciones', () => {
   });
 
   it('valores negativos o con decimales son inválidos', () => {
-    expect(fields(evaluateResult(res({ caromsB: -1, innings: 2.5 }), ctx()))).toEqual(['caromsB', 'innings']);
+    expect(fields(evaluateResult(res({ caromsB: -1, inningsA: 2.5 }), ctx()))).toEqual(['caromsB', 'inningsA']);
   });
 
-  it('la mayor serie no supera las carambolas ni puede ser menor que el promedio por entrada', () => {
+  it('hay que indicar quién salió con la blanca', () => {
+    expect(fields(evaluateResult(res({ breakSide: undefined as unknown as 'A' }), ctx()))).toEqual(['breakSide']);
+  });
+
+  it('la mayor serie no supera las carambolas ni puede ser menor que el promedio por entrada (de SUS entradas)', () => {
     expect(fields(evaluateResult(res({ highRunB: 21 }), ctx()))).toEqual(['highRunB']);
     // 30 carambolas en 10 entradas: la mayor serie es al menos 3
-    expect(fields(evaluateResult(res({ innings: 10, highRunA: 2 }), ctx()))).toEqual(['highRunA']);
+    expect(fields(evaluateResult(res({ innings: 10, highRunA: 2, highRunInningA: 5, highRunInningB: 5 }), ctx()))).toEqual(['highRunA']);
     // con carambolas, la mayor serie es al menos 1
-    expect(fields(evaluateResult(res({ highRunB: 0 }), ctx()))).toEqual(['highRunB']);
+    expect(fields(evaluateResult(res({ highRunB: 0, highRunInningB: null }), ctx()))).toEqual(['highRunB']);
   });
 
   it('una partida sin terminar (nadie llegó y no se llegó al límite) se rechaza', () => {
@@ -53,7 +63,7 @@ describe('evaluateResult: distancia y validaciones', () => {
   });
 
   it('no se puede superar el límite de entradas', () => {
-    expect(fields(evaluateResult(res({ innings: 51 }), ctx()))).toContain('innings');
+    expect(fields(evaluateResult(res({ innings: 51 }), ctx()))).toEqual(['inningsA', 'inningsB']);
   });
 
   it('al llegar al límite de entradas gana quien tiene más carambolas', () => {
@@ -62,12 +72,82 @@ describe('evaluateResult: distancia y validaciones', () => {
   });
 });
 
-describe('evaluateResult: empates y desempate', () => {
-  it('si los dos llegan a la distancia (entrada de igualación) es empate', () => {
+describe('evaluateResult: entrada de la mayor serie', () => {
+  it('es obligatoria si la serie es mayor que 0', () => {
+    expect(fields(evaluateResult(res({ highRunInningA: null }), ctx()))).toEqual(['highRunInningA']);
+  });
+
+  it('no puede superar las entradas de ESE jugador ni ser 0', () => {
+    // Sin contrasalida B tiene 39 entradas: su serie no pudo ser en la 40
+    const noEq = ctx({ equalizingInning: false });
+    expect(fields(evaluateResult(res({ inningsB: 39, highRunInningB: 40 }), noEq))).toEqual(['highRunInningB']);
+    expect(evaluateResult(res({ inningsB: 39, highRunInningB: 39 }), noEq).valid).toBe(true);
+    expect(fields(evaluateResult(res({ highRunInningA: 0 }), ctx()))).toEqual(['highRunInningA']);
+  });
+
+  it('sin serie no se carga entrada', () => {
+    const r = evaluateResult(res({ caromsB: 0, highRunB: 0, highRunInningB: 3 }), ctx());
+    expect(fields(r)).toEqual(['highRunInningB']);
+    expect(evaluateResult(res({ caromsB: 0, highRunB: 0, highRunInningB: null }), ctx()).valid).toBe(true);
+  });
+});
+
+describe('evaluateResult: blanca y contrasalida', () => {
+  it('con contrasalida, si la amarilla iguala es empate', () => {
     const r = evaluateResult(res({ caromsB: 30 }), ctx());
     expect(r).toMatchObject({ valid: true, winnerSide: null, decidedBy: 'EMPATE' });
   });
 
+  it('con contrasalida, la amarilla juega las mismas entradas que la blanca', () => {
+    expect(fields(evaluateResult(res({ inningsB: 39 }), ctx()))).toEqual(['inningsB']);
+    expect(fields(evaluateResult(res({ caromsB: 30, inningsB: 39 }), ctx()))).toEqual(['inningsB']);
+  });
+
+  it('sin contrasalida, la amarilla termina con una entrada menos y no puede llegar', () => {
+    const noEq = ctx({ equalizingInning: false });
+    expect(evaluateResult(res({ inningsB: 39 }), noEq)).toMatchObject({ valid: true, winnerSide: 'A', decidedBy: 'DISTANCIA' });
+    expect(fields(evaluateResult(res(), noEq))).toEqual(['inningsB']); // 40 entradas: le sobra una
+    expect(fields(evaluateResult(res({ caromsB: 30, inningsB: 39 }), noEq))).toEqual(['caromsB']);
+  });
+
+  it('la blanca puede ser B: entonces A es la amarilla', () => {
+    const noEq = ctx({ equalizingInning: false });
+    const r = evaluateResult(res({ breakSide: 'B', caromsA: 20, caromsB: 30, inningsA: 39, inningsB: 40 }), noEq);
+    expect(r).toMatchObject({ valid: true, winnerSide: 'B' });
+    // Con A como amarilla, A no puede tener las mismas entradas que la blanca
+    expect(fields(evaluateResult(res({ breakSide: 'B', caromsA: 20, caromsB: 30, inningsA: 40, inningsB: 40 }), noEq))).toEqual(['inningsA']);
+  });
+
+  it('si la amarilla llega primero gana, y la blanca jugó las mismas entradas', () => {
+    const ok = evaluateResult(res({ caromsA: 22, caromsB: 30, highRunB: 6 }), ctx({ equalizingInning: false }));
+    expect(ok).toMatchObject({ valid: true, winnerSide: 'B', decidedBy: 'DISTANCIA' });
+    // A la amarilla no se le puede cargar una entrada menos si la blanca no llegó
+    const bad = evaluateResult(res({ caromsA: 22, caromsB: 30, highRunB: 6, inningsB: 39 }), ctx({ equalizingInning: false }));
+    expect(fields(bad)).toEqual(['inningsA']);
+  });
+
+  it('si nadie llega, los dos juegan las mismas entradas (el límite)', () => {
+    expect(fields(evaluateResult(res({ caromsA: 22, caromsB: 25, inningsA: 50, inningsB: 49 }), ctx()))).toEqual(['inningsB']);
+  });
+
+  it('la blanca que llega en la entrada 1 sin contrasalida deja a la amarilla con 0 entradas', () => {
+    const r = evaluateResult(
+      res({ caromsA: 30, caromsB: 0, inningsA: 1, inningsB: 0, highRunA: 30, highRunInningA: 1, highRunB: 0, highRunInningB: null }),
+      ctx({ equalizingInning: false }),
+    );
+    expect(r).toMatchObject({ valid: true, winnerSide: 'A' });
+  });
+
+  it('sin empate permitido, igualar en la contrasalida obliga al desempate', () => {
+    const noDraw = ctx({ allowDraws: false });
+    expect(evaluateResult(res({ caromsB: 30 }), noDraw)).toMatchObject({ valid: false, needsTiebreak: true });
+    expect(evaluateResult(res({ caromsB: 30, tiebreakA: 1, tiebreakB: 3 }), noDraw)).toMatchObject({
+      valid: true, winnerSide: 'B', decidedBy: 'DESEMPATE',
+    });
+  });
+});
+
+describe('evaluateResult: empates y desempate', () => {
   it('igualados al límite de entradas con empate permitido → empate', () => {
     const r = evaluateResult(res({ caromsA: 20, caromsB: 20, innings: 50 }), ctx());
     expect(r).toMatchObject({ valid: true, winnerSide: null, decidedBy: 'EMPATE' });
@@ -98,8 +178,10 @@ describe('evaluateResult: empates y desempate', () => {
 
 describe('evaluateResult: hándicap (ventaja inicial)', () => {
   // A juega a 20 y B a 15 → B arranca con 5 de ventaja
-  const handicap = (over: Partial<MatchRulesContext> = {}) =>
-    matchContext({ distance: 30, handicap: true, inningsLimit: 50, allowDraws: true, ...over }, 20, 15);
+  const handicap = (over: Partial<MatchRulesContext> = {}): MatchRulesContext => ({
+    ...matchContext({ distance: 30, handicap: true, inningsLimit: 50, allowDraws: true }, 20, 15, true),
+    ...over,
+  });
 
   it('la distancia de cada jugador es la propia y la ventaja = distancia más alta − la propia', () => {
     const r = evaluateResult(res({ caromsA: 20, caromsB: 10, highRunB: 3 }), handicap());
@@ -133,8 +215,64 @@ describe('evaluateResult: hándicap (ventaja inicial)', () => {
   });
 
   it('sin hándicap en la fase se usa la distancia de la fase y no hay ventaja', () => {
-    const c = matchContext({ distance: 30, handicap: false, inningsLimit: 50, allowDraws: true }, 20, 15);
+    const c = matchContext({ distance: 30, handicap: false, inningsLimit: 50, allowDraws: true }, 20, 15, true);
     expect(c).toMatchObject({ targetA: 30, targetB: 30 });
+  });
+});
+
+describe('evaluateResult: contrasalida + hándicap (A juega a 20, B a 15: B empieza con +5)', () => {
+  const rules = { distance: 20, handicap: true, inningsLimit: 20, allowDraws: true };
+  const groups = matchContext(rules, 20, 15, true);
+  const knockout = matchContext({ ...rules, allowDraws: false }, 20, 15, false);
+
+  it('1. B (blanca) llega a 15 en la entrada 10 y A iguala en la contrasalida → empate', () => {
+    const r = evaluateResult(
+      { breakSide: 'B', caromsA: 20, caromsB: 15, inningsA: 10, inningsB: 10, highRunA: 4, highRunB: 3, highRunInningA: 2, highRunInningB: 9 },
+      groups,
+    );
+    expect(r).toMatchObject({ valid: true, winnerSide: null, decidedBy: 'EMPATE', scoreA: 20, scoreB: 20 });
+  });
+
+  it('2. igual, pero A hace 18 en la contrasalida → gana B', () => {
+    const r = evaluateResult(
+      { breakSide: 'B', caromsA: 18, caromsB: 15, inningsA: 10, inningsB: 10, highRunA: 4, highRunB: 3, highRunInningA: 2, highRunInningB: 9 },
+      groups,
+    );
+    expect(r).toMatchObject({ valid: true, winnerSide: 'B', decidedBy: 'DISTANCIA' });
+  });
+
+  it('3. eliminación sin contrasalida: B llega en la 10, A queda con 9 entradas; con 10 es un error', () => {
+    const base = { breakSide: 'B' as const, caromsA: 18, caromsB: 15, inningsB: 10, highRunA: 4, highRunB: 3, highRunInningA: 2, highRunInningB: 9 };
+    expect(evaluateResult({ ...base, inningsA: 9 }, knockout)).toMatchObject({ valid: true, winnerSide: 'B' });
+    expect(fields(evaluateResult({ ...base, inningsA: 10 }, knockout))).toEqual(['inningsA']);
+    // Sin contrasalida A no pudo llegar a 20
+    expect(fields(evaluateResult({ ...base, caromsA: 20, inningsA: 9, highRunA: 5 }, knockout))).toEqual(['caromsA']);
+  });
+
+  it('4. nadie llega en 20 entradas: A 16, B 12 (+5 = 17) → gana B; la contrasalida no cambia nada', () => {
+    for (const c of [groups, matchContext(rules, 20, 15, false)]) {
+      const r = evaluateResult(
+        { breakSide: 'A', caromsA: 16, caromsB: 12, inningsA: 20, inningsB: 20, highRunA: 3, highRunB: 2, highRunInningA: 1, highRunInningB: 1 },
+        c,
+      );
+      expect(r).toMatchObject({ valid: true, scoreA: 16, scoreB: 17, winnerSide: 'B', decidedBy: 'LIMITE_ENTRADAS' });
+    }
+  });
+
+  it('5. la amarilla (A) llega a su distancia primero aunque B tenga la ventaja → gana A con entradas iguales', () => {
+    const r = evaluateResult(
+      { breakSide: 'B', caromsA: 20, caromsB: 11, inningsA: 12, inningsB: 12, highRunA: 4, highRunB: 2, highRunInningA: 3, highRunInningB: 3 },
+      knockout,
+    );
+    expect(r).toMatchObject({ valid: true, winnerSide: 'A', decidedBy: 'DISTANCIA' });
+  });
+
+  it('6. la entrada de la mayor serie no puede superar las entradas propias', () => {
+    const r = evaluateResult(
+      { breakSide: 'B', caromsA: 18, caromsB: 15, inningsA: 9, inningsB: 10, highRunA: 4, highRunB: 3, highRunInningA: 10, highRunInningB: 9 },
+      knockout,
+    );
+    expect(fields(r)).toEqual(['highRunInningA']);
   });
 });
 
@@ -144,13 +282,17 @@ const POINTS = { win: 2, draw: 1, loss: 0 };
 const members = (n: number, withdrawn: number[] = []): StandingMember[] =>
   Array.from({ length: n }, (_, i) => ({ playerId: i + 1, name: `J${i + 1}`, seed: null, withdrawn: withdrawn.includes(i + 1) }));
 
-/** Partida terminada: 'A' / 'B' gana, 'D' empate. Números por defecto: 30-20 (o 25-25) en 30 entradas. */
-function g(a: number, b: number, w: 'A' | 'B' | 'D', o: Partial<StandingMatch> = {}): StandingMatch {
+/**
+ * Partida terminada: 'A' / 'B' gana, 'D' empate. Números por defecto: 30-20 (o 25-25) en 30 entradas.
+ * `innings` = las mismas entradas para los dos (atajo); `inningsA` / `inningsB` para darlas por jugador.
+ */
+function g(a: number, b: number, w: 'A' | 'B' | 'D', o: Partial<StandingMatch> & { innings?: number } = {}): StandingMatch {
   const caromsA = w === 'A' ? 30 : w === 'D' ? 25 : 20;
   const caromsB = w === 'B' ? 30 : w === 'D' ? 25 : 20;
+  const { innings = 30, ...rest } = o;
   return {
     playerAId: a, playerBId: b, outcome: 'NORMAL', winnerId: w === 'A' ? a : w === 'B' ? b : null,
-    caromsA, caromsB, innings: 30, highRunA: 5, highRunB: 5, ...o,
+    caromsA, caromsB, inningsA: innings, inningsB: innings, highRunA: 5, highRunB: 5, ...rest,
   };
 }
 const standings = (n: number, finished: StandingMatch[], tiebreakers: Tiebreaker[], extra: { withdrawn?: number[]; manual?: number[][] } = {}) =>
@@ -165,7 +307,8 @@ const standings = (n: number, finished: StandingMatch[], tiebreakers: Tiebreaker
 const order = (s: ReturnType<typeof standings>) => s.rows.map((r) => r.playerId);
 
 // Triángulo: 1 le gana a 2, 2 a 3 y 3 a 1 → los tres con 2 puntos
-const cycle = (o: [Partial<StandingMatch>, Partial<StandingMatch>, Partial<StandingMatch>] = [{}, {}, {}]) => [
+type GOver = Partial<StandingMatch> & { innings?: number };
+const cycle = (o: [GOver, GOver, GOver] = [{}, {}, {}]) => [
   g(1, 2, 'A', o[0]),
   g(2, 3, 'A', o[1]),
   g(3, 1, 'A', o[2]),
@@ -232,10 +375,22 @@ describe('tabla de posiciones', () => {
   });
 
   it('W.O.: suma puntos y partidas, pero no carambolas, entradas, promedio ni mayor serie', () => {
-    const wo: StandingMatch = { ...g(1, 2, 'A'), outcome: 'WO', caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null };
+    const wo: StandingMatch = { ...g(1, 2, 'A'), outcome: 'WO', caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null };
     const s = standings(3, [wo, g(1, 3, 'A', { innings: 20, highRunA: 8 })], ['POINTS']);
     expect(s.rows[0]).toMatchObject({ playerId: 1, played: 2, won: 2, points: 4, caromsFor: 30, innings: 20, average: 1.5, highRun: 8 });
     expect(s.rows.find((r) => r.playerId === 2)).toMatchObject({ played: 1, lost: 1, caromsAgainst: 0, innings: 0 });
+  });
+
+  it('el promedio usa las entradas de cada jugador (sin contrasalida la amarilla tiene una menos)', () => {
+    // J1 (blanca) llega a 30 en 30 entradas; J2 (amarilla) hace 29 en 29
+    const s = standings(2, [g(1, 2, 'A', { caromsB: 29, inningsA: 30, inningsB: 29, highRunB: 3 })], ['POINTS']);
+    expect(s.rows.find((r) => r.playerId === 1)).toMatchObject({ innings: 30, average: 1 });
+    expect(s.rows.find((r) => r.playerId === 2)).toMatchObject({ innings: 29, average: 1, caromsFor: 29 });
+  });
+
+  it('la amarilla con 0 entradas no cuenta para los números (pero sí para PJ y puntos)', () => {
+    const s = standings(2, [g(1, 2, 'A', { caromsB: 0, inningsA: 1, inningsB: 0, highRunA: 30, highRunB: 0 })], ['POINTS']);
+    expect(s.rows.find((r) => r.playerId === 2)).toMatchObject({ played: 1, lost: 1, playedWithStats: 0, innings: 0 });
   });
 
   it('empate sin resolver: se marca, el orden por siembra es solo referencia, y el orden manual lo resuelve', () => {
@@ -254,7 +409,7 @@ describe('tabla de posiciones', () => {
   });
 
   it('el jugador retirado durante la fase va al final y no clasifica', () => {
-    const retiro: StandingMatch = { ...g(2, 3, 'B'), outcome: 'RETIRO', caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null };
+    const retiro: StandingMatch = { ...g(2, 3, 'B'), outcome: 'RETIRO', caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null };
     const s = standings(3, [g(1, 2, 'B'), g(1, 3, 'A'), retiro], ['POINTS'], { withdrawn: [2] });
     expect(order(s)).toEqual([1, 3, 2]);
     expect(s.rows[2]).toMatchObject({ playerId: 2, eligible: false, withdrawn: true, points: 2 });
@@ -349,7 +504,7 @@ describe('avance: grupos → cuartos (cruce 1A-2B)', () => {
     // Anular un cuarto: la semifinal que dependía vuelve a "por definir"
     const target = qf[0];
     const winner = target.winnerId!;
-    Object.assign(target, { status: 'PENDIENTE', outcome: null, winnerId: null, caromsA: null, caromsB: null, innings: null });
+    Object.assign(target, { status: 'PENDIENTE', outcome: null, winnerId: null, caromsA: null, caromsB: null, inningsA: null, inningsB: null });
     expect(sync(s).conflicts).toEqual([]);
     expect(koMatches(s).some((m) => m.round === 2 && pair(m).includes(winner))).toBe(false);
   });
@@ -554,5 +709,28 @@ describe('W.O. en eliminación', () => {
     sync(s);
     const final = s.matches.find((m) => m.slots.some((x) => x.sourceMatchId === real.id))!;
     expect(pair(final)).toContain(real.playerBId);
+  });
+});
+
+describe('contrasalida por fase', () => {
+  const rules = template('grupos-eliminacion').rules;
+
+  it('por defecto: sí en grupos y liga, no en eliminación', () => {
+    expect(resolveRules(rules, { type: 'GRUPOS', name: 'G', groups: { mode: 'GROUP_COUNT', value: 2 }, legs: 1, qualifiersPerGroup: 2 }).equalizingInning).toBe(true);
+    expect(resolveRules(rules, { type: 'TODOS_CONTRA_TODOS', name: 'L', legs: 1, qualifiers: 0 }).equalizingInning).toBe(true);
+    expect(resolveRules(rules, { type: 'ELIMINACION', name: 'E', pairing: 'SEEDED', thirdPlaceMatch: false }).equalizingInning).toBe(false);
+  });
+
+  it('cada fase la puede cambiar', () => {
+    const ko = resolveRules(rules, { type: 'ELIMINACION', name: 'E', pairing: 'SEEDED', thirdPlaceMatch: false, overrides: { equalizingInning: true } });
+    expect(ko.equalizingInning).toBe(true);
+    const groups = resolveRules(rules, { type: 'GRUPOS', name: 'G', groups: { mode: 'GROUP_COUNT', value: 2 }, legs: 1, qualifiersPerGroup: 2, overrides: { equalizingInning: false } });
+    expect(groups.equalizingInning).toBe(false);
+  });
+
+  it('las fases guardadas antes de esta regla usan el valor por defecto de su tipo', () => {
+    const { equalizingInning: _omit, ...old } = resolveRules(rules, { type: 'GRUPOS', name: 'G', groups: { mode: 'GROUP_COUNT', value: 2 }, legs: 1, qualifiersPerGroup: 2 });
+    expect(hasEqualizingInning(old, 'GRUPOS')).toBe(true);
+    expect(hasEqualizingInning(old, 'ELIMINACION')).toBe(false);
   });
 });

@@ -54,7 +54,7 @@ export function planToState(plan: FixturePlan): StateInput & { byKey: Map<string
         playerAId: m.a.source.type === 'PLAYER' ? m.a.source.entrant.playerId : null,
         playerBId: m.b.source.type === 'PLAYER' ? m.b.source.entrant.playerId : null,
         winnerId: null,
-        caromsA: null, caromsB: null, innings: null, highRunA: null, highRunB: null,
+        caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null,
         slots: [slot('A', m.a), slot('B', m.b)],
       };
       byKey.set(m.key, sm);
@@ -96,14 +96,14 @@ export function sync(state: StateInput) {
 let clock = 0;
 export const tick = () => new Date(Date.UTC(2026, 10, 20) + ++clock * 60_000);
 
-/** Carga un resultado "a mano": gana `winnerId` 30 a `loserCaroms`. */
+/** Carga un resultado "a mano": gana `winnerId` 30 a `loserCaroms` (las mismas entradas para los dos). */
 export function play(m: StateMatch, winnerId: number, o: { loserCaroms?: number; innings?: number } = {}) {
   const aWins = m.playerAId === winnerId;
   const at = tick();
   Object.assign(m, {
     status: 'FINALIZADA', outcome: 'NORMAL', isAutomatic: false, winnerId, startedAt: at, playedAt: at,
     caromsA: aWins ? 30 : (o.loserCaroms ?? 20), caromsB: aWins ? (o.loserCaroms ?? 20) : 30,
-    innings: o.innings ?? 30, highRunA: 5, highRunB: 5,
+    inningsA: o.innings ?? 30, inningsB: o.innings ?? 30, highRunA: 5, highRunB: 5,
   });
 }
 

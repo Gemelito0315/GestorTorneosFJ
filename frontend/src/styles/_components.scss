@@ -396,6 +396,71 @@
   }
 }
 
+// ── Burbuja con un número pequeño y su etiqueta (p. ej. el promedio en vivo al cargar un resultado) ──
+.stat-bubble {
+  min-width: 72px;
+  margin-bottom: var(--space-2);
+  padding: 6px 10px;
+  border-radius: var(--radius-md);
+  background: var(--color-surface-alt);
+  text-align: center;
+
+  &__label {
+    display: block;
+    font-size: var(--fs-xs);
+    color: var(--color-ink-soft);
+  }
+  &__value {
+    font-size: var(--fs-sm);
+  }
+}
+
+// ── Bolas de la mesa: blanca (sale primero) y amarilla. `.ball-chip` = bola + texto ──
+.ball {
+  display: inline-block;
+  flex: none;
+  width: 14px;
+  height: 14px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 50%;
+  background: var(--color-surface);
+
+  &--yellow {
+    border-color: var(--color-yellow-ink);
+    background: var(--color-yellow);
+  }
+}
+.ball-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: var(--fw-bold);
+}
+
+// ── Opción seleccionable en forma de tarjeta (radio / checkbox dentro de un <label>) ──
+.choice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-width: 0;
+  min-height: 44px;
+  padding: 0 var(--space-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-md);
+  cursor: pointer;
+
+  &.is-checked {
+    border-color: var(--color-teal-strong);
+    background: var(--color-teal-soft);
+  }
+  &__text {
+    overflow: hidden;
+    font-weight: var(--fw-semibold);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+}
+
 // ── Barra de acciones fija abajo (vidrio): resumen + botón principal ──
 .savebar {
   position: sticky;
