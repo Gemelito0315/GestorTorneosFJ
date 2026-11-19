@@ -156,7 +156,7 @@ describe('Sedes y cuadro RANKED (e2e)', () => {
     // Clasificados nº1 y nº2 son los dos 1º de grupo
     const seedOne = ko[0].a.player.id;
     const seedTwo = ko[1].a.player.id;
-    expect(firsts.sort()).toEqual([seedOne, seedTwo].sort());
+    expect([...firsts].sort((x: number, y: number) => x - y)).toEqual([seedOne, seedTwo].sort((x, y) => x - y));
     // La tabla general muestra la siembra porque el cuadro es RANKED
     expect(groupPhase.overallStandings.find((r: { playerId: number }) => r.playerId === seedOne).seed).toBe(1);
     await auth(http().patch(`/api/admin/matches/${ko[0].id}/status`)).send({ status: 'EN_JUEGO' }).expect(200);
