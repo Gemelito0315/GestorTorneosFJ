@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -10,17 +9,13 @@ import {
   Post,
   Put,
   UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { memoryStorage } from 'multer';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Roles } from '../auth/decorators/auth.decorators.js';
-import { ErrorCode } from '../common/errors/error-codes.js';
 import { IdParam } from '../common/pipes/id-param.js';
 import { Role } from '../generated/prisma/client.js';
-import { MAX_IMAGE_BYTES } from '../storage/image.service.js';
+import { ImageUpload, requireImage } from '../storage/image-upload.decorator.js';
 import {
   AnnulResultDto,
   MatchResultDto,
@@ -31,15 +26,6 @@ import {
   WalkoverDto,
 } from './dto/match.dto.js';
 import { MatchesService } from './matches.service.js';
-
-/** Foto de planilla en memoria (máx. 5 MB, un archivo); el contenido real lo valida ImageService. */
-const PhotoUpload = () =>
-  UseInterceptors(
-    FileInterceptor('photo', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
-    }),
-  );
 
 /** Partidas y resultados (ADMIN y SUPER_ADMIN). Las lecturas públicas van en el detalle del torneo. */
 @ApiTags('matches')
@@ -56,25 +42,14 @@ export class MatchesController {
   }
 
   @Post('matches/:id/sheet-photo')
-  @PhotoUpload()
-  @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Subir o reemplazar la foto de la planilla / marcador de la partida' })
-  uploadSheetPhoto(
-    @IdParam() id: number,
-    @UploadedFile() file: Express.Multer.File,
-    @CurrentUser() user: AuthUser,
-  ) {
-    if (!file) {
-      throw new BadRequestException({
-        code: ErrorCode.INVALID_IMAGE,
-        message: 'Debes seleccionar una imagen válida (JPG, PNG o WEBP)',
-      });
-    }
-    return this.matches.uploadSheetPhoto(id, file, user);
+  @ImageUpload()
+  @ApiOperation({ summary: 'Subir o reemplazar la foto de la planilla (privada: solo se ve en el panel; torneo EN_CURSO)' })
+  uploadSheetPhoto(@IdParam() id: number, @UploadedFile() file: Express.Multer.File | undefined, @CurrentUser() user: AuthUser) {
+    return this.matches.uploadSheetPhoto(id, requireImage(file), user);
   }
 
   @Delete('matches/:id/sheet-photo')
-  @ApiOperation({ summary: 'Eliminar la foto de la planilla de la partida' })
+  @ApiOperation({ summary: 'Eliminar la foto de la planilla (torneo EN_CURSO)' })
   deleteSheetPhoto(@IdParam() id: number, @CurrentUser() user: AuthUser) {
     return this.matches.deleteSheetPhoto(id, user);
   }

@@ -50,7 +50,7 @@ export class MatchesService {
       where: { id: ref.phase.tournamentId },
       include: TOURNAMENT_DETAIL_INCLUDE,
     });
-    const detail = toTournamentDetail(this.storage, t);
+    const detail = toTournamentDetail(this.storage, t, { includePrivate: true });
     const phase = detail.phases.find((p) => p.matches.some((m) => m.id === matchId))!;
     const match = phase.matches.find((m) => m.id === matchId)!;
     const rules = (phase.settings as unknown as PhaseSettings).rules;
@@ -159,18 +159,13 @@ export class MatchesService {
     return { ok: true };
   }
 
+  /**
+   * Foto de la planilla / acta / marcador (privada: solo se ve en el panel). Se puede subir o cambiar
+   * mientras se pueden cargar resultados (torneo EN_CURSO). Patrón de archivos del proyecto: se guarda
+   * el archivo nuevo, luego la base (si falla, se borra el nuevo) y recién después se borra el anterior.
+   */
   async uploadSheetPhoto(matchId: number, photo: Express.Multer.File, user: AuthUser) {
-    const match = await this.prisma.match.findUnique({
-      where: { id: matchId },
-      select: { id: true, sheetPhotoKey: true },
-    });
-    if (!match) {
-      throw new NotFoundException({
-        code: ErrorCode.NOT_FOUND,
-        message: `No existe una partida con id ${matchId}.`,
-      });
-    }
-
+    const match = await this.sheetTarget(matchId);
     const processed = await this.image.processSheet(photo.buffer);
     const newKey = await this.storage.save(processed.data, {
       folder: 'matches',
@@ -181,10 +176,7 @@ export class MatchesService {
     const oldKey = match.sheetPhotoKey;
     try {
       await this.prisma.$transaction(async (tx) => {
-        await tx.match.update({
-          where: { id: matchId },
-          data: { sheetPhotoKey: newKey },
-        });
+        await tx.match.update({ where: { id: matchId }, data: { sheetPhotoKey: newKey } });
         await tx.matchResultLog.create({
           data: {
             matchId,
@@ -192,7 +184,7 @@ export class MatchesService {
             action: 'FOTO',
             before: oldKey ? { sheetPhotoKey: oldKey } : undefined,
             after: { sheetPhotoKey: newKey },
-            note: 'Foto de planilla / marcador subida',
+            note: oldKey ? 'Foto de la planilla reemplazada' : 'Foto de la planilla subida',
           },
         });
       });
@@ -200,36 +192,16 @@ export class MatchesService {
       await this.storage.delete(newKey);
       throw error;
     }
-
-    if (oldKey) {
-      await this.storage.delete(oldKey);
-    }
-
-    return {
-      sheetPhotoKey: newKey,
-      sheetPhotoUrl: this.storage.publicUrl(newKey),
-    };
+    if (oldKey) await this.storage.delete(oldKey);
+    return { sheetPhotoUrl: this.storage.publicUrl(newKey) };
   }
 
   async deleteSheetPhoto(matchId: number, user: AuthUser) {
-    const match = await this.prisma.match.findUnique({
-      where: { id: matchId },
-      select: { id: true, sheetPhotoKey: true },
-    });
-    if (!match) {
-      throw new NotFoundException({
-        code: ErrorCode.NOT_FOUND,
-        message: `No existe una partida con id ${matchId}.`,
-      });
-    }
+    const match = await this.sheetTarget(matchId);
     if (!match.sheetPhotoKey) return { ok: true };
-
     const oldKey = match.sheetPhotoKey;
     await this.prisma.$transaction(async (tx) => {
-      await tx.match.update({
-        where: { id: matchId },
-        data: { sheetPhotoKey: null },
-      });
+      await tx.match.update({ where: { id: matchId }, data: { sheetPhotoKey: null } });
       await tx.matchResultLog.create({
         data: {
           matchId,
@@ -237,13 +209,26 @@ export class MatchesService {
           action: 'FOTO',
           before: { sheetPhotoKey: oldKey },
           after: { sheetPhotoKey: null },
-          note: 'Foto de planilla eliminada',
+          note: 'Foto de la planilla eliminada',
         },
       });
     });
-
     await this.storage.delete(oldKey);
     return { ok: true };
+  }
+
+  /** Partida de la foto: debe existir y el torneo debe permitir cargar resultados (policy). */
+  private async sheetTarget(matchId: number) {
+    const match = await this.prisma.match.findUnique({
+      where: { id: matchId },
+      select: { sheetPhotoKey: true, phase: { select: { tournament: { select: { status: true } } } } },
+    });
+    if (!match) {
+      throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: `No existe una partida con id ${matchId}.` });
+    }
+    const violation = checkAction('enterResults', match.phase.tournament.status);
+    if (violation) throw new ConflictException({ code: violation.code, message: violation.message });
+    return match;
   }
 
   // ─────────────── Ayudantes ───────────────

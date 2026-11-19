@@ -1,5 +1,4 @@
 import {
-  BadRequestException,
   Body,
   Controller,
   Delete,
@@ -9,18 +8,12 @@ import {
   Patch,
   Post,
   Query,
-  UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { memoryStorage } from 'multer';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import type { AuthUser } from '../auth/auth.types.js';
 import { CurrentUser, Public, Roles } from '../auth/decorators/auth.decorators.js';
-import { ErrorCode } from '../common/errors/error-codes.js';
 import { IdParam } from '../common/pipes/id-param.js';
 import { Role } from '../generated/prisma/client.js';
-import { MAX_IMAGE_BYTES } from '../storage/image.service.js';
 import {
   ChangeStatusDto,
   CreateTournamentDto,
@@ -34,46 +27,10 @@ import {
 } from './dto/tournament.dto.js';
 import { TournamentsService } from './tournaments.service.js';
 
-/** Foto de portada en memoria (máx. 5 MB, un archivo); el contenido real lo valida ImageService. */
-const PhotoUpload = () =>
-  UseInterceptors(
-    FileInterceptor('photo', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
-    }),
-  );
-
 @ApiTags('tournaments')
 @Controller('tournaments')
 export class TournamentsController {
   constructor(private readonly tournaments: TournamentsService) {}
-
-  @ApiBearerAuth()
-  @Roles(Role.ADMIN)
-  @Post(':id/cover')
-  @PhotoUpload()
-  @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Subir o reemplazar la foto de portada / afiche del torneo' })
-  uploadCover(
-    @IdParam() id: number,
-    @UploadedFile() file: Express.Multer.File,
-  ) {
-    if (!file) {
-      throw new BadRequestException({
-        code: ErrorCode.INVALID_IMAGE,
-        message: 'Debes seleccionar una imagen válida (JPG, PNG o WEBP)',
-      });
-    }
-    return this.tournaments.uploadCover(id, file);
-  }
-
-  @ApiBearerAuth()
-  @Roles(Role.ADMIN)
-  @Delete(':id/cover')
-  @ApiOperation({ summary: 'Eliminar la foto de portada del torneo' })
-  deleteCover(@IdParam() id: number) {
-    return this.tournaments.deleteCover(id);
-  }
 
   // ─────────────── Formato (SUPER_ADMIN) — antes de ':id' ───────────────
 

@@ -1,31 +1,18 @@
 import {
-  BadRequestException,
   Controller,
   Delete,
   Get,
   Post,
   Query,
   UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
-import { ApiBearerAuth, ApiConsumes, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { memoryStorage } from 'multer';
+import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { Roles } from '../auth/decorators/auth.decorators.js';
-import { ErrorCode } from '../common/errors/error-codes.js';
 import { IdParam } from '../common/pipes/id-param.js';
 import { Role } from '../generated/prisma/client.js';
-import { MAX_IMAGE_BYTES } from '../storage/image.service.js';
+import { ImageUpload, requireImage } from '../storage/image-upload.decorator.js';
 import { AdminTournamentsQueryDto } from './dto/tournament.dto.js';
 import { TournamentsService } from './tournaments.service.js';
-
-const PhotoUpload = () =>
-  UseInterceptors(
-    FileInterceptor('photo', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_IMAGE_BYTES, files: 1 },
-    }),
-  );
 
 @ApiTags('tournaments')
 @ApiBearerAuth()
@@ -46,25 +33,19 @@ export class AdminTournamentsController {
     return this.tournaments.findAdmin(id);
   }
 
+  // La portada es un dato del torneo: solo SUPER_ADMIN (como editar los datos), aunque el
+  // controlador admita ADMIN para las lecturas.
+  @Roles(Role.SUPER_ADMIN)
   @Post(':id/cover')
-  @PhotoUpload()
-  @ApiConsumes('multipart/form-data')
-  @ApiOperation({ summary: 'Subir o reemplazar la foto de portada / afiche del torneo' })
-  uploadCover(
-    @IdParam() id: number,
-    @UploadedFile() file: Express.Multer.File,
-  ) {
-    if (!file) {
-      throw new BadRequestException({
-        code: ErrorCode.INVALID_IMAGE,
-        message: 'Debes seleccionar una imagen válida (JPG, PNG o WEBP)',
-      });
-    }
-    return this.tournaments.uploadCover(id, file);
+  @ImageUpload()
+  @ApiOperation({ summary: 'Subir o reemplazar la portada / afiche del torneo (SUPER_ADMIN; pública)' })
+  uploadCover(@IdParam() id: number, @UploadedFile() file: Express.Multer.File | undefined) {
+    return this.tournaments.uploadCover(id, requireImage(file));
   }
 
+  @Roles(Role.SUPER_ADMIN)
   @Delete(':id/cover')
-  @ApiOperation({ summary: 'Eliminar la foto de portada del torneo' })
+  @ApiOperation({ summary: 'Eliminar la portada del torneo (SUPER_ADMIN)' })
   deleteCover(@IdParam() id: number) {
     return this.tournaments.deleteCover(id);
   }

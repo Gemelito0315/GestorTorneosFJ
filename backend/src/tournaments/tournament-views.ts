@@ -120,7 +120,8 @@ export interface MatchView {
     outcome: 'NORMAL' | 'WO' | 'RETIRO' | null;
     outcomeNote: string | null;
     isAutomatic: boolean;
-    sheetPhotoUrl: string | null;
+    /** Foto de la planilla: SOLO en las vistas del panel (ADMIN / SUPER_ADMIN), nunca en las públicas. */
+    sheetPhotoUrl?: string | null;
   };
 }
 
@@ -172,6 +173,7 @@ interface MatchContext {
   settings: PhaseSettings;
   ownTarget: Map<number, number | null>;
   withdrawn: Set<number>;
+  includePrivate: boolean;
 }
 
 function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): MatchView {
@@ -224,7 +226,7 @@ function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): M
       outcome: m.outcome,
       outcomeNote: m.outcomeNote,
       isAutomatic: m.isAutomatic,
-      sheetPhotoUrl: m.sheetPhotoKey ? storage.publicUrl(m.sheetPhotoKey) : null,
+      ...(ctx.includePrivate ? { sheetPhotoUrl: m.sheetPhotoKey ? storage.publicUrl(m.sheetPhotoKey) : null } : {}),
     },
   };
 }
@@ -242,7 +244,14 @@ function toRounds(matches: MatchView[]) {
 }
 
 /** Detalle público de un torneo: fases, grupos con tabla de posiciones, partidas y rondas del cuadro. */
-export function toTournamentDetail(storage: StorageService, t: TournamentDetailRow, state?: TournamentState) {
+export interface DetailOptions {
+  /** true = vista del panel: incluye datos privados (foto de la planilla de cada partida). */
+  includePrivate?: boolean;
+  state?: TournamentState;
+}
+
+export function toTournamentDetail(storage: StorageService, t: TournamentDetailRow, opts: DetailOptions = {}) {
+  const state = opts.state;
   const config = t.config as unknown as TournamentConfig;
   const st = state ?? computeTournamentState(toStateInput(t));
   const ownTarget = new Map(t.players.map((p) => [p.playerId, p.targetPoints]));
@@ -276,7 +285,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
     })),
     phases: t.phases.map((phase) => {
       const settings = phase.settings as unknown as PhaseSettings;
-      const ctx: MatchContext = { settings, ownTarget, withdrawn };
+      const ctx: MatchContext = { settings, ownTarget, withdrawn, includePrivate: !!opts.includePrivate };
       const matches = phase.matches.map((m) => toMatchView(storage, m, ctx));
       const qualification = st.qualification.get(phase.id);
       const leagueQualifiers = phase.type === 'TODOS_CONTRA_TODOS' ? (settings.qualification?.qualifiers ?? 0) : 0;

@@ -105,7 +105,7 @@ export class TournamentsService {
     ]);
     const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts };
     return {
-      ...toTournamentDetail(this.storage, t),
+      ...toTournamentDetail(this.storage, t, { includePrivate: true }),
       fixtureGeneratedAt: t.fixtureGeneratedAt,
       matchCounts: counts,
       allowedActions: allowedActions(t.status, ctx),
@@ -186,10 +186,9 @@ export class TournamentsService {
   async remove(id: number) {
     const t = await this.getOrThrow(id);
     this.assertPolicy('delete', t.status, (await this.matchCounts(id)).playedMatches);
-    if (t.coverPhotoKey) {
-      await this.storage.delete(t.coverPhotoKey).catch(() => {});
-    }
     await this.prisma.tournament.delete({ where: { id } });
+    // El archivo se borra solo después de que la base confirmó el borrado
+    if (t.coverPhotoKey) await this.storage.delete(t.coverPhotoKey).catch(() => {});
   }
 
   async uploadCover(id: number, file: Express.Multer.File) {
@@ -221,10 +220,7 @@ export class TournamentsService {
       await this.storage.delete(oldKey).catch(() => {});
     }
 
-    return {
-      coverPhotoKey: newKey,
-      coverPhotoUrl: this.storage.publicUrl(newKey),
-    };
+    return { coverPhotoUrl: this.storage.publicUrl(newKey) };
   }
 
   async deleteCover(id: number) {
