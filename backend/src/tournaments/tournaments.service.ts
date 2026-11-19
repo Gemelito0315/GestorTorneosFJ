@@ -105,7 +105,7 @@ export class TournamentsService {
     ]);
     const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts };
     return {
-      ...toTournamentDetail(this.storage, t),
+      ...toTournamentDetail(this.storage, t, { includePrivate: true }),
       fixtureGeneratedAt: t.fixtureGeneratedAt,
       matchCounts: counts,
       allowedActions: allowedActions(t.status, ctx),
@@ -127,6 +127,7 @@ export class TournamentsService {
     const config = dto.config as TournamentConfig;
     this.assertConfig(config);
     this.assertDates(dto.startDate, dto.endDate ?? null);
+    this.assertVenues(dto.venues);
     const venue = dto.venue ?? (dto.venues && dto.venues.length ? dto.venues.map((v) => v.name).join(', ') : null);
     const t = await this.prisma.tournament.create({
       data: {
@@ -157,6 +158,7 @@ export class TournamentsService {
     const startDate = dto.startDate ?? dateOnly(t.startDate)!;
     const endDate = dto.endDate !== undefined ? dto.endDate : dateOnly(t.endDate);
     this.assertDates(startDate, endDate);
+    this.assertVenues(dto.venues);
 
     let venue = dto.venue;
     if (venue === undefined && dto.venues !== undefined) {
@@ -186,10 +188,9 @@ export class TournamentsService {
   async remove(id: number) {
     const t = await this.getOrThrow(id);
     this.assertPolicy('delete', t.status, (await this.matchCounts(id)).playedMatches);
-    if (t.coverPhotoKey) {
-      await this.storage.delete(t.coverPhotoKey).catch(() => {});
-    }
     await this.prisma.tournament.delete({ where: { id } });
+    // El archivo se borra solo después de que la base confirmó el borrado
+    if (t.coverPhotoKey) await this.storage.delete(t.coverPhotoKey).catch(() => {});
   }
 
   async uploadCover(id: number, file: Express.Multer.File) {
@@ -221,10 +222,7 @@ export class TournamentsService {
       await this.storage.delete(oldKey).catch(() => {});
     }
 
-    return {
-      coverPhotoKey: newKey,
-      coverPhotoUrl: this.storage.publicUrl(newKey),
-    };
+    return { coverPhotoUrl: this.storage.publicUrl(newKey) };
   }
 
   async deleteCover(id: number) {
@@ -540,6 +538,20 @@ export class TournamentsService {
   private assertConfig(config: TournamentConfig) {
     const result = validateTournamentConfig(config);
     if (!result.valid) throw this.invalidConfig(result.errors);
+  }
+
+  /** Sedes sin nombres ni ids repetidos (las partidas guardan el nombre de la sede). */
+  private assertVenues(venues: { id: string; name: string }[] | null | undefined) {
+    if (!venues?.length) return;
+    const dup = (values: string[]) => values.find((v, i) => values.indexOf(v) !== i);
+    const name = dup(venues.map((v) => v.name.trim().toLocaleLowerCase('es')));
+    const id = dup(venues.map((v) => v.id));
+    if (name || id) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: name ? `La sede "${name}" está repetida.` : `El id de sede "${id}" está repetido.`,
+      });
+    }
   }
 
   private assertDates(start: string, end: string | null) {

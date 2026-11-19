@@ -60,7 +60,7 @@ export class MatchesApi {
     const formData = new FormData();
     formData.append('photo', file);
     return firstValueFrom(
-      this.http.post<{ sheetPhotoKey: string; sheetPhotoUrl: string }>(`${ADMIN_MATCHES_URL}/${id}/sheet-photo`, formData),
+      this.http.post<{ sheetPhotoUrl: string }>(`${ADMIN_MATCHES_URL}/${id}/sheet-photo`, formData),
     );
   }
 

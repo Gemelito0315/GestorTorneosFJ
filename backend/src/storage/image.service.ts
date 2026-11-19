@@ -6,10 +6,17 @@ export const MAX_IMAGE_BYTES = 5 * 1024 * 1024; // 5 MB
 const ALLOWED_FORMATS = new Set(['jpeg', 'png', 'webp']);
 /** Límite de píxeles de entrada: evita "bombas" de imagen que agotan la memoria. */
 const MAX_INPUT_PIXELS = 40_000_000; // ~40 megapíxeles
-const AVATAR_MAX_SIZE = 800;
-const SHEET_MAX_SIZE = 1920;
-const COVER_MAX_WIDTH = 1400;
-const COVER_MAX_HEIGHT = 800;
+
+/** Tamaño máximo (sin agrandar) y calidad WEBP de cada tipo de imagen. */
+const PROFILES = {
+  /** Foto de jugador. */
+  avatar: { width: 800, height: 800, quality: 82 },
+  /** Planilla / acta / marcador: grande para que los números se lean. */
+  sheet: { width: 1920, height: 1920, quality: 85 },
+  /** Portada / afiche del torneo (banner). */
+  cover: { width: 1400, height: 800, quality: 84 },
+} as const;
+type Profile = keyof typeof PROFILES;
 
 export interface ProcessedImage {
   data: Buffer;
@@ -17,89 +24,31 @@ export interface ProcessedImage {
   contentType: 'image/webp';
 }
 
-/** Valida y procesa imágenes subidas por los usuarios. */
+/**
+ * Valida y procesa imágenes subidas por los usuarios. Todas pasan por el mismo camino:
+ *  - valida el tipo REAL leyendo el contenido (no la extensión ni el Content-Type): JPEG, PNG o WEBP;
+ *  - máx. 5 MB y 40 megapíxeles;
+ *  - endereza según la orientación EXIF y ELIMINA los metadatos (p. ej. ubicación GPS);
+ *  - redimensiona dentro del tamaño del perfil (sin agrandar) y convierte a WEBP.
+ */
 @Injectable()
 export class ImageService {
-  /**
-   * Foto de jugador:
-   *  - valida el tipo REAL leyendo el contenido (no la extensión ni el Content-Type);
-   *  - endereza según la orientación EXIF y ELIMINA los metadatos (p. ej. ubicación GPS);
-   *  - redimensiona a máx. 800×800 (sin agrandar) y convierte a WEBP.
-   */
-  async processAvatar(input: Buffer): Promise<ProcessedImage> {
-    if (input.length > MAX_IMAGE_BYTES) {
-      throw new BadRequestException({
-        code: ErrorCode.FILE_TOO_LARGE,
-        message: 'La foto supera el tamaño máximo de 5 MB',
-      });
-    }
-
-    let format: string | undefined;
-    try {
-      ({ format } = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata());
-    } catch {
-      format = undefined;
-    }
-    if (!format || !ALLOWED_FORMATS.has(format)) {
-      throw this.invalidImage();
-    }
-
-    try {
-      const data = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
-        .rotate() // aplica la orientación EXIF (fotos de celular)
-        .resize(AVATAR_MAX_SIZE, AVATAR_MAX_SIZE, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 82 })
-        .toBuffer(); // sharp no copia metadatos a la salida salvo que se pida
-      return { data, extension: 'webp', contentType: 'image/webp' };
-    } catch {
-      throw this.invalidImage();
-    }
+  /** Foto de jugador: máx. 800×800. */
+  processAvatar(input: Buffer): Promise<ProcessedImage> {
+    return this.process(input, 'avatar');
   }
 
-  /**
-   * Foto de planilla / acta / marcador de partida:
-   *  - valida tipo real (JPEG, PNG, WEBP), máx. 5 MB;
-   *  - endereza según EXIF y elimina metadatos privados;
-   *  - redimensiona a máx. 1920×1920 para preservar legibilidad de números;
-   *  - comprime a WEBP con buena calidad (85).
-   */
-  async processSheet(input: Buffer): Promise<ProcessedImage> {
-    if (input.length > MAX_IMAGE_BYTES) {
-      throw new BadRequestException({
-        code: ErrorCode.FILE_TOO_LARGE,
-        message: 'La foto supera el tamaño máximo de 5 MB',
-      });
-    }
-
-    let format: string | undefined;
-    try {
-      ({ format } = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS }).metadata());
-    } catch {
-      format = undefined;
-    }
-    if (!format || !ALLOWED_FORMATS.has(format)) {
-      throw this.invalidImage();
-    }
-
-    try {
-      const data = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
-        .rotate()
-        .resize(SHEET_MAX_SIZE, SHEET_MAX_SIZE, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 85 })
-        .toBuffer();
-      return { data, extension: 'webp', contentType: 'image/webp' };
-    } catch {
-      throw this.invalidImage();
-    }
+  /** Foto de la planilla / acta / marcador de una partida: máx. 1920×1920. */
+  processSheet(input: Buffer): Promise<ProcessedImage> {
+    return this.process(input, 'sheet');
   }
 
-  /**
-   * Foto de portada / afiche de torneo:
-   *  - valida tipo real (JPEG, PNG, WEBP), máx. 5 MB;
-   *  - endereza según EXIF y elimina metadatos privados;
-   *  - redimensiona a máx. 1400×800 (banner/afiche) y convierte a WEBP (calidad 84).
-   */
-  async processCover(input: Buffer): Promise<ProcessedImage> {
+  /** Portada / afiche del torneo: máx. 1400×800. */
+  processCover(input: Buffer): Promise<ProcessedImage> {
+    return this.process(input, 'cover');
+  }
+
+  private async process(input: Buffer, profile: Profile): Promise<ProcessedImage> {
     if (input.length > MAX_IMAGE_BYTES) {
       throw new BadRequestException({
         code: ErrorCode.FILE_TOO_LARGE,
@@ -117,12 +66,13 @@ export class ImageService {
       throw this.invalidImage();
     }
 
+    const { width, height, quality } = PROFILES[profile];
     try {
       const data = await sharp(input, { limitInputPixels: MAX_INPUT_PIXELS, failOn: 'error' })
-        .rotate()
-        .resize(COVER_MAX_WIDTH, COVER_MAX_HEIGHT, { fit: 'inside', withoutEnlargement: true })
-        .webp({ quality: 84 })
-        .toBuffer();
+        .rotate() // aplica la orientación EXIF (fotos de celular)
+        .resize(width, height, { fit: 'inside', withoutEnlargement: true })
+        .webp({ quality })
+        .toBuffer(); // sharp no copia metadatos a la salida salvo que se pida
       return { data, extension: 'webp', contentType: 'image/webp' };
     } catch {
       throw this.invalidImage();

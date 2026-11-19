@@ -9,25 +9,21 @@ import {
   Post,
   Query,
   UploadedFile,
-  UseInterceptors,
 } from '@nestjs/common';
-import { FileInterceptor } from '@nestjs/platform-express';
 import {
   ApiBearerAuth,
   ApiBody,
   ApiConflictResponse,
-  ApiConsumes,
   ApiCreatedResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
 } from '@nestjs/swagger';
-import { memoryStorage } from 'multer';
 import { Public, Roles } from '../auth/decorators/auth.decorators.js';
 import { IdParam } from '../common/pipes/id-param.js';
 import { Role } from '../generated/prisma/client.js';
-import { MAX_IMAGE_BYTES } from '../storage/image.service.js';
+import { ImageUpload } from '../storage/image-upload.decorator.js';
 import { TemporaryPasswordDto } from '../users/dto/admin.dto.js';
 import {
   AdminPlayerDto,
@@ -41,15 +37,6 @@ import {
   UpdatePlayerDto,
 } from './dto/player.dto.js';
 import { PlayersService } from './players.service.js';
-
-/** Foto en memoria (máx. 5 MB, un archivo); el contenido real lo valida ImageService. */
-const PhotoUpload = () =>
-  UseInterceptors(
-    FileInterceptor('photo', {
-      storage: memoryStorage(),
-      limits: { fileSize: MAX_IMAGE_BYTES, files: 1, fields: 10 },
-    }),
-  );
 
 const photoProperty = {
   photo: { type: 'string', format: 'binary', description: 'JPG, PNG o WEBP, máx. 5 MB (opcional)' },
@@ -91,8 +78,7 @@ export class PlayersController {
   @ApiBearerAuth()
   @Roles(Role.ADMIN)
   @Post()
-  @PhotoUpload()
-  @ApiConsumes('multipart/form-data')
+  @ImageUpload()
   @ApiBody({
     schema: {
       type: 'object',
@@ -115,8 +101,7 @@ export class PlayersController {
   @ApiBearerAuth()
   @Roles(Role.ADMIN)
   @Patch(':id')
-  @PhotoUpload()
-  @ApiConsumes('multipart/form-data')
+  @ImageUpload()
   @ApiBody({
     schema: {
       type: 'object',

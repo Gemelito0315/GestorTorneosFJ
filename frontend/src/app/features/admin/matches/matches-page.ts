@@ -2,7 +2,7 @@ import { httpResource } from '@angular/common/http';
 import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { Router, RouterLink } from '@angular/router';
 import { toFriendlyError } from '../../../core/api/api-error';
-import type { AdminTournamentDetail, MatchStatus, TournamentMatch, TournamentPhase, UnresolvedTie } from '../../../core/api/api.types';
+import type { AdminTournamentDetail, MatchStatus, TournamentMatch, UnresolvedTie } from '../../../core/api/api.types';
 import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
@@ -81,8 +81,8 @@ export class MatchesPage {
   });
 
   /**
-   * Resumen del progreso de la fase de grupos para la fase eliminatoria.
-   * Null si no aplica (el torneo no tiene fase previa de grupos).
+   * Aviso informativo: cuántas partidas de grupos faltan para que se definan los cruces del cuadro.
+   * Null si no aplica (el torneo no tiene una fase de grupos antes de la eliminación).
    */
   protected readonly groupPhaseProgress = computed(() => {
     const t = this.t();
@@ -98,15 +98,6 @@ export class MatchesPage {
     return { done, total, complete, prevPhaseName: prevPhase.name, elimPhaseName: elimPhase.name };
   });
 
-  /**
-   * ¿La fase eliminatoria está bloqueada porque la de grupos no ha terminado?
-   */
-  protected readonly groupPhaseBlocked = computed(() => {
-    const prog = this.groupPhaseProgress();
-    if (!prog) return false;
-    return !prog.complete;
-  });
-
   protected readonly played = computed(() => {
     const all = (this.t()?.phases ?? []).flatMap((p) => p.matches);
     return { done: all.filter((m) => m.status === 'FINALIZADA').length, total: all.length };
@@ -118,6 +109,9 @@ export class MatchesPage {
   protected readonly scheduling = signal<TournamentMatch | null>(null);
   protected readonly scheduleAt = signal('');
   protected readonly scheduleTable = signal('');
+  protected readonly scheduleVenue = signal('');
+  /** Sedes configuradas del torneo (la mesa se programa dentro de una sede). */
+  protected readonly venues = computed(() => this.t()?.venues ?? []);
 
   // ── Desempate manual ──
   protected readonly tie = signal<UnresolvedTie | null>(null);
@@ -137,18 +131,12 @@ export class MatchesPage {
     return this.router.url;
   }
 
-  protected canStart(m: TournamentMatch) {
-    if (!m.a.player || !m.b.player) return false;
-    if (this.isElimBlocked(m)) return false;
-    return this.canResults() && m.status === 'PENDIENTE';
-  }
-
   /**
-   * ¿Esta partida está bloqueada porque proviene de QUALIFIER y la fase de grupos no cerró?
+   * Se puede poner en juego si ya se saben los dos jugadores. Las partidas del cuadro que salen de
+   * la fase de grupos no tienen jugadores hasta que esa fase termina: el bloqueo lo da el backend.
    */
-  protected isElimBlocked(m: TournamentMatch): boolean {
-    if (!this.groupPhaseBlocked()) return false;
-    return m.a.sourceType === 'QUALIFIER' || m.b.sourceType === 'QUALIFIER';
+  protected canStart(m: TournamentMatch) {
+    return this.canResults() && m.status === 'PENDIENTE' && !!m.a.player && !!m.b.player;
   }
 
   protected async toggleLive(m: TournamentMatch) {
@@ -159,6 +147,8 @@ export class MatchesPage {
   protected openSchedule(m: TournamentMatch) {
     this.scheduleAt.set(toLocalInput(m.scheduledAt));
     this.scheduleTable.set(m.tableNumber ? String(m.tableNumber) : '');
+    const venues = this.venues();
+    this.scheduleVenue.set(m.venueName ?? (venues.length === 1 ? venues[0].name : ''));
     this.scheduling.set(m);
   }
 
@@ -172,7 +162,12 @@ export class MatchesPage {
     }
     const ok = await this.mutate(
       m.id,
-      () => this.api.schedule(m.id, { scheduledAt: fromLocalInput(this.scheduleAt()), tableNumber }),
+      () =>
+        this.api.schedule(m.id, {
+          scheduledAt: fromLocalInput(this.scheduleAt()),
+          tableNumber,
+          ...(this.venues().length ? { venueName: this.scheduleVenue() || null } : {}),
+        }),
       `P${m.order} programada.`,
     );
     if (ok) this.scheduling.set(null);

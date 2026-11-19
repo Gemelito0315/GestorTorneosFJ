@@ -9,17 +9,16 @@ import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
 import { formatDateRange } from '../../tournaments/tournament-labels';
 import { TOURNAMENTS_URL, TournamentsApi } from '../../tournaments/tournaments-api';
+import { CoverPicker } from '../../tournaments/ui/cover-picker';
+import { VenuesEditor, namedVenues } from '../../tournaments/ui/venues-editor';
 import { FormatEditor } from './format-editor/format-editor';
 
 const STEPS = ['Datos generales', 'Plantilla', 'Fases', 'Resumen'] as const;
 
-let _venueId = 0;
-function nextVenueId(): string { return `sede-${++_venueId}`; }
-
 /** Asistente para crear un torneo: datos → plantilla → ajustar fases → resumen y validación. */
 @Component({
   selector: 'app-tournament-wizard',
-  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, FormatEditor],
+  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, FormatEditor, CoverPicker, VenuesEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './tournament-wizard.html',
   styleUrl: './tournament-wizard.scss',
@@ -57,35 +56,12 @@ export class TournamentWizard {
   protected readonly error = signal<FriendlyError | null>(null);
   protected readonly dateRange = formatDateRange;
 
-  // ── Sedes ──
-  protected addVenue() {
-    this.venues.update((v) => [...v, { id: nextVenueId(), name: '', tableCount: 4 }]);
-  }
-
-  protected removeVenue(index: number) {
-    this.venues.update((v) => v.filter((_, i) => i !== index));
-  }
-
-  protected updateVenue(index: number, field: keyof TournamentVenue, value: unknown) {
-    this.venues.update((v) =>
-      v.map((venue, i) => (i === index ? { ...venue, [field]: value } : venue)),
-    );
-  }
-
-  // ── Foto de portada ──
-  protected onCoverSelected(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file) return;
+  /** Portada elegida: se sube después de crear el torneo. La vista previa es una URL local. */
+  protected setCover(file: File | null) {
+    const previous = this.coverPreview();
+    if (previous) URL.revokeObjectURL(previous);
     this.coverFile.set(file);
-    const reader = new FileReader();
-    reader.onload = () => this.coverPreview.set(reader.result as string);
-    reader.readAsDataURL(file);
-  }
-
-  protected removeCover() {
-    this.coverFile.set(null);
-    this.coverPreview.set(null);
+    this.coverPreview.set(file ? URL.createObjectURL(file) : null);
   }
 
   protected chooseTemplate(t: TournamentTemplate) {
@@ -134,10 +110,6 @@ export class TournamentWizard {
     return c.invalid && c.touched;
   }
 
-  protected totalTables(): number {
-    return this.venues().reduce((sum, v) => sum + (v.tableCount || 0), 0);
-  }
-
   protected async create() {
     const config = this.config();
     if (!config) return;
@@ -145,7 +117,7 @@ export class TournamentWizard {
     this.error.set(null);
     try {
       const v = this.info.getRawValue();
-      const venueList = this.venues().filter((s) => s.name.trim());
+      const venueList = namedVenues(this.venues());
       const created = await this.api.create(
         {
           name: v.name.trim(),

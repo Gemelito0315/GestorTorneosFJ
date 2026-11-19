@@ -106,22 +106,6 @@ export function rankingCriteria(tiebreakers: readonly Tiebreaker[]): Tiebreaker[
   return tiebreakers.includes('POINTS') ? [...tiebreakers] : ['POINTS', ...tiebreakers];
 }
 
-/**
- * Criterios de clasificación para pasar de fase de grupos al cuadro final.
- * En billar a tres bandas, el promedio general es el criterio principal para
- * comparar jugadores que provienen de grupos distintos.
- */
-export function qualificationCriteria(tiebreakers: readonly Tiebreaker[]): Tiebreaker[] {
-  // Para clasificación entre grupos: GENERAL_AVERAGE primero, luego POINTS,
-  // HIGH_RUN y CAROM_DIFFERENCE. Se ignora HEAD_TO_HEAD (no jugaron entre sí).
-  const base: Tiebreaker[] = ['GENERAL_AVERAGE', 'POINTS', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
-  // Añadir cualquier criterio extra del formato que no esté ya en la lista
-  for (const t of tiebreakers) {
-    if (t !== 'HEAD_TO_HEAD' && !base.includes(t)) base.push(t);
-  }
-  return base;
-}
-
 // ─────────────────────────── Estadísticas ───────────────────────────
 
 export function emptyStats(): StandingStats {
@@ -180,24 +164,21 @@ export interface RankItem {
 interface RankOptions {
   /** Puntos entre los jugadores de un subconjunto (HEAD_TO_HEAD). null = criterio no aplicable. */
   headToHead: ((ids: readonly number[]) => Map<number, number>) | null;
-  /** Comparar por partida jugada (grupos de distinto tamaño). */
-  perMatch: boolean;
   manual: ManualOrderLookup;
 }
 
-function criterionValue(c: Exclude<Tiebreaker, 'HEAD_TO_HEAD'>, s: StandingStats, perMatch: boolean): Frac {
-  const per = (n: number, d: number): Frac => (perMatch ? { n, d: Math.max(d, 1) } : { n, d: 1 });
+function criterionValue(c: Exclude<Tiebreaker, 'HEAD_TO_HEAD'>, s: StandingStats): Frac {
   switch (c) {
     case 'POINTS':
-      return per(s.points, s.played);
+      return { n: s.points, d: 1 };
     case 'WINS':
-      return per(s.won, s.played);
+      return { n: s.won, d: 1 };
     case 'GENERAL_AVERAGE':
       return s.innings > 0 ? { n: s.caromsFor, d: s.innings } : { n: 0, d: 1 };
     case 'HIGH_RUN':
       return { n: s.highRun, d: 1 };
     case 'CAROM_DIFFERENCE':
-      return per(s.caromDiff, s.playedWithStats);
+      return { n: s.caromDiff, d: 1 };
   }
 }
 
@@ -212,7 +193,7 @@ function splitByCriteria(items: RankItem[], criteria: readonly Tiebreaker[], opt
     const h2h = opts.headToHead(items.map((i) => i.playerId));
     compare = (a, b) => (h2h.get(b.playerId) ?? 0) - (h2h.get(a.playerId) ?? 0);
   } else {
-    compare = (a, b) => cmpFrac(criterionValue(c, b.stats, opts.perMatch), criterionValue(c, a.stats, opts.perMatch));
+    compare = (a, b) => cmpFrac(criterionValue(c, b.stats), criterionValue(c, a.stats));
   }
 
   const sorted = [...items].sort(compare);
@@ -300,7 +281,6 @@ export function computeGroupStandings(input: GroupStandingsInput): GroupStanding
 
   const { ranked, ties } = rankItems(items(eligible), rankingCriteria(input.tiebreakers), {
     headToHead,
-    perMatch: false,
     manual,
   });
 
@@ -372,17 +352,21 @@ export interface PhaseQualificationInput {
 }
 
 /**
- * Ranking global de clasificados de fase de grupos hacia la fase eliminatoria:
- * 1. Se seleccionan los clasificados de cada grupo (1ºs, 2ºs directos y mejores terceros si aplica).
- * 2. Se ordenan todos los clasificados unificadamente bajo la jerarquía oficial de 3 bandas:
- *    Puntos (Pts) -> Promedio General (Prom) -> Serie Mayor (MS) -> Diferencia de carambolas.
- * De esta forma, el Puesto #1 de la tabla general enfrenta al último clasificado (#K), etc.
+ * Ranking de clasificados (decidido por el dueño, ver CLAUDE.md):
+ *  - SIEMPRE primero por posición en el grupo: todos los 1º, luego los 2º…, luego los mejores
+ *    terceros (o la posición que tenga cupos de "mejores");
+ *  - dentro de cada posición, por los criterios de desempate del formato, sin HEAD_TO_HEAD (no se
+ *    enfrentaron), con PUNTOS TOTALES aunque los grupos tengan distinto tamaño (como en los torneos
+ *    reales, p. ej. el Nacional de Bandas);
+ *  - un empate que sobrevive a todos los criterios y afecta quién clasifica (corte de los mejores
+ *    terceros) o el orden "Clasificado nº k" deja esos lugares "por definir" hasta el orden manual.
+ *    Nunca se desempata por siembra ni por nombre.
  */
 export function computePhaseQualification(input: PhaseQualificationInput): PhaseQualification {
   const { groups, qualifiersPerGroup: q, bestRanked } = input;
   const manual = input.manual ?? NO_MANUAL_ORDER;
   const complete = groups.every((g) => g.standings.complete);
-  const perMatch = new Set(groups.map((g) => g.members.length)).size > 1;
+  const criteria = crossGroupCriteria(input.tiebreakers);
 
   const ranking: QualifierEntry[] = [];
   const qualified = new Map<number, 'DIRECTO' | 'MEJOR_POSICION'>();
@@ -390,15 +374,6 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
 
   const levels = Array.from({ length: q }, (_, i) => i + 1);
   if (bestRanked) levels.push(bestRanked.position);
-
-  interface SelectedQualifier {
-    item: RankItem;
-    groupId: number;
-    level: number;
-    kind: 'DIRECTO' | 'MEJOR_POSICION';
-    tieUnresolved: boolean;
-  }
-  const allSelected: SelectedQualifier[] = [];
 
   for (const level of levels) {
     const isBest = bestRanked !== null && level === bestRanked.position;
@@ -413,55 +388,51 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
       const m = g.members.find((x) => x.playerId === row.playerId)!;
       return { playerId: row.playerId, name: m.name, seed: m.seed, stats: row };
     });
-
-    const selectCriteria: readonly Tiebreaker[] = ['POINTS', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
-    const { ranked } = rankItems(items, selectCriteria, { headToHead: null, perMatch, manual });
+    const { ranked, ties: levelTies } = rankItems(items, criteria, { headToHead: null, manual });
     const selected = ranked.slice(0, take);
+    for (const r of selected) qualified.set(r.item.playerId, kind);
+
+    // ¿Se sabe quién ocupa cada puesto de ESTE nivel? Solo cuentan los empates de esta posición:
+    // un empate entre posiciones que no clasifican (p. ej. 3º y 4º sin mejores terceros) no bloquea nada.
+    const levelUndetermined = rows.some(({ row }) => row.tieUnresolved) || !complete;
+    const cutoffSplitsTie = levelTies.some((t) => !t.manual && t.from <= take && t.to > take);
+    const groupOf = (playerId: number) => rows.find((x) => x.row.playerId === playerId)!.g.groupId;
+
     for (const r of selected) {
-      qualified.set(r.item.playerId, kind);
-      const gId = rows.find((x) => x.row.playerId === r.item.playerId)!.g.groupId;
-      allSelected.push({ item: r.item, groupId: gId, level, kind, tieUnresolved: r.tieUnresolved });
+      const unresolved = r.tieUnresolved && (input.rankingNeeded || cutoffSplitsTie);
+      ranking.push({
+        playerId: levelUndetermined || unresolved ? null : r.item.playerId,
+        groupId: groupOf(r.item.playerId),
+        level,
+        kind,
+      });
     }
-  }
 
-  // Ordenamiento global de clasificación (seeding 1 a K para el cuadro):
-  // Jerarquía estricta: Puntos -> Promedio General -> Serie Mayor -> Diferencia carambolas
-  const globalCriteria: readonly Tiebreaker[] = ['POINTS', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
-  const anyGroupTie = groups.some((g) => g.standings.rows.some((r) => r.tieUnresolved));
-  const undetermined = !complete || anyGroupTie;
-
-  const { ranked: globalRanked, ties: globalTies } = rankItems(
-    allSelected.map((x) => x.item),
-    globalCriteria,
-    { headToHead: null, perMatch, manual },
-  );
-
-  for (const r of globalRanked) {
-    const orig = allSelected.find((x) => x.item.playerId === r.item.playerId)!;
-    const unresolved = r.tieUnresolved && input.rankingNeeded;
-    ranking.push({
-      playerId: undetermined || unresolved ? null : r.item.playerId,
-      groupId: orig.groupId,
-      level: orig.level,
-      kind: orig.kind,
-    });
-  }
-
-  if (complete && !anyGroupTie && input.rankingNeeded) {
-    for (const t of globalTies) {
-      ties.push(t);
+    if (complete && !rows.some(({ row }) => row.tieUnresolved)) {
+      const offset = ranking.length - selected.length;
+      for (const t of levelTies) {
+        const relevant = input.rankingNeeded || (t.from <= take && t.to > take);
+        if (relevant) ties.push({ ...t, from: t.from + offset, to: t.to + offset });
+      }
     }
   }
 
   return { complete, ranking, qualified, ties };
 }
 
-// ─────────────────────────── Tabla General de Posiciones (Ranking Global) ───────────────────────────
+/** Criterios para comparar jugadores de grupos distintos: los del formato sin HEAD_TO_HEAD. */
+export function crossGroupCriteria(tiebreakers: readonly Tiebreaker[]): Tiebreaker[] {
+  return rankingCriteria(tiebreakers).filter((c) => c !== 'HEAD_TO_HEAD');
+}
+
+// ─────────────────────────── Tabla general de la fase de grupos ───────────────────────────
 
 export interface OverallStandingRow extends StandingRow {
   groupId: number;
   groupName: string;
+  /** Posición dentro de su grupo. */
   groupPosition: number;
+  /** "Clasificado nº k" (solo si la fase siguiente siembra por ranking: cuadro RANKED). */
   seed: number | null;
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
   qualificationConfirmed: boolean;
@@ -474,95 +445,78 @@ export interface OverallStandingsInput {
     members: readonly StandingMember[];
     standings: GroupStandings;
   }[];
+  /** Criterios del formato (se usan sin HEAD_TO_HEAD y con puntos totales). */
+  tiebreakers: readonly Tiebreaker[];
   qualification?: PhaseQualification;
-  manual?: ManualOrderLookup;
+  /** true = la fase siguiente es un cuadro RANKED: se muestra la siembra "Clasificado nº k". */
+  showSeed: boolean;
 }
 
 /**
- * Tabla General unificada de todos los participantes de la fase de grupos.
- * Ordena del puesto 1 al N aplicando la jerarquía oficial:
- * 1. Puntos (Pts)
- * 2. Promedio General (Prom = CF / Ent)
- * 3. Serie Mayor (MS)
- * 4. Diferencia de carambolas (CF - CC)
+ * Tabla general: TODOS los jugadores de la fase de grupos en una sola tabla, ordenados por los
+ * criterios del formato (sin HEAD_TO_HEAD, puntos totales). Es una vista informativa: quién clasifica
+ * y con qué siembra lo decide computePhaseQualification (primero la posición en el grupo).
+ * Los empates exactos comparten posición (no se desempata por siembra ni por nombre).
+ * Los que no pueden clasificar (retirados) van al final.
  */
 export function computeOverallStandings(input: OverallStandingsInput): OverallStandingRow[] {
-  const manual = input.manual ?? NO_MANUAL_ORDER;
-  const perMatch = new Set(input.groups.map((g) => g.members.length)).size > 1;
-  const criteria: readonly Tiebreaker[] = ['POINTS', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'];
+  const criteria = crossGroupCriteria(input.tiebreakers);
+  const all = input.groups.flatMap((g) =>
+    g.standings.rows.map((row) => ({ g, row, member: g.members.find((m) => m.playerId === row.playerId) })),
+  );
+  type Entry = (typeof all)[number];
+  const toItem = (x: Entry): RankItem => ({
+    playerId: x.row.playerId,
+    name: x.member?.name ?? '',
+    seed: x.member?.seed ?? null,
+    stats: x.row,
+  });
 
-  const allRows: {
-    groupId: number;
-    groupName: string;
-    member: StandingMember;
-    row: StandingRow;
-  }[] = [];
+  const { ranked } = rankItems(all.filter((x) => x.row.eligible).map(toItem), criteria, {
+    headToHead: null,
+    manual: NO_MANUAL_ORDER,
+  });
 
-  for (const g of input.groups) {
-    for (const row of g.standings.rows) {
-      const member = g.members.find((m) => m.playerId === row.playerId);
-      if (member) {
-        allRows.push({ groupId: g.groupId, groupName: g.groupName, member, row });
-      }
-    }
+  const q = input.qualification;
+  const seedOf = new Map<number, number>();
+  if (q && input.showSeed) {
+    q.ranking.forEach((entry, i) => {
+      if (entry.playerId !== null) seedOf.set(entry.playerId, i + 1);
+    });
   }
 
-  const eligibleItems: RankItem[] = allRows
-    .filter((x) => x.row.eligible)
-    .map(({ member, row }) => ({
-      playerId: member.playerId,
-      name: member.name,
-      seed: member.seed,
-      stats: row,
-    }));
-
-  const { ranked } = rankItems(eligibleItems, criteria, { headToHead: null, perMatch, manual });
-
-  const seedMap = new Map<number, number>();
-  if (input.qualification) {
-    for (let i = 0; i < input.qualification.ranking.length; i++) {
-      const pid = input.qualification.ranking[i].playerId;
-      if (pid !== null) seedMap.set(pid, i + 1);
-    }
-  }
+  const byId = new Map(all.map((x) => [x.row.playerId, x]));
+  const view = (x: Entry, position: number, tieUnresolved: boolean): OverallStandingRow => {
+    const mark = x.row.eligible ? (q?.qualified.get(x.row.playerId) ?? null) : null;
+    return {
+      ...x.row,
+      position,
+      groupId: x.g.groupId,
+      groupName: x.g.groupName,
+      groupPosition: x.row.position,
+      seed: seedOf.get(x.row.playerId) ?? null,
+      qualification: mark,
+      // Confirmado: la fase terminó y su lugar en el grupo no depende de un empate sin resolver
+      qualificationConfirmed: mark !== null && !!q?.complete && !x.row.tieUnresolved,
+      tieUnresolved,
+      tieResolvedManually: false,
+    };
+  };
 
   const result: OverallStandingRow[] = [];
-  let pos = 1;
-
-  for (const r of ranked) {
-    const orig = allRows.find((x) => x.member.playerId === r.item.playerId)!;
-    const qualMark = input.qualification?.qualified.get(r.item.playerId) ?? null;
-    const confirmed = qualMark !== null && !!input.qualification?.complete && !r.tieUnresolved;
-
-    result.push({
-      ...orig.row,
-      position: pos++,
-      groupId: orig.groupId,
-      groupName: orig.groupName,
-      groupPosition: orig.row.position,
-      qualification: qualMark,
-      qualificationConfirmed: confirmed,
-      seed: seedMap.get(r.item.playerId) ?? null,
-      tieUnresolved: r.tieUnresolved,
-      tieResolvedManually: r.tieResolvedManually,
-    });
-  }
-
-  const ineligible = allRows.filter((x) => !x.row.eligible);
-  for (const x of ineligible.sort((a, b) => a.member.name.localeCompare(b.member.name, 'es'))) {
-    result.push({
-      ...x.row,
-      position: pos++,
-      groupId: x.groupId,
-      groupName: x.groupName,
-      groupPosition: x.row.position,
-      qualification: null,
-      qualificationConfirmed: false,
-      seed: null,
-      tieUnresolved: false,
-      tieResolvedManually: false,
-    });
-  }
-
+  ranked.forEach((r, i) => {
+    // Empatado en todo con el anterior → comparte su posición
+    const prev = ranked[i - 1];
+    const shared = i > 0 && r.tieUnresolved && prev.tieUnresolved && sameStats(prev.item.stats, r.item.stats, criteria);
+    result.push(view(byId.get(r.item.playerId)!, shared ? result[i - 1].position : i + 1, r.tieUnresolved));
+  });
+  const ineligible = all
+    .filter((x) => !x.row.eligible)
+    .sort((a, b) => (a.member?.name ?? '').localeCompare(b.member?.name ?? '', 'es'));
+  for (const x of ineligible) result.push(view(x, result.length + 1, false));
   return result;
+}
+
+function sameStats(a: StandingStats, b: StandingStats, criteria: readonly Tiebreaker[]): boolean {
+  return criteria.every((c) => c === 'HEAD_TO_HEAD' || cmpFrac(criterionValue(c, a), criterionValue(c, b)) === 0);
 }

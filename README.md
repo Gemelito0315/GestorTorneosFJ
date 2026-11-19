@@ -270,6 +270,15 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
 
 Requiere haber corrido antes `db:seed:tournaments`.
 
+### Sedes, portada, planillas y mesa de control
+
+- **Sedes**: un torneo puede jugarse en varios clubes, cada uno con su cantidad de mesas. Se configuran en el asistente o en la gestión del torneo. Al programar una partida se elige la sede y la mesa. "Mesa ocupada" compara sede y mesa.
+- **Portada**: imagen pública del torneo (banner). Solo el SUPER_ADMIN la sube o la quita. Se convierte a WEBP de hasta 1400×800.
+- **Foto de la planilla**: al cargar un resultado, el ADMIN puede adjuntar la foto de la planilla firmada o del marcador. Es **privada**: solo se ve en el panel y queda en el historial de la partida.
+- **Mesa de control** (`/admin`): indicadores, mesas por sede, partidas en juego y partidas listas para llamar a una mesa (pide confirmación antes de ponerlas en juego).
+- **Tabla general** de la fase de grupos: en el detalle público, el selector "Por grupos / Tabla general" muestra a todos los jugadores en una sola tabla.
+- **Clasificación entre grupos**: primero la posición en el grupo (todos los 1º, luego los 2º…), después los criterios de desempate del formato, con **puntos totales** aunque los grupos tengan distinto tamaño. Un empate que decide quién clasifica queda "por definir" hasta que un ADMIN fija el orden.
+
 ### Estadísticas y ranking
 
 Todo es público (con SSR para buscadores) y pensado primero para celular.
@@ -307,5 +316,13 @@ Todo es público (con SSR para buscadores) y pensado primero para celular.
 - [ ] Revisar `TRUST_PROXY`, `CORS_ORIGIN`, `allowedHosts` y secretos propios del entorno (ver "Despliegue").
 
 ## Próximos pasos
+
+Hoja de ruta propuesta por el equipo:
+
+- **Marcador táctil de mesa** en pantalla completa, con reloj de tiro (shot clock) de 40 segundos.
+- **Carambolas en vivo** con WebSockets o SSE, para seguir la partida en tiempo real.
+- **Overlays para OBS Studio**, para transmitir partidas en streaming.
+
+Pendiente acordado:
 
 - Que el SUPER_ADMIN pueda cambiar desde el panel el mínimo de partidas del ranking (hoy son variables de entorno).

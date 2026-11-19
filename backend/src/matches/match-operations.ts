@@ -48,7 +48,7 @@ const CLEAR_RESULT = {
 async function loadMatch(tx: Tx, matchId: number) {
   const m = await tx.match.findUnique({
     where: { id: matchId },
-    include: { phase: { select: { id: true, order: true, name: true, settings: true, tournamentId: true, tournament: { select: { status: true } } } } },
+    include: { phase: { select: { id: true, order: true, name: true, settings: true, tournamentId: true, tournament: { select: { status: true, venues: true } } } } },
   });
   if (!m) throw new MatchOpError(404, ErrorCode.NOT_FOUND, `No existe una partida con id ${matchId}.`);
   return m;
@@ -75,33 +75,33 @@ function assertPlayersKnown(m: LoadedMatch) {
   }
 }
 
+/** Sede configurada del torneo (Tournament.venues). */
+interface VenueRef {
+  name: string;
+  tableCount: number;
+}
+
+const venuesOf = (m: LoadedMatch): VenueRef[] => (Array.isArray(m.phase.tournament.venues) ? (m.phase.tournament.venues as unknown as VenueRef[]) : []);
+const sameName = (a: string, b: string) => a.localeCompare(b, 'es', { sensitivity: 'accent' }) === 0;
+
 /**
- * Verifica que, si esta partida pertenece a una fase eliminatoria de ronda 1,
- * la fase de grupos anterior esté 100% finalizada. Lanza 409 si no.
+ * Sede en la que se juega: la de la partida o, si el torneo tiene una sola sede, esa.
+ * La clave sirve para comparar mesas: la mesa 1 de una sede no es la mesa 1 de otra.
  */
-async function assertPrevPhaseComplete(tx: Tx, m: LoadedMatch) {
-  // Solo aplica a partidas de eliminación de la primera ronda (slots de tipo QUALIFIER)
-  const slots = await tx.matchSlot.findMany({ where: { matchId: m.id }, select: { sourceType: true } });
-  const isQualifier = slots.some((s) => s.sourceType === 'QUALIFIER');
-  if (!isQualifier) return;
+function venueKey(venueName: string | null, venues: VenueRef[]): string {
+  const name = venueName ?? (venues.length === 1 ? venues[0].name : '');
+  return name.toLocaleLowerCase('es');
+}
 
-  const prevPhase = await tx.phase.findFirst({
-    where: { tournamentId: m.phase.tournamentId, order: m.phase.order - 1 },
-    select: { id: true, name: true },
-  });
-  if (!prevPhase) return;
-
-  const [total, done] = await Promise.all([
-    tx.match.count({ where: { phaseId: prevPhase.id } }),
-    tx.match.count({ where: { phaseId: prevPhase.id, status: 'FINALIZADA' } }),
-  ]);
-
-  if (done < total) {
-    throw new MatchOpError(
-      409,
-      ErrorCode.PHASE_NOT_COMPLETE,
-      `No se puede jugar esta partida hasta que finalice la ${prevPhase.name} (${done}/${total} partidas terminadas).`,
-    );
+/** Con sedes configuradas: la sede debe ser una de ellas y la mesa no puede pasar de sus mesas. */
+function assertVenueTable(venues: VenueRef[], venueName: string | null, tableNumber: number | null) {
+  if (!venues.length) return;
+  const venue = venueName !== null ? venues.find((v) => sameName(v.name, venueName)) : venues.length === 1 ? venues[0] : undefined;
+  if (venueName !== null && !venue) {
+    throw new MatchOpError(400, ErrorCode.VALIDATION_ERROR, `La sede "${venueName}" no está entre las sedes del torneo.`);
+  }
+  if (venue && tableNumber !== null && tableNumber > venue.tableCount) {
+    throw new MatchOpError(400, ErrorCode.VALIDATION_ERROR, `${venue.name} tiene ${venue.tableCount} mesas: no existe la mesa ${tableNumber}.`);
   }
 }
 
@@ -170,6 +170,11 @@ export interface ScheduleInput {
 
 export async function scheduleMatch(tx: Tx, matchId: number, input: ScheduleInput, userId: number | null) {
   const m = await lockAndLoad(tx, matchId, 'scheduleMatches');
+  assertVenueTable(
+    venuesOf(m),
+    input.venueName !== undefined ? input.venueName : m.venueName,
+    input.tableNumber !== undefined ? input.tableNumber : m.tableNumber,
+  );
   const before = { scheduledAt: m.scheduledAt, tableNumber: m.tableNumber, venueName: m.venueName };
   const updated = await tx.match.update({
     where: { id: matchId },
@@ -185,17 +190,22 @@ export async function setMatchStatus(tx: Tx, matchId: number, status: 'EN_JUEGO'
     if (m.status !== 'PENDIENTE') {
       throw new MatchOpError(409, ErrorCode.INVALID_STATE, 'Solo una partida pendiente se puede poner en juego.');
     }
+    // Una partida de "Clasificado nº k" / "1º Grupo A"… no tiene jugadores hasta que su origen se
+    // decide (la fase anterior terminó y sin empates pendientes): esto también bloquea el cuadro.
     assertPlayersKnown(m);
-    await assertPrevPhaseComplete(tx, m);
     const tournamentId = m.phase.tournamentId;
     const live = await tx.match.findMany({
       where: { phase: { tournamentId }, status: 'EN_JUEGO', id: { not: m.id } },
-      select: { order: true, tableNumber: true, playerAId: true, playerBId: true, phase: { select: { name: true } } },
+      select: { order: true, tableNumber: true, venueName: true, playerAId: true, playerBId: true, phase: { select: { name: true } } },
     });
     if (m.tableNumber !== null) {
-      const busy = live.find((x) => x.tableNumber === m.tableNumber);
+      // Ocupada = misma SEDE y misma mesa (con varias sedes, la mesa 1 de cada una es distinta)
+      const venues = venuesOf(m);
+      const key = venueKey(m.venueName, venues);
+      const busy = live.find((x) => x.tableNumber === m.tableNumber && venueKey(x.venueName, venues) === key);
       if (busy) {
-        throw new MatchOpError(409, ErrorCode.TABLE_BUSY, `La mesa ${m.tableNumber} está ocupada por P${busy.order} (${busy.phase.name}).`);
+        const where = m.venueName ? ` de ${m.venueName}` : '';
+        throw new MatchOpError(409, ErrorCode.TABLE_BUSY, `La mesa ${m.tableNumber}${where} está ocupada por P${busy.order} (${busy.phase.name}).`);
       }
     }
     const players = [m.playerAId, m.playerBId];
@@ -227,7 +237,6 @@ export async function saveResult(tx: Tx, matchId: number, input: ResultInput, op
   assertPlayersKnown(m);
   assertNotAutomatic(m);
   assertFresh(m, opts.expectedUpdatedAt);
-  await assertPrevPhaseComplete(tx, m);
 
   const ctx = await contextFor(tx, m);
   const evaluation = evaluateResult(input, ctx);

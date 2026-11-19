@@ -6,13 +6,13 @@
       <p class="page-subtitle">Monitoreo de mesas, partidas en curso y llamado a juego en tiempo real.</p>
     </div>
 
-    <div class="dash-controls">
+    <div class="row">
       @if (tournaments().length) {
       <label class="tournament-selector">
         <span class="visually-hidden">Seleccionar torneo</span>
-        <select class="form-control" [value]="selectedTournamentId()" (change)="selectTournament($event)">
+        <select class="form-control" (change)="selectTournament($event)">
           @for (t of tournaments(); track t.id) {
-          <option [value]="t.id">
+          <option [value]="t.id" [selected]="t.id === selectedTournamentId()">
             {{ t.name }} ({{ statusLabels[t.status] }})
           </option>
           }
@@ -45,10 +45,10 @@
       <div class="kpi__head">
         <span class="kpi__label">En juego ahora</span>
         @if (liveMatches().length > 0) {
-        <span class="live__dot" aria-hidden="true"></span>
+        <span class="live-dot text-danger" aria-hidden="true"></span>
         }
       </div>
-      <strong class="kpi__value numeric" [class.danger-text]="liveMatches().length > 0">
+      <strong class="kpi__value numeric" [class.text-danger]="liveMatches().length > 0">
         {{ liveMatches().length }}
       </strong>
       <span class="kpi__sub text-muted">
@@ -133,11 +133,9 @@
         @for (slot of group.tables; track slot.tableNumber) {
         <div class="table-card card" [class.is-busy]="!!slot.match" [class.is-free]="!slot.match">
           <header class="table-card__head">
-            <span class="table-number">Mesa {{ slot.tableNumber }}</span>
+            <strong>Mesa {{ slot.tableNumber }}</strong>
             @if (slot.match) {
-            <span class="badge badge--danger live">
-              <span class="live__dot" aria-hidden="true"></span> En juego
-            </span>
+            <span class="badge badge--danger"><span class="live-dot" aria-hidden="true"></span> En juego</span>
             } @else {
             <span class="badge badge--success">Libre</span>
             }
@@ -176,7 +174,7 @@
               [queryParams]="{ volver: '/admin' }">
               <app-icon name="edit" [size]="14" /> Cargar resultado
             </a>
-            <button type="button" class="btn btn--ghost btn--xs" [disabled]="busy()" (click)="returnToPending(m.id)"
+            <button type="button" class="btn btn--ghost btn--sm" [disabled]="busy()" (click)="returnToPending(m.id)"
               title="Volver a poner en espera">
               Pausar
             </button>
@@ -188,8 +186,8 @@
             @if (readyToPlayMatches().length > 0) {
             <label class="assign-quick">
               <span class="visually-hidden">Llamar a mesa {{ slot.tableNumber }}</span>
-              <select class="form-control mini" [disabled]="busy()"
-                (change)="setMatchInPlay(+$any($event.target).value, slot.tableNumber, slot.venueName); $any($event.target).value = ''">
+              <select class="form-control" [disabled]="busy()"
+                (change)="askToCall($event, slot.tableNumber, slot.venueName ?? null)">
                 <option value="">Llamar partida…</option>
                 @for (p of readyToPlayMatches(); track p.id) {
                 <option [value]="p.id">P{{ p.order }}: {{ p.a.label }} vs {{ p.b.label }}</option>
@@ -237,6 +235,21 @@
     </div>
   </section>
   }
+
+  <!-- Confirmación antes de poner una partida en juego -->
+  <app-modal [open]="!!pendingCall()" (closed)="pendingCall.set(null)" title="¿Poner la partida en juego?">
+    @if (pendingCall(); as c) {
+      <p>
+        <strong>P{{ c.match.order }}: {{ c.match.a.label }} vs {{ c.match.b.label }}</strong>
+        pasa a la <strong>Mesa {{ c.tableNumber }}</strong>@if (c.venueName) { de <strong>{{ c.venueName }}</strong> }.
+      </p>
+      <p class="text-muted">Queda marcada «En juego» en la página pública.</p>
+    }
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="pendingCall.set(null)">Cancelar</button>
+      <button type="button" class="btn btn--primary" [disabled]="busy()" (click)="confirmCall()">Poner en juego</button>
+    </div>
+  </app-modal>
   } @else {
   <div class="empty card">
     <app-icon name="trophy" [size]="48" />

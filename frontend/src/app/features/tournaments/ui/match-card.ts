@@ -86,7 +86,7 @@ import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../..
     @media (prefers-reduced-motion: reduce) { .live__dot { animation: none; } }
     .match__side { display: flex; align-items: center; gap: var(--space-2); min-height: 34px; font-size: var(--fs-sm); }
     .match__side + .match__side { border-top: 1px dashed var(--color-border); }
-    .match__seed { flex-shrink: 0; font-size: 10px; font-weight: var(--fw-bold); color: var(--color-primary, #2563eb); background: color-mix(in srgb, var(--color-primary, #2563eb) 10%, transparent); border-radius: 4px; padding: 1px 4px; min-width: 24px; text-align: center; font-variant-numeric: tabular-nums; }
+    .match__seed { flex-shrink: 0; min-width: 24px; padding: 1px 4px; border-radius: var(--radius-sm); background: var(--color-info-bg); color: var(--color-info); font-size: var(--fs-xs); font-weight: var(--fw-bold); text-align: center; font-variant-numeric: tabular-nums; }
     .match__name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--color-ink); text-decoration: none; }
     a.match__name:hover { text-decoration: underline; }
     .is-pending .match__name { color: var(--color-muted); font-style: italic; }

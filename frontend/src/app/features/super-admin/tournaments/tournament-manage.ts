@@ -24,6 +24,8 @@ import {
 } from '../../tournaments/tournament-labels';
 import { ADMIN_TOURNAMENTS_URL, TournamentsApi } from '../../tournaments/tournaments-api';
 import { PhaseView } from '../../tournaments/ui/phase-view';
+import { CoverPicker } from '../../tournaments/ui/cover-picker';
+import { VenuesEditor, namedVenues } from '../../tournaments/ui/venues-editor';
 import { FormatEditor } from './format-editor/format-editor';
 
 type Tab = 'resumen' | 'datos' | 'formato' | 'fixture';
@@ -39,7 +41,7 @@ interface Confirmation {
 /** Gestión de un torneo (SUPER_ADMIN): estado, datos, formato y fixture. */
 @Component({
   selector: 'app-tournament-manage',
-  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PhaseView, FormatEditor],
+  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PhaseView, FormatEditor, CoverPicker, VenuesEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './tournament-manage.html',
   styleUrl: './tournament-manage.scss',
@@ -167,34 +169,9 @@ export class TournamentManage {
     });
   }
 
-  // ── Sedes ──
-  protected addVenue() {
-    const id = `sede-${this.venues().length + 1}-${Date.now().toString().slice(-4)}`;
-    this.venues.update((v) => [...v, { id, name: '', tableCount: 4 }]);
-    this.venuesDirty.set(true);
-  }
-
-  protected removeVenue(index: number) {
-    this.venues.update((v) => v.filter((_, i) => i !== index));
-    this.venuesDirty.set(true);
-  }
-
-  protected updateVenue(index: number, field: keyof TournamentVenue, value: unknown) {
-    this.venues.update((v) =>
-      v.map((venue, i) => (i === index ? { ...venue, [field]: value } : venue)),
-    );
-    this.venuesDirty.set(true);
-  }
-
-  protected totalTables(): number {
-    return this.venues().reduce((sum, v) => sum + (v.tableCount || 0), 0);
-  }
-
   // ── Foto de portada ──
-  protected async onCoverSelected(event: Event) {
-    const input = event.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (!file || !this.t()) return;
+  protected async uploadCover(file: File) {
+    if (!this.t()) return;
     this.coverUploading.set(true);
     try {
       const res = await this.api.uploadCover(this.t()!.id, file);
@@ -205,7 +182,6 @@ export class TournamentManage {
       this.showError(err);
     } finally {
       this.coverUploading.set(false);
-      input.value = '';
     }
   }
 
@@ -231,7 +207,7 @@ export class TournamentManage {
       return;
     }
     const v = this.infoForm.getRawValue();
-    const venueList = this.venues().filter((s) => s.name.trim());
+    const venueList = namedVenues(this.venues());
     await this.run(async () => {
       await this.api.update(this.t()!.id, {
         name: v.name.trim(),

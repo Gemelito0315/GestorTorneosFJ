@@ -1,6 +1,7 @@
 import { ApiProperty, ApiPropertyOptional, PartialType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   IsArray,
   IsDateString,
   IsIn,
@@ -25,7 +26,8 @@ const emptyToNull = ({ value }: { value: unknown }) =>
 
 export class VenueDto {
   @ApiProperty({ example: 'sede-1' })
-  @IsString()
+  @IsString({ message: 'El id de la sede debe ser texto' })
+  @MaxLength(40, { message: 'El id de la sede puede tener como máximo 40 caracteres' })
   id: string;
 
   @ApiProperty({ example: 'Club Billares El Diamante' })
@@ -57,9 +59,13 @@ export class VenueDto {
   @Max(99, { message: 'tableCount no puede ser mayor a 99' })
   tableCount: number;
 
-  @ApiPropertyOptional({ example: [1, 2, 3, 4, 5, 6], isArray: true })
+  @ApiPropertyOptional({ example: [1, 2, 3, 4, 5, 6], isArray: true, description: 'Números de mesa (1 a 99)' })
   @IsOptional()
-  @IsArray()
+  @IsArray({ message: 'tables debe ser una lista de números de mesa' })
+  @ArrayMaxSize(99, { message: 'Una sede puede tener como máximo 99 mesas' })
+  @IsInt({ each: true, message: 'Cada mesa debe ser un número entero' })
+  @Min(1, { each: true, message: 'Las mesas se numeran desde 1' })
+  @Max(99, { each: true, message: 'El número de mesa no puede ser mayor a 99' })
   tables?: number[];
 }
 
@@ -89,9 +95,10 @@ export class CreateTournamentDto {
   @MaxLength(120, { message: 'La sede puede tener como máximo 120 caracteres' })
   venue?: string | null;
 
-  @ApiPropertyOptional({ type: [VenueDto], nullable: true, description: 'Sedes / clubes con sus mesas' })
+  @ApiPropertyOptional({ type: [VenueDto], nullable: true, description: 'Sedes / clubes con sus mesas (máx. 20, nombres únicos)' })
   @IsOptional()
-  @IsArray()
+  @IsArray({ message: 'venues debe ser una lista de sedes' })
+  @ArrayMaxSize(20, { message: 'Puede haber como máximo 20 sedes' })
   @ValidateNested({ each: true })
   @Type(() => VenueDto)
   venues?: VenueDto[] | null;

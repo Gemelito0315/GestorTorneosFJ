@@ -376,6 +376,152 @@
 .text-muted {
   color: var(--color-muted);
 }
+.text-danger {
+  color: var(--color-danger);
+}
+
+// ── Enlace "Volver" de las páginas de detalle ──
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-1);
+  margin-bottom: var(--space-4);
+  font-size: var(--fs-sm);
+  font-weight: var(--fw-semibold);
+  color: var(--color-ink-soft);
+  text-decoration: none;
+
+  &:hover {
+    color: var(--color-ink);
+  }
+}
+
+// ── Barra de acciones fija abajo (vidrio): resumen + botón principal ──
+.savebar {
+  position: sticky;
+  bottom: var(--space-3);
+  z-index: 10;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  padding: var(--space-3) var(--space-4);
+  border-radius: var(--radius-lg);
+
+  &__info {
+    display: flex;
+    flex: 1;
+    align-items: center;
+    gap: var(--space-2);
+    min-width: 0;
+  }
+  &__indicator {
+    flex-shrink: 0;
+    width: 10px;
+    height: 10px;
+    border-radius: 50%;
+    background: var(--color-muted);
+    &.is-ok {
+      background: var(--color-teal-strong);
+    }
+  }
+  &__summary {
+    margin: 0;
+    overflow: hidden;
+    font-size: var(--fs-sm);
+    color: var(--color-ink-soft);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    &.is-ok {
+      color: var(--color-ink);
+      font-weight: var(--fw-bold);
+    }
+  }
+  &__btn {
+    white-space: nowrap;
+  }
+}
+
+// ── Número con botones −/+ (carga de resultados en el celular) ──
+// Etiqueta en mayúsculas sobre el número (.num-stepper), con un texto de ayuda a la derecha
+.num-stepper-field {
+  margin-bottom: var(--space-2);
+
+  &__label-row {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    margin-bottom: 4px;
+  }
+  .form-label {
+    margin: 0;
+    font-size: var(--fs-xs);
+    font-weight: var(--fw-bold);
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: var(--color-ink-soft);
+  }
+  &__hint {
+    font-size: var(--fs-xs);
+  }
+}
+.num-stepper {
+  display: grid;
+  grid-template-columns: 40px 1fr 40px;
+  gap: 4px;
+
+  &__btn {
+    height: 40px;
+    min-height: 40px;
+    padding: 0;
+    justify-content: center;
+    font-size: var(--fs-lg);
+    font-weight: var(--fw-bold);
+  }
+  &__input {
+    height: 40px;
+    min-height: 40px;
+    padding: 2px 4px;
+    text-align: center;
+    font-size: var(--fs-xl);
+    font-weight: var(--fw-bold);
+    -moz-appearance: textfield;
+    appearance: textfield;
+
+    &::-webkit-inner-spin-button,
+    &::-webkit-outer-spin-button {
+      -webkit-appearance: none;
+      margin: 0;
+    }
+  }
+  &--compact {
+    grid-template-columns: 34px 1fr 34px;
+    .num-stepper__btn,
+    .num-stepper__input {
+      height: 36px;
+      min-height: 36px;
+    }
+    .num-stepper__input {
+      font-size: var(--fs-lg);
+    }
+  }
+}
+
+// ── Punto "en vivo" (partida en juego) ──
+.live-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: currentColor;
+  animation: live-pulse 1.4s ease-in-out infinite;
+}
+@keyframes live-pulse {
+  50% { opacity: 0.25; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .live-dot { animation: none; }
+}
 .balls {
   display: inline-flex;
   gap: 4px;
