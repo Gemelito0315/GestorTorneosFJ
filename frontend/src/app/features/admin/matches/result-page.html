@@ -13,17 +13,17 @@
   </nav>
 
   <ng-template #stepper let-field="field" let-label="label" let-hint="hint" let-compact="compact">
-    <div class="stepper-field">
-      <div class="stepper-field__label-row">
+    <div class="num-stepper-field">
+      <div class="num-stepper-field__label-row">
         <label class="form-label" [for]="'f-' + field">{{ label }}</label>
-        @if (hint) { <span class="stepper-field__hint text-muted">{{ hint }}</span> }
+        @if (hint) { <span class="num-stepper-field__hint text-muted">{{ hint }}</span> }
       </div>
-      <div class="stepper" [class.stepper--compact]="compact">
-        <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, -1)" [attr.aria-label]="'Restar 1 a ' + label">−</button>
-        <input class="form-control numeric stepper__input" type="number" inputmode="numeric" pattern="[0-9]*" min="0"
+      <div class="num-stepper" [class.num-stepper--compact]="compact">
+        <button type="button" class="btn btn--secondary num-stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, -1)" [attr.aria-label]="'Restar 1 a ' + label">−</button>
+        <input class="form-control numeric num-stepper__input" type="number" inputmode="numeric" pattern="[0-9]*" min="0"
                [id]="'f-' + field" [formControl]="ctrl(field)" [attr.aria-invalid]="errorsFor(field).length > 0"
                [readonly]="!canEdit()" />
-        <button type="button" class="btn btn--secondary stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, 1)" [attr.aria-label]="'Sumar 1 a ' + label">+</button>
+        <button type="button" class="btn btn--secondary num-stepper__btn" [disabled]="!canEdit() || busy()" (click)="step(field, 1)" [attr.aria-label]="'Sumar 1 a ' + label">+</button>
       </div>
       @for (e of errorsFor(field); track e) { <p class="form-error" role="alert">{{ e }}</p> }
     </div>

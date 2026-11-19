@@ -443,8 +443,8 @@
 }
 
 // ── Número con botones −/+ (carga de resultados en el celular) ──
-// Etiqueta en mayúsculas sobre el stepper, con un texto de ayuda a la derecha
-.stepper-field {
+// Etiqueta en mayúsculas sobre el número (.num-stepper), con un texto de ayuda a la derecha
+.num-stepper-field {
   margin-bottom: var(--space-2);
 
   &__label-row {
@@ -465,7 +465,7 @@
     font-size: var(--fs-xs);
   }
 }
-.stepper {
+.num-stepper {
   display: grid;
   grid-template-columns: 40px 1fr 40px;
   gap: 4px;
@@ -496,12 +496,12 @@
   }
   &--compact {
     grid-template-columns: 34px 1fr 34px;
-    .stepper__btn,
-    .stepper__input {
+    .num-stepper__btn,
+    .num-stepper__input {
       height: 36px;
       min-height: 36px;
     }
-    .stepper__input {
+    .num-stepper__input {
       font-size: var(--fs-lg);
     }
   }

@@ -1,6 +1,6 @@
 @use 'tokens';
 
-// Carga de resultados. Lo genérico (.stepper, .badge, .live-dot, .card) está en _components.scss.
+// Carga de resultados. Lo genérico (.num-stepper, .savebar, .badge, .live-dot, .card) está en _components.scss.
 :host {
   display: block;
   padding-bottom: 120px; // espacio para la barra de guardar
