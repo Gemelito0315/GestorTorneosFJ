@@ -127,6 +127,7 @@ export class TournamentsService {
     const config = dto.config as TournamentConfig;
     this.assertConfig(config);
     this.assertDates(dto.startDate, dto.endDate ?? null);
+    this.assertVenues(dto.venues);
     const venue = dto.venue ?? (dto.venues && dto.venues.length ? dto.venues.map((v) => v.name).join(', ') : null);
     const t = await this.prisma.tournament.create({
       data: {
@@ -157,6 +158,7 @@ export class TournamentsService {
     const startDate = dto.startDate ?? dateOnly(t.startDate)!;
     const endDate = dto.endDate !== undefined ? dto.endDate : dateOnly(t.endDate);
     this.assertDates(startDate, endDate);
+    this.assertVenues(dto.venues);
 
     let venue = dto.venue;
     if (venue === undefined && dto.venues !== undefined) {
@@ -536,6 +538,20 @@ export class TournamentsService {
   private assertConfig(config: TournamentConfig) {
     const result = validateTournamentConfig(config);
     if (!result.valid) throw this.invalidConfig(result.errors);
+  }
+
+  /** Sedes sin nombres ni ids repetidos (las partidas guardan el nombre de la sede). */
+  private assertVenues(venues: { id: string; name: string }[] | null | undefined) {
+    if (!venues?.length) return;
+    const dup = (values: string[]) => values.find((v, i) => values.indexOf(v) !== i);
+    const name = dup(venues.map((v) => v.name.trim().toLocaleLowerCase('es')));
+    const id = dup(venues.map((v) => v.id));
+    if (name || id) {
+      throw new BadRequestException({
+        code: ErrorCode.VALIDATION_ERROR,
+        message: name ? `La sede "${name}" está repetida.` : `El id de sede "${id}" está repetido.`,
+      });
+    }
   }
 
   private assertDates(start: string, end: string | null) {
