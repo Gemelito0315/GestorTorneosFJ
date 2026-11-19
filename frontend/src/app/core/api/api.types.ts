@@ -297,10 +297,13 @@ export interface TournamentGroup {
   standings: StandingRow[];
 }
 
+/** Fila de la tabla general de una fase de grupos (overallStandings). */
 export interface OverallStandingRow extends StandingRow {
   groupId: number;
   groupName: string;
+  /** Posición dentro de su grupo. */
   groupPosition: number;
+  /** "Clasificado nº k": solo si la fase siguiente es un cuadro RANKED. */
   seed: number | null;
 }
 

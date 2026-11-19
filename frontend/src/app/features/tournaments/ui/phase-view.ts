@@ -1,5 +1,6 @@
 import { ChangeDetectionStrategy, Component, computed, input, signal } from '@angular/core';
-import type { TournamentPhase } from '../../../core/api/api.types';
+import type { Tiebreaker, TournamentPhase } from '../../../core/api/api.types';
+import { TIEBREAKER_LABELS } from '../tournament-labels';
 import { Bracket } from './bracket';
 import { GroupCard } from './group-card';
 import { MatchCard } from './match-card';
@@ -37,7 +38,7 @@ import { OverallStandingsCard } from './overall-standings-card';
       }
 
       @if (viewMode() === 'overall' && phase().overallStandings?.length) {
-        <app-overall-standings-card [rows]="overallRows()" [complete]="phaseComplete()" />
+        <app-overall-standings-card [rows]="overallRows()" [complete]="phaseComplete()" [criteria]="criteria()" />
       } @else {
         <div class="grid groups" [style.--grid-cols]="phase().groups.length > 1 ? 2 : 1">
           @for (g of phase().groups; track g.id) {
@@ -111,6 +112,12 @@ export class PhaseView {
 
   protected readonly overallRows = computed(() => this.phase().overallStandings ?? []);
   protected readonly phaseComplete = computed(() => this.phase().groups.every((g) => g.complete));
+  /** Criterios del formato para comparar entre grupos: Puntos primero, sin enfrentamiento directo. */
+  protected readonly criteria = computed(() => {
+    const list = this.phase().settings.rules?.tiebreakers ?? ['POINTS'];
+    const ordered: Tiebreaker[] = list.includes('POINTS') ? [...list] : ['POINTS', ...list];
+    return ordered.filter((t) => t !== 'HEAD_TO_HEAD').map((t) => TIEBREAKER_LABELS[t]).join(' › ');
+  });
 
   protected readonly visibleRounds = computed(() => {
     const filter = this.groupFilter();

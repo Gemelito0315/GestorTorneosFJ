@@ -96,20 +96,18 @@
         <li class="item" [class.is-busy]="busyId() === m.id">
           <app-match-card [match]="m" [showRound]="true" />
           <div class="item__actions">
-            @if (m.a.player && m.b.player && !(m.status === 'FINALIZADA' && m.result.isAutomatic) && !isElimBlocked(m)) {
+            @if (m.a.player && m.b.player && !(m.status === 'FINALIZADA' && m.result.isAutomatic)) {
               <a [class]="m.status === 'FINALIZADA' ? 'btn btn--sm btn--secondary' : 'btn btn--sm btn--primary'"
                  [routerLink]="['/admin/partidas', m.id]" [queryParams]="{ volver: currentUrl() }">
                 {{ m.status === 'FINALIZADA' ? 'Corregir' : 'Resultado' }}
               </a>
-            } @else if (isElimBlocked(m) && m.status !== 'FINALIZADA') {
-              <span class="btn btn--sm btn--secondary" title="Disponible cuando finalice la fase de grupos" aria-disabled="true">Por definir</span>
             }
-            @if (canStart(m) || (canResults() && m.status === 'EN_JUEGO' && !isElimBlocked(m))) {
+            @if (canStart(m) || (canResults() && m.status === 'EN_JUEGO')) {
               <button type="button" class="btn btn--ghost btn--sm" [disabled]="busyId() !== null" (click)="toggleLive(m)">
                 {{ m.status === 'EN_JUEGO' ? 'Pausar' : 'En juego' }}
               </button>
             }
-            @if (canSchedule() && m.status !== 'FINALIZADA' && !isElimBlocked(m)) {
+            @if (canSchedule() && m.status !== 'FINALIZADA') {
               <button type="button" class="btn btn--ghost btn--sm" [disabled]="busyId() !== null" (click)="openSchedule(m)">
                 <app-icon name="calendar" [size]="16" /> Programar
               </button>
@@ -126,6 +124,17 @@
       <span class="form-label">Fecha y hora (hora de Colombia)</span>
       <input class="form-control" type="datetime-local" [value]="scheduleAt()" (input)="scheduleAt.set($any($event.target).value)" />
     </label>
+    @if (venues().length) {
+      <label class="form-field">
+        <span class="form-label">Sede</span>
+        <select class="form-control" (change)="scheduleVenue.set($any($event.target).value)">
+          @if (venues().length > 1) { <option value="" [selected]="!scheduleVenue()">Sin sede</option> }
+          @for (v of venues(); track v.id) {
+            <option [value]="v.name" [selected]="v.name === scheduleVenue()">{{ v.name }} ({{ v.tableCount }} mesas)</option>
+          }
+        </select>
+      </label>
+    }
     <label class="form-field">
       <span class="form-label">Mesa</span>
       <input class="form-control numeric" type="number" inputmode="numeric" min="1" max="999" placeholder="Sin mesa"

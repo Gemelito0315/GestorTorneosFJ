@@ -5,12 +5,10 @@ import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { formatDecimal } from '../../matches/match-format';
 
 /**
- * Tabla General de Posiciones unificada (Ranking Global de Fase de Grupos).
- * Ordena a todos los participantes del torneo aplicando la jerarquía oficial:
- * 1. Puntos (Pts)
- * 2. Promedio General (Prom = CF / Ent)
- * 3. Serie Mayor (MS)
- * 4. Carambolas a favor (CF)
+ * Tabla general de la fase de grupos: todos los jugadores en una sola tabla, ordenados por los
+ * criterios de desempate del formato (sin enfrentamiento directo, con puntos totales). Es
+ * informativa: quién clasifica y con qué siembra lo decide primero la posición en el grupo.
+ * La siembra (#k) solo se muestra cuando la fase siguiente es un cuadro por ranking (RANKED).
  */
 @Component({
   selector: 'app-overall-standings-card',
@@ -22,7 +20,7 @@ import { formatDecimal } from '../../matches/match-format';
         <div class="overall__titles">
           <h3>Tabla general de clasificación</h3>
           <p class="text-muted overall__subtitle">
-            {{ rows().length }} jugadores · Criterio: Pts &gt; Promedio &gt; Serie Mayor &gt; Carambolas
+            {{ rows().length }} jugadores · Orden: {{ criteria() }}
           </p>
         </div>
         <span class="badge" [class.badge--success]="complete()" [class.badge--neutral]="!complete()">
@@ -37,9 +35,9 @@ import { formatDecimal } from '../../matches/match-format';
             <tr>
               <th scope="col" class="numeric" title="Posición general">#</th>
               <th scope="col">Jugador</th>
-              <th scope="col">Grupo</th>
+              <th scope="col" class="md">Grupo</th>
               <th scope="col" class="numeric" title="Puntos">Pts</th>
-              <th scope="col" class="numeric" title="Partidas jugadas">PJ</th>
+              <th scope="col" class="numeric md" title="Partidas jugadas">PJ</th>
               <th scope="col" class="numeric md" title="Ganadas">PG</th>
               <th scope="col" class="numeric md" title="Empatadas">PE</th>
               <th scope="col" class="numeric md" title="Perdidas">PP</th>
@@ -63,15 +61,16 @@ import { formatDecimal } from '../../matches/match-format';
                     @if (r.withdrawn) {
                       <span class="badge badge--neutral tag">Retirado</span>
                     } @else if (r.seed !== null) {
-                      <span class="badge badge--primary tag" title="Sembrado para la fase final">#{{ r.seed }}</span>
+                      <span class="badge badge--info tag" title="Clasificado nº {{ r.seed }} (siembra del cuadro)">#{{ r.seed }}</span>
                     }
                   </span>
+                  <span class="overall__group-sm text-muted">{{ r.groupName }} · {{ r.groupPosition }}º</span>
                 </td>
-                <td>
+                <td class="md">
                   <span class="badge badge--neutral group-tag">{{ r.groupName }} ({{ r.groupPosition }}º)</span>
                 </td>
                 <td class="numeric strong">{{ r.points }}</td>
-                <td class="numeric">{{ r.played }}</td>
+                <td class="numeric md">{{ r.played }}</td>
                 <td class="numeric md">{{ r.won }}</td>
                 <td class="numeric md">{{ r.drawn }}</td>
                 <td class="numeric md">{{ r.lost }}</td>
@@ -89,7 +88,9 @@ import { formatDecimal } from '../../matches/match-format';
       <footer class="overall__foot text-muted">
         <span class="key key--ok" aria-hidden="true"></span> Clasificado al cuadro final
         <span class="key key--maybe" aria-hidden="true"></span> En zona de clasificación (provisional)
-        <span class="overall__rule-note">Orden de siembra: Clasificado #1 vs último clasificado</span>
+        @if (hasSeeds()) {
+          <span class="overall__rule-note">#k = siembra del cuadro: primero los 1º de grupo, luego los 2º…</span>
+        }
       </footer>
     </section>
   `,
@@ -113,6 +114,8 @@ import { formatDecimal } from '../../matches/match-format';
     .strong-prom { font-weight: var(--fw-semibold); color: var(--color-ink-soft); }
     .tie { margin-left: 2px; color: var(--color-warning); font-weight: var(--fw-bold); cursor: help; }
     .group-tag { font-size: 11px; white-space: nowrap; }
+    .overall__group-sm { display: block; margin-left: 32px; font-size: var(--fs-xs); }
+    @media (min-width: 768px) { .overall__group-sm { display: none; } }
     .overall__player { display: flex; align-items: center; gap: var(--space-2); min-width: 0;
       a { color: var(--color-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24ch; }
       a:hover { text-decoration: underline; } }
@@ -127,6 +130,10 @@ import { formatDecimal } from '../../matches/match-format';
 export class OverallStandingsCard {
   readonly rows = input.required<OverallStandingRow[]>();
   readonly complete = input(false);
+  /** Criterios del formato, ya en texto ("Puntos › Promedio general › …"). */
+  readonly criteria = input('');
+
+  protected readonly hasSeeds = computed(() => this.rows().some((r) => r.seed !== null));
 
   protected readonly dec = formatDecimal;
 
