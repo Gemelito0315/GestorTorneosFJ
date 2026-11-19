@@ -6,6 +6,11 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 Web app to manage three-cushion billiards (tres bandas) tournaments of any format. Monorepo, no workspace tooling: `backend/` and `frontend/` are independent npm projects with their own `node_modules` and lockfiles. A single `.env` at the repo root feeds Docker Compose, Prisma and NestJS (`.env.example` is the committed template).
 
+**Team rules (also in `CONTRIBUTING.md`):**
+- Never commit `frontend/src/environments/environment.development.ts` with your own ports or IPs. It must point to `http://localhost:3000/api`, the port in `.env.example`. If you need another port, change your own `.env`.
+- The production build (`npm run build` in `backend/` **and** in `frontend/`) must pass before every PR, with no style-budget errors. `ng test` does not check budgets, only the build does.
+- Work on a branch and open a PR. Do not push straight to `main`.
+
 The project owner supervises in Spanish: explain steps and write docs/README/commit messages in Spanish, but keep code identifiers (models, fields, classes) in English. Enum *values* follow the domain in Spanish (`BORRADOR`, `EN_CURSO`, `PENDIENTE`, …).
 
 Roles:
@@ -95,10 +100,20 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 - **Public vs admin data:** public endpoints must use `PUBLIC_PLAYER_SELECT` (id, name, city, photoKey) and never include `user`/email. Admin endpoints use `ADMIN_PLAYER_SELECT`. A unit test and an e2e test enforce this.
 - **Files:** inject the abstract `StorageService` (`storage/`). DB columns store the **key** (`photoKey`), never a URL; build URLs with `storage.publicUrl(key)`. `LocalDiskStorage` writes to `UPLOADS_DIR`, served by `useStaticAssets` at `/uploads/` in `app.setup.ts`.
   - Upload pattern:
-    1. `FileInterceptor` with `memoryStorage` and a 5 MB limit.
-    2. `ImageService.processAvatar()`: real-format check via sharp, EXIF strip, 800px, WEBP.
+    1. `@ImageUpload()` from `storage/image-upload.decorator.ts` (multer `memoryStorage`, field `photo`, 5 MB, one file). Use `requireImage(file)` when the image is mandatory (400 `INVALID_IMAGE`).
+    2. `ImageService.processAvatar()` / `processSheet()` / `processCover()`. All three share one path:
+       - real-format check via sharp (JPEG/PNG/WEBP), 5 MB and 40 Mpx;
+       - EXIF orientation applied and metadata stripped;
+       - resized inside the profile size, never enlarged: avatar 800×800, match sheet 1920×1920, cover 1400×800;
+       - converted to WEBP.
     3. `storage.save()`, then the DB write.
-    4. Delete the new file if the DB write fails; delete the old file only after the DB write succeeds.
+    4. Delete the new file if the DB write fails; delete the old file only after the DB write succeeds. The same applies when deleting the owner row, e.g. `TournamentsService.remove()` deletes the cover file **after** the tournament row.
+- **Images and who sees them:**
+  - **Tournament cover** (`Tournament.coverPhotoKey`): public, shown in the list and the detail. Upload and delete only through `POST`/`DELETE /admin/tournaments/:id/cover`, **SUPER_ADMIN only** (it is tournament data). There is a single endpoint.
+  - **Match sheet photo** (`Match.sheetPhotoKey`): **private, decided by the owner**. Only the panel views carry it: `toTournamentDetail(storage, t, { includePrivate: true })` in `findAdmin` and the admin match detail. The public detail never includes `sheetPhotoUrl`.
+    - Upload and delete through `POST`/`DELETE /admin/matches/:id/sheet-photo` (ADMIN+), only while results can be entered (policy `enterResults` = EN_CURSO).
+    - Every change writes a `MatchResultLog` with action `FOTO`.
+    - The file itself is served from `/uploads/` like every upload; the key is a random UUID that is only revealed in the panel.
 - **Paginated responses** are `{ items, total, page, limit, totalPages }` (`Page<T>`), with `limit` ≤ 50.
 - **Players with history** (enrollments or matches) cannot be deleted: the API returns 409 `PLAYER_HAS_HISTORY`, and the UI suggests deactivating the account instead.
 
@@ -115,6 +130,11 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - `templates.ts`.
 - **Persistence:** `fixture-writer.ts` turns a plan into rows inside a transaction (Phase, Group, GroupPlayer, Match, MatchSlot). `TournamentsService` and `prisma/seed-tournaments.ts` both use it.
 - **Validation layers:** `TournamentConfigDto` checks the **shape** (it uses a class-transformer discriminator on `phases[].type`). `validateTournamentConfig(config, playerCount?)` checks **coherence** and returns `{ valid, errors, warnings, summary }`. It runs on create/update without `playerCount`, and with it in `validate-config` and when generating the fixture.
+- **Venues** (`Tournament.venues`, Json `[{ id, name, city?, address?, tableCount, tables? }]`):
+  - `VenueDto` validates at most 20 venues, tables 1–99 and an `id` length limit. The service rejects repeated names (case-insensitive) or repeated ids, because matches store the venue **name** (`Match.venueName`).
+  - `Tournament.venue` (free text) is kept as a summary; if it is empty, it gets the venue names.
+  - When scheduling, the venue must be one of the tournament's venues and the table cannot exceed that venue's `tableCount`.
+  - **"Table busy"** compares venue + table: table 1 of one venue is not table 1 of another. A match without a venue counts as the tournament's venue when there is only one.
 - **Policy is the single source of truth:** every mutating service method calls `assertPolicy(action, status, playedMatches)`, and status changes go through `checkTransition`. `findAdmin` returns `allowedActions` so the UI shows only the buttons that are valid. Never hard-code status checks elsewhere.
 - **Fixture model:**
   - A knockout is **one** phase with rounds (`Match.round`/`roundName`).
@@ -171,7 +191,16 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 - **Standings:**
   - Computed on the fly and embedded in the tournament detail (`groups[].standings`, with `qualification` and `qualificationConfirmed`).
   - `POINTS` is always the first criterion. `HEAD_TO_HEAD` with 3+ players is a mini-table.
-  - Across groups (best-ranked, `QUALIFIER`), `HEAD_TO_HEAD` is skipped, and the comparison is per match played when group sizes differ.
+  - **Across groups (qualifiers, best-ranked, "Clasificado nº k" seeding)**, decided by the owner:
+    - **always first by position in the group**: all 1st places, then all 2nd places…, then the best-ranked (e.g. best thirds);
+    - within each position, by the **format's tiebreakers** (`crossGroupCriteria()` = the configured order without `HEAD_TO_HEAD`);
+    - with **total points even when groups differ in size**, never points per match played. This is how real tournaments do it, e.g. the Nacional de Bandas.
+  - Only ties **at that position** matter. A tie that splits the best-ranked cut, or that decides the "Clasificado nº k" order, leaves those places "por definir" and is reported. A tie between positions that do not qualify (3rd and 4th without best thirds) blocks nothing.
+  - **Overall table** (`phases[].overallStandings`, `computeOverallStandings()`): every player of a group phase in one table.
+    - It is ordered by the format's criteria (without `HEAD_TO_HEAD`, total points) and exact ties share a position.
+    - It is informational: who qualifies and the seeding come from `computePhaseQualification()`.
+    - `seed` (#k) is only filled when a RANKED bracket takes qualifiers from that phase.
+  - **The knockout fed by a group phase is blocked by the engine.** A "Clasificado nº k" / "1º Grupo A" slot has no player until its source is decided: the phase is finished and no relevant tie is pending. So `assertPlayersKnown` returns 409 `MATCH_NOT_READY`, and no separate "phase complete" check exists. The panel only shows an informational progress notice.
 - **Unresolved ties:** no seed/name fallback.
   - A tie that survives every criterion is reported in `unresolvedTies`, and the slots that depend on it stay "por definir".
   - An ADMIN fixes the order manually through `POST /admin/tournaments/:id/tiebreaks`, with a note. The note is stored in `StandingTiebreak`, which is never deleted and is applied when the tied set matches exactly.
@@ -187,8 +216,14 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - `features/matches/result-rules.ts` is a copy of the backend validator.
   - `match-format.ts` formats dates in `America/Bogota`, so SSR and browser match.
   - Panel pages:
-    - `admin/matches/matches-page` (`/admin/torneos/:id/partidas`): filters as query params `fase/grupo/estado/mesa`, schedule, live, manual tie order.
-    - `admin/matches/result-page` (`/admin/partidas/:id?volver=`): mobile result form.
+    - `admin/dashboard` (`/admin`, "Mesa de control"):
+      - KPIs and quick links;
+      - table monitor grouped by venue, with the same rule as the backend;
+      - calling a match to a free table asks for **confirmation** (modal) before `EN_JUEGO`;
+      - the "listas para llamar" queue;
+      - it reads the panel detail (`/admin/tournaments/:id`).
+    - `admin/matches/matches-page` (`/admin/torneos/:id/partidas`): filters as query params `fase/grupo/estado/mesa`, schedule (with venue when the tournament has venues), live, manual tie order.
+    - `admin/matches/result-page` (`/admin/partidas/:id?volver=`): mobile result form. The sheet photo lives in `SheetPhotoField` and is uploaded after the result is saved; a photo error is shown, never swallowed.
   - The public tournament detail reloads every 60 s in the browser while EN_CURSO.
 
 ### Player stats (`src/stats/`)
@@ -225,6 +260,7 @@ Tables are mapped to snake_case plurals (`@@map`), but **columns stay camelCase*
 - `Tournament` → `TournamentPlayer` (enrollment; holds per-tournament `seed` and `targetPoints` handicap, plus the precalculated `placement`/`placementRank`) → `GroupPlayer` (group membership).
 - `Tournament` → `Phase` (ordered by `order`, typed `GRUPOS | TODOS_CONTRA_TODOS | ELIMINACION`) → `Group` → `Match`.
 - `Match` references `Player` three times (A, B, winner), all nullable so knockout brackets can exist before players are known. A null `winnerId` on a finished `NORMAL` match means a draw. Results also carry `outcome`, `isAutomatic`, `tiebreakA/B`, `startedAt`, and an audit trail in `MatchResultLog`. Manual tie orders live in `StandingTiebreak`.
+- Media and venues: `Tournament.coverPhotoKey` (public cover), `Tournament.venues` (Json), `Match.venueName`, `Match.sheetPhotoKey` (private sheet photo). `MatchLogAction` includes `FOTO`.
 - Match origins: `MatchSlot` (one per side, unique `[matchId, side]`) with `sourceType` PLAYER | GROUP_POSITION | STANDING | QUALIFIER | MATCH_WINNER | MATCH_LOSER and a display `label`. To find where a match's winner goes, query the slots with `sourceMatchId = match.id`. (This replaced the old `nextMatchId`/`nextMatchSlot`.)
 - `TournamentStatus`: BORRADOR (private) → PROGRAMADO (published, "Próximos") → EN_CURSO → FINALIZADO. `Phase.settings` stores the resolved rules plus qualification/bracket metadata.
 - Averages (caroms ÷ innings) are computed, never stored.
@@ -266,6 +302,8 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - Pagination renders real links via `<app-pagination queryParam="pagina">`.
   - Set the title, description and Open Graph tags with `SeoService.set()`.
   - For a missing entity, set `inject(RESPONSE_INIT, { optional: true }).status = 404` so the server returns a real 404.
+- **Tournament media and venues UI** (`features/tournaments/ui/`): `CoverPicker` (cover, validated with `validateImageFile()`) and `VenuesEditor` (venues; warns about repeated names). Both the wizard and the manage page use them. Do not copy their markup or styles again.
+- **Overall table UI:** `OverallStandingsCard`, shown by `PhaseView` through the "Por grupos / Tabla general" switch. On phones it hides Group and PJ so Pts/Prom/MS fit without scrolling.
 - **Shared building blocks:** `PlayerAvatar` (photo, or initials on a deterministic color), `ImageCropper` (own drag/zoom/keyboard square cropper; `crop()` returns a JPEG `Blob`), `CredentialModal` (one-time temporary password with copy), `Pagination`. Validate images on the client with `validateImageFile()` before uploading.
 - **Tournaments UI:** `features/tournaments/` holds shared pieces for public and panel pages:
   - `tournaments-api.ts`: mutations. Reads use `httpResource` on `TOURNAMENTS_URL` / `ADMIN_TOURNAMENTS_URL`.
@@ -290,10 +328,19 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - Use `.solid`/`.table-wrap`/`.stat` for tables, long lists and numbers.
   - The light yellow/teal are decorative only. For text use `--color-yellow-ink` / `--color-teal-strong` (WCAG AA).
   - Mobile-first with `@include tokens.up(md)`.
-  - Global component classes (`.btn`, `.form-control`, `.badge`, `.table`…) live in `_components.scss`. Prefer them over per-component CSS; the component style budget warns at 6 kB.
+  - Global component classes live in `_components.scss`. Prefer them over per-component CSS:
+    - `.btn`, `.form-control`, `.badge` (`--success/--danger/--warning/--neutral/--info`), `.table`;
+    - `.back` (the "Volver" link);
+    - `.num-stepper` / `.num-stepper-field` (the −/+ number control). The wizard already uses `.stepper` for its steps, so do not reuse that name;
+    - `.savebar` (sticky glass action bar);
+    - `.live-dot`, `.text-danger`.
+  - **Style budget:** a component stylesheet warns at 6 kB and **fails the production build at 8 kB**. When a page grows, extract subcomponents or move reusable patterns to `_components.scss`.
+  - **No literal colors** in components: use the tokens (`--color-teal-soft`, `--color-danger-bg`, `--color-surface-alt`…). A token that does not exist, like `--color-primary`, silently falls back to whatever value is written next to it.
 - **Modals:** project buttons with `<div modal-actions>…</div>`.
 
 ## Future improvements (agreed with the owner)
+
+- Roadmap proposed by the team: a full-screen touch scoreboard for the table with a 40-second shot clock, live caroms over WebSockets/SSE, and OBS overlays for streaming. See "Próximos pasos" in the README.
 
 - Let the SUPER_ADMIN change the ranking minimum of matches (`RANKING_MIN_MATCHES` / `RANKING_MIN_MATCHES_TOURNAMENT`) from the panel instead of env vars. This needs a settings table and cache invalidation.
 
