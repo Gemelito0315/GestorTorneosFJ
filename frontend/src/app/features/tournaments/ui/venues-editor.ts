@@ -23,33 +23,33 @@ import { Icon } from '../../../shared/icon/icon';
       @if (venues().length) {
         <div class="venues__list">
           @for (v of venues(); track v.id; let i = $index) {
-            <fieldset class="venue solid" [disabled]="disabled()">
-              <legend class="venue__title">
+            <div class="venue solid" role="group" [attr.aria-label]="'Sede ' + (i + 1)">
+              <div class="venue__title">
                 <app-icon name="building" [size]="16" /> Sede {{ i + 1 }}
                 @if (!disabled()) {
                   <button type="button" class="btn btn--ghost btn--icon btn--sm" (click)="remove(i)" [attr.aria-label]="'Quitar la sede ' + (i + 1)">
                     <app-icon name="trash" [size]="16" />
                   </button>
                 }
-              </legend>
+              </div>
               <label class="form-field">
                 <span class="form-label">Nombre del club</span>
-                <input class="form-control" maxlength="120" placeholder="Ej.: Club El Diamante" [value]="v.name" (input)="set(i, 'name', text($event))" />
+                <input class="form-control" maxlength="120" placeholder="Ej.: Club El Diamante" [value]="v.name" [disabled]="disabled()" (input)="set(i, 'name', text($event))" />
                 @if (duplicated().has(i)) { <span class="form-error">Ya hay otra sede con este nombre.</span> }
               </label>
               <label class="form-field">
                 <span class="form-label">Ciudad <span class="text-muted">(opc.)</span></span>
-                <input class="form-control" maxlength="120" [value]="v.city ?? ''" (input)="set(i, 'city', text($event) || null)" />
+                <input class="form-control" maxlength="120" [value]="v.city ?? ''" [disabled]="disabled()" (input)="set(i, 'city', text($event) || null)" />
               </label>
               <label class="form-field">
                 <span class="form-label">Dirección <span class="text-muted">(opc.)</span></span>
-                <input class="form-control" maxlength="200" [value]="v.address ?? ''" (input)="set(i, 'address', text($event) || null)" />
+                <input class="form-control" maxlength="200" [value]="v.address ?? ''" [disabled]="disabled()" (input)="set(i, 'address', text($event) || null)" />
               </label>
               <label class="form-field">
                 <span class="form-label">Mesas</span>
-                <input class="form-control numeric" type="number" min="1" max="99" [value]="v.tableCount" (input)="set(i, 'tableCount', tables($event))" />
+                <input class="form-control numeric" type="number" min="1" max="99" [value]="v.tableCount" [disabled]="disabled()" (input)="set(i, 'tableCount', tables($event))" />
               </label>
-            </fieldset>
+            </div>
           }
         </div>
         <p class="venues__summary text-muted numeric">
@@ -73,13 +73,11 @@ import { Icon } from '../../../shared/icon/icon';
       display: grid;
       gap: var(--space-1) var(--space-2);
       min-width: 0;
-      margin: 0;
       padding: var(--space-3);
-      border: 0;
       border-radius: var(--radius-lg);
       @include tokens.up(md) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
-    .venue__title { display: flex; align-items: center; gap: var(--space-2); width: 100%; float: left; font-weight: var(--fw-semibold); }
+    .venue__title { grid-column: 1 / -1; display: flex; align-items: center; gap: var(--space-2); font-weight: var(--fw-semibold); }
     .venue__title button { margin-left: auto; color: var(--color-danger); }
     .venues__summary { margin: var(--space-2) 0 0; font-size: var(--fs-sm); }
   `,

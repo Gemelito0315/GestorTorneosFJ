@@ -86,8 +86,8 @@ import { formatDecimal } from '../../matches/match-format';
       </div>
 
       <footer class="overall__foot text-muted">
-        <span class="key key--ok" aria-hidden="true"></span> Clasificado al cuadro final
-        <span class="key key--maybe" aria-hidden="true"></span> En zona de clasificación (provisional)
+        <span class="legend"><span class="key key--ok" aria-hidden="true"></span> Clasificado al cuadro final</span>
+        <span class="legend"><span class="key key--maybe" aria-hidden="true"></span> En zona de clasificación (provisional)</span>
         @if (hasSeeds()) {
           <span class="overall__rule-note">#k = siembra del cuadro: primero los 1º de grupo, luego los 2º…</span>
         }
@@ -95,14 +95,16 @@ import { formatDecimal } from '../../matches/match-format';
     </section>
   `,
   styles: `
-    .overall { border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; margin-bottom: var(--space-5); }
+    .overall { border-radius: var(--radius-lg); padding: var(--space-3); min-width: 0; margin-bottom: var(--space-5); }
+    @media (min-width: 768px) { .overall { padding: var(--space-4); } }
+    .overall__head .badge { white-space: nowrap; flex-shrink: 0; }
     .overall__head { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--space-3); margin-bottom: var(--space-3);
       h3 { margin: 0; font-size: var(--fs-lg); } }
     .overall__subtitle { font-size: var(--fs-xs); margin: var(--space-1) 0 0; }
     .overall__scroll { overflow-x: auto; }
     .overall__table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm);
       th { font-size: var(--fs-xs); color: var(--color-muted); text-align: left; font-weight: var(--fw-semibold); padding: var(--space-1) 6px; }
-      td { padding: 8px 6px; border-top: 1px solid var(--color-border); }
+      td { padding: 8px 4px; border-top: 1px solid var(--color-border); }
       .numeric { text-align: right; white-space: nowrap; }
       .md { display: none; } }
     @media (min-width: 768px) { .overall__table .md { display: table-cell; } }
@@ -117,11 +119,13 @@ import { formatDecimal } from '../../matches/match-format';
     .overall__group-sm { display: block; margin-left: 32px; font-size: var(--fs-xs); }
     @media (min-width: 768px) { .overall__group-sm { display: none; } }
     .overall__player { display: flex; align-items: center; gap: var(--space-2); min-width: 0;
-      a { color: var(--color-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 24ch; }
+      a { color: var(--color-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 14ch; }
+      @media (min-width: 768px) { a { max-width: 24ch; } }
       a:hover { text-decoration: underline; } }
     .tag { font-size: 10px; }
     .overall__foot { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-3); margin-top: var(--space-3); font-size: var(--fs-xs); }
     .overall__rule-note { margin-left: auto; font-style: italic; }
+    .legend { display: inline-flex; align-items: center; gap: var(--space-1); }
     .key { display: inline-block; width: 12px; height: 12px; border-radius: 2px; vertical-align: middle; }
     .key--ok { background: var(--color-teal-strong); }
     .key--maybe { border: 2px dashed var(--color-teal); }
