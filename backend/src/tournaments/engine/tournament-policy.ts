@@ -12,6 +12,7 @@ export type TournamentAction =
   | 'enroll' // inscribir / retirar / siembra / hándicap
   | 'generateFixture' // generar o regenerar
   | 'discardFixture'
+  | 'generateBracket' // rehacer el cuadro de una eliminación con "los que clasifiquen" (sin partidas de eliminación jugadas)
   | 'moveGroupPlayers'
   | 'delete'
   | 'scheduleMatches' // fecha/hora y mesa de cada partida
@@ -24,6 +25,7 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   enroll: ['BORRADOR'],
   generateFixture: ['BORRADOR', 'PROGRAMADO'],
   discardFixture: ['BORRADOR'],
+  generateBracket: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
   moveGroupPlayers: ['BORRADOR', 'PROGRAMADO'],
   delete: ['BORRADOR', 'PROGRAMADO'],
   scheduleMatches: ['PROGRAMADO', 'EN_CURSO'],
@@ -32,7 +34,13 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
 };
 
 /** Acciones que además exigen que no se haya jugado ninguna partida. */
-const REQUIRES_NO_PLAYED_MATCHES: readonly TournamentAction[] = ['generateFixture', 'moveGroupPlayers', 'delete'];
+const REQUIRES_NO_PLAYED_MATCHES: readonly TournamentAction[] = ['generateFixture', 'moveGroupPlayers', 'delete', 'generateBracket'];
+
+/**
+ * Qué partidas cuentan como "jugadas" para cada acción (lo que el servicio pasa en `playedMatches`).
+ * generateBracket: solo las de la eliminación; las de grupos no impiden rehacer el cuadro.
+ */
+const PLAYED_SCOPE: Partial<Record<TournamentAction, string>> = { generateBracket: ' de eliminación' };
 
 export const STATUS_LABEL: Record<TournamentStatus, string> = {
   BORRADOR: 'en BORRADOR',
@@ -47,6 +55,7 @@ const ACTION_LABEL: Record<TournamentAction, string> = {
   enroll: 'cambiar las inscripciones',
   generateFixture: 'generar el fixture',
   discardFixture: 'descartar el fixture',
+  generateBracket: 'generar el cuadro',
   moveGroupPlayers: 'mover jugadores entre grupos',
   delete: 'eliminar el torneo',
   scheduleMatches: 'programar partidas',
@@ -84,7 +93,7 @@ export function checkAction(
   if (REQUIRES_NO_PLAYED_MATCHES.includes(action) && (ctx.playedMatches ?? 0) > 0) {
     return new PolicyViolation(
       'MATCHES_PLAYED',
-      `No se puede ${ACTION_LABEL[action]}: ya hay ${ctx.playedMatches} partida(s) jugada(s) o en juego.`,
+      `No se puede ${ACTION_LABEL[action]}: ya hay ${ctx.playedMatches} partida(s)${PLAYED_SCOPE[action] ?? ''} jugada(s) o en juego.`,
     );
   }
   return null;

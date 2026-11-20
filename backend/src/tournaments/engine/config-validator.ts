@@ -1,4 +1,5 @@
 import {
+  AUTO_ENTRANTS,
   type GroupsPhase,
   type KnockoutPhase,
   type LeaguePhase,
@@ -6,7 +7,7 @@ import {
   type PhaseType,
   type TournamentConfig,
 } from './config.types.js';
-import { isPowerOfTwo, knockoutMatchCount, knockoutRoundName, nextPowerOfTwo } from './bracket.js';
+import { adjustmentRound, bracketRoundNames, isPowerOfTwo, knockoutMatchCount, knockoutRoundName, nextPowerOfTwo } from './bracket.js';
 import { groupLayout } from './groups.js';
 import { roundRobinMatchCount } from './round-robin.js';
 
@@ -31,6 +32,8 @@ export interface PhaseSummary {
   /** Rondas del cuadro: ["Cuartos de final", "Semifinal", "Final"]. */
   rounds?: string[];
   byes?: number;
+  /** true = la eliminación recibe a los que clasifiquen (`entrants: 'AUTO'`). */
+  autoEntrants?: boolean;
 }
 
 export interface ConfigValidation {
@@ -273,8 +276,18 @@ function checkKnockout(
     error(`${path}.overrides.allowDraws`, 'En una eliminación no puede haber empate.');
   }
 
+  const auto = phase.entrants === AUTO_ENTRANTS;
   let entrants: number | null;
-  if (!prev) {
+  if (auto) {
+    // Entran los que clasifiquen: el tamaño sale de la fase anterior (y se ajusta al generar el cuadro)
+    if (!prev || prev.type !== 'GRUPOS') {
+      error(`${path}.entrants`, '"Los que clasifiquen" solo se puede usar después de una fase de grupos.');
+    }
+    if (phase.pairing !== 'RANKED') {
+      error(`${path}.pairing`, 'Con "los que clasifiquen" el cruce es por ranking (RANKED): 1º vs último clasificado.');
+    }
+    entrants = incoming;
+  } else if (!prev) {
     if (phase.pairing !== 'SEEDED') {
       error(`${path}.pairing`, 'Si la eliminación es la primera fase, el cuadro se arma por siembra (SEEDED).');
     }
@@ -283,7 +296,7 @@ function checkKnockout(
     }
     entrants = incoming;
   } else {
-    entrants = phase.entrants ?? null;
+    entrants = typeof phase.entrants === 'number' ? phase.entrants : null;
     if (entrants === null) {
       error(`${path}.entrants`, 'Indica cuántos jugadores entran a la eliminación.');
     } else if (incoming !== null && entrants !== incoming) {
@@ -327,21 +340,26 @@ function checkKnockout(
     index,
     name: phase.name,
     type: phase.type,
-    description: 'Eliminación directa',
+    description: auto ? 'Eliminación directa con los que clasifiquen' : 'Eliminación directa',
     entrants,
     qualifiers: null,
     matchCount: null,
+    ...(auto ? { autoEntrants: true } : {}),
   };
   if (entrants !== null && entrants >= 2) {
     const size = nextPowerOfTwo(entrants);
-    const rounds: string[] = [];
-    for (let players = size; players >= 2; players /= 2) rounds.push(knockoutRoundName(players));
+    const byes = size - entrants;
+    const rounds = bracketRoundNames(size, byes);
     summary.rounds = phase.thirdPlaceMatch && entrants >= 4 ? [...rounds.slice(0, -1), 'Tercer puesto', 'Final'] : rounds;
-    summary.byes = size - entrants;
+    summary.byes = byes;
     summary.matchCount = knockoutMatchCount(entrants, phase.thirdPlaceMatch);
+    const adj = adjustmentRound(entrants);
     summary.description =
-      `Eliminación de ${entrants}: ${rounds.join(' → ')}` +
-      (summary.byes ? ` · ${summary.byes} ${summary.byes === 1 ? 'pasa' : 'pasan'} directo (bye)` : '') +
+      `${auto ? `Entran los que clasifiquen (${entrants})` : `Eliminación de ${entrants}`}: ${rounds.join(' → ')}` +
+      (byes && rounds.length > 1
+        ? ` · ${adj.direct} ${adj.direct === 1 ? 'pasa directo' : 'pasan directo'} a ${knockoutRoundName(adj.nextRound)} y ` +
+          `${adj.adjustmentPlayers} juegan la ronda de ajuste`
+        : '') +
       (phase.thirdPlaceMatch ? ' · con tercer puesto' : '');
   }
   return summary;

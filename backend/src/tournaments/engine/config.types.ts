@@ -87,10 +87,17 @@ export interface LeaguePhase extends PhaseBase {
   qualifiers: number;
 }
 
+/** `KnockoutPhase.entrants = 'AUTO'`: entran los que clasifiquen de la fase de grupos (ronda de ajuste si no es potencia de 2). */
+export const AUTO_ENTRANTS = 'AUTO';
+
 export interface KnockoutPhase extends PhaseBase {
   type: 'ELIMINACION';
-  /** Jugadores que entran. Obligatorio si viene de otra fase; si es la primera, son todos los inscritos. */
-  entrants?: number | null;
+  /**
+   * Jugadores que entran. Obligatorio si viene de otra fase; si es la primera, son todos los inscritos.
+   * 'AUTO' (solo después de GRUPOS con cruce RANKED) = los que clasifiquen: Σ por grupo de
+   * min(clasificados por grupo, elegibles del grupo), más los mejores N.º.
+   */
+  entrants?: number | typeof AUTO_ENTRANTS | null;
   pairing: Pairing;
   thirdPlaceMatch: boolean;
 }

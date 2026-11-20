@@ -117,10 +117,11 @@ describe('cuadros de eliminación', () => {
 
   const cases: { n: number; size: number; byes: number; firstRound: number; rounds: string[] }[] = [
     { n: 2, size: 2, byes: 0, firstRound: 1, rounds: ['Final'] },
-    { n: 3, size: 4, byes: 1, firstRound: 1, rounds: ['Semifinal', 'Final'] },
-    { n: 5, size: 8, byes: 3, firstRound: 1, rounds: ['Cuartos de final', 'Semifinal', 'Final'] },
-    { n: 6, size: 8, byes: 2, firstRound: 2, rounds: ['Cuartos de final', 'Semifinal', 'Final'] },
-    { n: 12, size: 16, byes: 4, firstRound: 4, rounds: ['Octavos de final', 'Cuartos de final', 'Semifinal', 'Final'] },
+    // Con byes, la primera ronda es la "Ronda de ajuste" (la juegan solo los que no pasan directo)
+    { n: 3, size: 4, byes: 1, firstRound: 1, rounds: ['Ronda de ajuste', 'Final'] },
+    { n: 5, size: 8, byes: 3, firstRound: 1, rounds: ['Ronda de ajuste', 'Semifinal', 'Final'] },
+    { n: 6, size: 8, byes: 2, firstRound: 2, rounds: ['Ronda de ajuste', 'Semifinal', 'Final'] },
+    { n: 12, size: 16, byes: 4, firstRound: 4, rounds: ['Ronda de ajuste', 'Cuartos de final', 'Semifinal', 'Final'] },
     { n: 16, size: 16, byes: 0, firstRound: 8, rounds: ['Octavos de final', 'Cuartos de final', 'Semifinal', 'Final'] },
   ];
 
@@ -156,8 +157,8 @@ describe('cuadros de eliminación', () => {
     const directInSemis = semis.flatMap((m) => [m.a, m.b]).filter((f) => f.kind === 'ENTRANT');
     const byNumber = (a: number, b: number) => a - b;
     expect(directInSemis.map((f) => (f as { entrant: number }).entrant).sort(byNumber)).toEqual([1, 2]);
-    // Cuartos: 4 vs 5 y 3 vs 6
-    const quarters = bracket.matches.filter((m) => m.roundName === 'Cuartos de final');
+    // Ronda de ajuste (en lugar de cuartos): 4 vs 5 y 3 vs 6
+    const quarters = bracket.matches.filter((m) => m.roundName === 'Ronda de ajuste');
     const pairs = quarters.map((m) =>
       [m.a, m.b].map((f) => (f as { entrant: number }).entrant).sort(byNumber).join('-'),
     );
@@ -251,8 +252,8 @@ describe('buildFixture', () => {
     const [ko] = plan.phases;
     expect(ko.settings.bracket).toMatchObject({ size: 8, byes: 2, entrants: 6 });
     expect(ko.matches.map((m) => `${m.roundName}: ${m.a.label} vs ${m.b.label}`)).toEqual([
-      'Cuartos de final: Jugador 4 vs Jugador 5',
-      'Cuartos de final: Jugador 3 vs Jugador 6',
+      'Ronda de ajuste: Jugador 4 vs Jugador 5',
+      'Ronda de ajuste: Jugador 3 vs Jugador 6',
       'Semifinal: Jugador 1 vs Ganador P1',
       'Semifinal: Jugador 2 vs Ganador P2',
       'Final: Ganador P3 vs Ganador P4',

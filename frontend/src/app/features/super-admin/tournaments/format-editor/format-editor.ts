@@ -160,6 +160,10 @@ export class FormatEditor {
   protected pairing(event: Event): Pairing {
     return (event.target as HTMLSelectElement).value as Pairing;
   }
+  /** "Entran los que clasifiquen": el cruce es siempre por ranking; al quitarlo se sugieren los clasificados. */
+  protected setAutoEntrants(index: number, enabled: boolean) {
+    this.patchPhase(index, enabled ? { entrants: 'AUTO', pairing: 'RANKED' } : { entrants: this.suggestedEntrants(index) });
+  }
   /** Rellena los cupos de la eliminación con los clasificados de la fase anterior (según la validación). */
   protected suggestedEntrants(index: number): number | null {
     return this.validation()?.summary.phases[index - 1]?.qualifiers ?? null;

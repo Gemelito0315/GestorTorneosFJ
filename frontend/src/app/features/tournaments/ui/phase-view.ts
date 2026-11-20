@@ -15,8 +15,10 @@ import { OverallStandingsCard } from './overall-standings-card';
     @if (phase().type === 'ELIMINACION') {
       @if (phase().settings.bracket; as b) {
         <p class="text-muted phase-meta">
-          {{ b.entrants }} jugadores
-          @if (b.byes) { · {{ b.byes }} {{ b.byes === 1 ? 'pasa' : 'pasan' }} directo a la segunda ronda }
+          {{ b.entrants }} jugadores{{ b.auto ? ' (los que clasificaron)' : '' }}
+          @if (b.byes) {
+            · {{ b.byes }} {{ b.byes === 1 ? 'pasa' : 'pasan' }} directo a {{ secondRound() }} y {{ b.entrants - b.byes }} juegan la ronda de ajuste
+          }
           @if (b.thirdPlaceMatch) { · con partido por el tercer puesto }
         </p>
       }
@@ -117,6 +119,12 @@ export class PhaseView {
     const list = this.phase().settings.rules?.tiebreakers ?? ['POINTS'];
     const ordered: Tiebreaker[] = list.includes('POINTS') ? [...list] : ['POINTS', ...list];
     return ordered.filter((t) => t !== 'HEAD_TO_HEAD').map((t) => TIEBREAKER_LABELS[t]).join(' › ');
+  });
+
+  /** Nombre de la ronda a la que pasan directo los que tienen bye ("Ronda de 64", "Semifinal"…). */
+  protected readonly secondRound = computed(() => {
+    const names = [...new Set(this.phase().matches.map((m) => m.roundName).filter((n) => !!n))];
+    return (names[1] ?? 'la segunda ronda').toLocaleLowerCase('es');
   });
 
   /** Columna Dif. en las tablas solo si el formato desempata por diferencia de carambolas. */

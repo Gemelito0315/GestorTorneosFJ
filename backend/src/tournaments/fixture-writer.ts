@@ -3,7 +3,7 @@
  * Sin NestJS: lo usan TournamentsService y los seeds. Debe llamarse dentro de una transacción.
  */
 import { Prisma } from '../generated/prisma/client.js';
-import type { FixturePlan, GroupPlan, MatchPlan, SlotPlan } from './engine/build-fixture.js';
+import type { FixturePlan, GroupPlan, MatchPlan, PhasePlan, SlotPlan } from './engine/build-fixture.js';
 
 type Tx = Prisma.TransactionClient;
 
@@ -117,4 +117,24 @@ function slotData(matchId: number, side: 'A' | 'B', slot: SlotPlan, maps: IdMaps
     case 'MATCH_LOSER':
       return { ...base, sourceMatchId: maps.matchIds.get(s.matchKey) };
   }
+}
+
+/**
+ * Rehace SOLO las partidas de una fase (p. ej. "Generar cuadro" de una eliminación con los que
+ * clasifiquen): borra sus partidas (en cascada: slots y registros) y crea las del plan nuevo.
+ * `phaseIds` traduce índices de fase a ids, para los slots "Clasificado nº k" de la fase anterior.
+ * Quien llama debe sincronizar después (syncTournament) para resolver jugadores y posiciones.
+ */
+export async function replacePhaseMatches(
+  tx: Tx,
+  phaseId: number,
+  plan: PhasePlan,
+  phaseIds: Map<number, number>,
+): Promise<void> {
+  await tx.match.deleteMany({ where: { phaseId } });
+  await tx.phase.update({
+    where: { id: phaseId },
+    data: { settings: plan.settings as unknown as Prisma.InputJsonValue },
+  });
+  await createMatches(tx, phaseId, plan.index, plan.matches, { phaseIds, groupIds: new Map(), matchIds: new Map() });
 }

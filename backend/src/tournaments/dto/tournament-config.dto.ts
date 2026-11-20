@@ -23,6 +23,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  AUTO_ENTRANTS,
   GROUP_SIZING_MODES,
   type GroupSizingMode,
   PAIRINGS,
@@ -190,11 +191,18 @@ export class LeaguePhaseDto extends PhaseDtoBase {
 export class KnockoutPhaseDto extends PhaseDtoBase {
   declare type: 'ELIMINACION';
 
-  @ApiPropertyOptional({ example: 8, nullable: true, type: Number, description: 'Obligatorio si viene de otra fase' })
+  @ApiPropertyOptional({
+    example: 8,
+    nullable: true,
+    oneOf: [{ type: 'integer', minimum: 2, maximum: 256 }, { type: 'string', enum: [AUTO_ENTRANTS] }],
+    description: 'Obligatorio si viene de otra fase. "AUTO" = entran los que clasifiquen (solo después de grupos, cruce RANKED)',
+  })
   @IsOptional()
-  @ValidateIf((_, v) => v !== null)
-  @apply(...int(2, 256, 'entrants'))
-  entrants?: number | null;
+  @ValidateIf((_, v) => v !== null && v !== AUTO_ENTRANTS)
+  @IsInt({ message: 'entrants debe ser un número entero o "AUTO" (los que clasifiquen)' })
+  @Min(2, { message: 'entrants debe ser como mínimo 2' })
+  @Max(256, { message: 'entrants debe ser como máximo 256' })
+  entrants?: number | typeof AUTO_ENTRANTS | null;
 
   @ApiProperty({ enum: PAIRINGS, description: 'SEEDED (primera fase), GROUP_CROSS (1A-2B) o RANKED' })
   @IsIn(PAIRINGS, { message: `pairing debe ser uno de: ${PAIRINGS.join(', ')}` })

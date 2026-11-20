@@ -58,6 +58,11 @@ export class TournamentsApi {
     return firstValueFrom(this.http.post<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/fixture`, {}));
   }
 
+  /** "Generar cuadro" (ADMIN+): rehace la eliminación con los que clasifiquen (ronda de ajuste si hace falta). */
+  generateBracket(id: number): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.post<AdminTournamentDetail>(`${ADMIN_TOURNAMENTS_URL}/${id}/knockout`, {}));
+  }
+
   discardFixture(id: number): Promise<AdminTournamentDetail> {
     return firstValueFrom(this.http.delete<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/fixture`));
   }

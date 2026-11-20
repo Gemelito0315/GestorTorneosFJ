@@ -2,6 +2,8 @@ import {
   Controller,
   Delete,
   Get,
+  HttpCode,
+  HttpStatus,
   Post,
   Query,
   UploadedFile,
@@ -31,6 +33,18 @@ export class AdminTournamentsController {
   @ApiOperation({ summary: 'Detalle para el panel: inscripciones, conteo de partidas y acciones permitidas' })
   findOne(@IdParam() id: number) {
     return this.tournaments.findAdmin(id);
+  }
+
+  @Post(':id/knockout')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Generar cuadro: rehace la eliminación con "los que clasifiquen" (ronda de ajuste si hace falta)',
+    description:
+      'Solo para eliminaciones con entrants "AUTO". Usa el número real de clasificados (Σ por grupo de min(clasificados, elegibles)). ' +
+      'Se puede mientras no haya partidas de eliminación en juego o jugadas.',
+  })
+  generateBracket(@IdParam() id: number) {
+    return this.tournaments.generateBracket(id);
   }
 
   // La portada es un dato del torneo: solo SUPER_ADMIN (como editar los datos), aunque el

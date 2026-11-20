@@ -117,6 +117,14 @@ describe('permisos por estado', () => {
     expect(checkAction('generateFixture', 'EN_CURSO')?.code).toBe('INVALID_STATE');
   });
 
+  it('generar cuadro: hasta EN_CURSO y sin partidas de eliminación jugadas', () => {
+    for (const s of ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'] as const) expect(checkAction('generateBracket', s)).toBeNull();
+    expect(checkAction('generateBracket', 'FINALIZADO')?.code).toBe('INVALID_STATE');
+    const played = checkAction('generateBracket', 'EN_CURSO', { playedMatches: 1 });
+    expect(played?.code).toBe('MATCHES_PLAYED');
+    expect(played?.message).toContain('partida(s) de eliminación');
+  });
+
   it('FINALIZADO es de solo lectura', () => {
     for (const a of ['editInfo', 'editConfig', 'enroll', 'generateFixture', 'moveGroupPlayers', 'delete'] as const) {
       expect(checkAction(a, 'FINALIZADO')).not.toBeNull();

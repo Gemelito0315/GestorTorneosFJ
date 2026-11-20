@@ -5,11 +5,12 @@
 import type { Prisma } from '../generated/prisma/client.js';
 import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import type { StorageService } from '../storage/storage.service.js';
-import type { PhaseSettings } from './engine/build-fixture.js';
-import type { TournamentConfig } from './engine/config.types.js';
+import { type AdjustmentRound, adjustmentRound } from './engine/bracket.js';
+import { type PhaseSettings, countQualifiers } from './engine/build-fixture.js';
+import { AUTO_ENTRANTS, type TournamentConfig } from './engine/config.types.js';
 import { validateTournamentConfig } from './engine/config-validator.js';
 import { advantages, targetFor } from './engine/match-result.js';
-import { computeOverallStandings, type StandingRow } from './engine/standings.js';
+import { computeOverallStandings, observationFor, type StandingRow } from './engine/standings.js';
 import { type TournamentState, computeTournamentState } from './engine/tournament-state.js';
 import { toStateInput } from './tournament-sync.js';
 import {
@@ -135,6 +136,8 @@ export interface StandingView extends StandingRow {
   /** Clasifica directo o como "mejor tercero" (provisional mientras no termina el grupo/fase). */
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
   qualificationConfirmed: boolean;
+  /** Columna OBSERVACIÓN: "Directo a ronda de 64", "Ronda de ajuste", "Eliminado" (null = aún no se sabe). */
+  observation: string | null;
 }
 
 export interface OverallStandingView {
@@ -161,8 +164,65 @@ export interface OverallStandingView {
   withdrawn: boolean;
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
   qualificationConfirmed: boolean;
+  observation: string | null;
   seed: number | null;
   tieUnresolved: boolean;
+}
+
+// ─────────────────────────── Cuadro con "los que clasifiquen" ───────────────────────────
+
+/** Fase tal como la necesita autoBracketInfo (sirve para el detalle y para la transacción del servicio). */
+export interface AutoBracketPhase {
+  id: number;
+  order: number;
+  name: string;
+  settings: unknown;
+  groups: { playerIds: number[] }[];
+  matches: { status: string; isAutomatic: boolean }[];
+}
+
+export interface AutoBracketInfo {
+  /** Fase de eliminación con `entrants: 'AUTO'`. */
+  phaseId: number;
+  phaseIndex: number;
+  phaseName: string;
+  /** Lugares del cuadro generado ahora (null = todavía no hay cuadro). */
+  entrants: number | null;
+  /** Los que clasifican hoy: Σ min(clasificados por grupo, elegibles del grupo) + mejores N.º. */
+  qualifiers: number;
+  /** Ronda de ajuste con los clasificados de hoy. */
+  adjustment: AdjustmentRound | null;
+  /** El cuadro tiene tantos lugares como clasificados hay hoy. */
+  upToDate: boolean;
+  /** Partidas de la eliminación EN_JUEGO o terminadas a mano (impiden rehacer el cuadro). */
+  playedMatches: number;
+}
+
+/** null = el formato no tiene una eliminación con "los que clasifiquen" o todavía no hay fixture. */
+export function autoBracketInfo(
+  config: TournamentConfig,
+  phases: readonly AutoBracketPhase[],
+  withdrawn: ReadonlySet<number>,
+): AutoBracketInfo | null {
+  const phaseIndex = config.phases.findIndex((p) => p.type === 'ELIMINACION' && p.entrants === AUTO_ENTRANTS);
+  if (phaseIndex < 1) return null;
+  const ko = phases.find((p) => p.order === phaseIndex + 1);
+  const prev = phases.find((p) => p.order === phaseIndex);
+  if (!ko || !prev) return null;
+  const q = (prev.settings as PhaseSettings).qualification ?? {};
+  const eligible = prev.groups.map((g) => g.playerIds.filter((id) => !withdrawn.has(id)).length);
+  const qualifiers = countQualifiers(eligible, q.qualifiersPerGroup ?? 0, q.bestRanked ?? null);
+  const entrants = (ko.settings as PhaseSettings).bracket?.entrants ?? null;
+  return {
+    phaseId: ko.id,
+    phaseIndex,
+    phaseName: ko.name,
+    entrants: ko.matches.length ? entrants : null,
+    qualifiers,
+    adjustment: qualifiers >= 2 ? adjustmentRound(qualifiers) : null,
+    upToDate: ko.matches.length > 0 && entrants === qualifiers,
+    playedMatches: ko.matches.filter((m) => m.status === 'EN_JUEGO' || (m.status === 'FINALIZADA' && !m.isAutomatic)).length,
+  };
 }
 
 export const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
@@ -302,6 +362,12 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
       const ctx: MatchContext = { settings, ownTarget, withdrawn, includePrivate: !!opts.includePrivate };
       const matches = phase.matches.map((m) => toMatchView(storage, m, ctx));
       const qualification = st.qualification.get(phase.id);
+      // OBSERVACIÓN: solo si la fase siguiente es un cuadro por ranking que toma clasificados de esta
+      const nextSettings = t.phases.find((p) => p.order === phase.order + 1)?.settings as PhaseSettings | undefined;
+      const bracket = phase.type === 'GRUPOS' && nextSettings?.bracket?.pairing === 'RANKED' ? nextSettings.bracket : null;
+      const adj = bracket && bracket.entrants >= 2 ? adjustmentRound(bracket.entrants) : null;
+      const observation = (playerId: number) =>
+        qualification && adj ? observationFor(playerId, qualification, adj, { groupPhaseComplete: qualification.complete }) : null;
       const leagueQualifiers = phase.type === 'TODOS_CONTRA_TODOS' ? (settings.qualification?.qualifiers ?? 0) : 0;
       const overallStandings: OverallStandingView[] =
         phase.type === 'GRUPOS'
@@ -326,6 +392,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
             ),
           }).map((row) => ({
             ...row,
+            observation: observation(row.playerId),
             player: playerViews.get(row.playerId) ?? {
               id: row.playerId,
               name: nameOf.get(row.playerId) ?? '',
@@ -375,6 +442,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
                 player: playerViews.get(row.playerId) ?? { id: row.playerId, name: nameOf.get(row.playerId) ?? '', city: '', photoUrl: null },
                 qualification: mark,
                 qualificationConfirmed: confirmed,
+                observation: observation(row.playerId),
               };
             }),
           };
@@ -387,15 +455,23 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
 }
 
 /** Qué acciones permite el estado actual (el panel lo usa para mostrar u ocultar botones). */
-export function allowedActions(status: TournamentStatus, ctx: { hasFixture: boolean; playedMatches: number; pendingMatches: number }) {
+export function allowedActions(
+  status: TournamentStatus,
+  ctx: { hasFixture: boolean; playedMatches: number; pendingMatches: number; autoBracket?: AutoBracketInfo | null },
+) {
   const actions: TournamentAction[] = [
-    'editInfo', 'editConfig', 'enroll', 'generateFixture', 'discardFixture', 'moveGroupPlayers', 'delete',
+    'editInfo', 'editConfig', 'enroll', 'generateFixture', 'discardFixture', 'generateBracket', 'moveGroupPlayers', 'delete',
     'scheduleMatches', 'enterResults', 'retirePlayers',
   ];
   const result = Object.fromEntries(
-    actions.map((a) => [a, checkAction(a, status, ctx) === null]),
+    actions.map((a) => [
+      a,
+      // Rehacer el cuadro solo mira las partidas de la eliminación
+      checkAction(a, status, a === 'generateBracket' ? { playedMatches: ctx.autoBracket?.playedMatches ?? 0 } : ctx) === null,
+    ]),
   ) as Record<TournamentAction, boolean>;
   if (!ctx.hasFixture) result.discardFixture = false;
+  if (!ctx.hasFixture || !ctx.autoBracket || ctx.autoBracket.qualifiers < 2) result.generateBracket = false;
   return {
     ...result,
     transitions: TRANSITIONS[status].map((to) => {

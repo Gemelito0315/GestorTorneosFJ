@@ -12,6 +12,7 @@ import { fromLocalInput, toLocalInput } from '../../matches/match-format';
 import { STATUS_BADGE, STATUS_LABELS } from '../../tournaments/tournament-labels';
 import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
 import { MatchCard } from '../../tournaments/ui/match-card';
+import { AutoBracketCard } from './auto-bracket-card';
 
 const STATUS_PARAM: Record<string, MatchStatus> = { pendientes: 'PENDIENTE', 'en-juego': 'EN_JUEGO', finalizadas: 'FINALIZADA' };
 
@@ -22,7 +23,7 @@ const STATUS_PARAM: Record<string, MatchStatus> = { pendientes: 'PENDIENTE', 'en
  */
 @Component({
   selector: 'app-matches-page',
-  imports: [RouterLink, Alert, Icon, Modal, MatchCard],
+  imports: [RouterLink, Alert, Icon, Modal, MatchCard, AutoBracketCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './matches-page.html',
   styleUrl: './matches-page.scss',
@@ -81,7 +82,7 @@ export class MatchesPage {
   });
 
   /**
-   * Aviso informativo: cuántas partidas de grupos faltan para que se definan los cruces del cuadro.
+   * Aviso informativo (también con "los que clasifiquen"): cuántas partidas de grupos faltan para que se definan los cruces del cuadro.
    * Null si no aplica (el torneo no tiene una fase de grupos antes de la eliminación).
    */
   protected readonly groupPhaseProgress = computed(() => {

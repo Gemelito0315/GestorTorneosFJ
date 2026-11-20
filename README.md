@@ -233,11 +233,16 @@ Ejemplo "4 grupos de 4, clasifican 2, cuartos, semifinal y final":
 | Editar formato | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
 | Inscribir / retirar / siembra / hándicap (ADMIN+) | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
 | Generar / regenerar fixture, mover jugadores entre grupos | ✅ | ✅ sin partidas jugadas | ❌ | ❌ |
+| Generar cuadro (eliminación con "los que clasifiquen", ADMIN+) | ✅ | ✅ | ✅ sin partidas de eliminación jugadas | ❌ |
 | Eliminar torneo | ✅ | ✅ | ❌ | ❌ |
 
 Cambios de estado (SUPER_ADMIN): BORRADOR → PROGRAMADO (requiere fixture) · PROGRAMADO → BORRADOR o EN_CURSO · EN_CURSO → PROGRAMADO (sin partidas jugadas) o FINALIZADO (**todas las partidas finalizadas**; si no, error indicando cuántas faltan) · FINALIZADO → EN_CURSO (reabrir para corregir).
 
 **Fixture**: grupos repartidos en serpiente por siembra (o al azar sin siembra), todos contra todos por el método del círculo, cuadro con byes para los mejores sembrados y partidas de fases siguientes "por definir" (`1º Grupo A`, `Ganador P3`…), guardadas en la tabla `match_slots`.
+
+**Ronda de ajuste**: cuando los que entran a un cuadro no son potencia de 2, los mejores sembrados pasan directo (bye) y la primera ronda se llama **"Ronda de ajuste"**. Con Q clasificados: cuadro B = potencia de 2 ≥ Q, directos = B − Q, juegan el ajuste 2Q − B (123 → 5 directos a la ronda de 64 y 118 juegan 59 partidas, siembras 6‑123 … 64‑65). Los torneos guardados antes conservan los nombres de sus rondas hasta que se regenera el fixture.
+
+**Entran los que clasifiquen** (`"entrants": "AUTO"`, solo en una eliminación por ranking después de grupos): el cuadro se arma con Σ por grupo de min(clasificados por grupo, jugadores elegibles del grupo), más los "mejores N.º". Si hay retiros en los grupos, **Generar cuadro** (`POST /api/admin/tournaments/:id/knockout`, ADMIN+, en Partidas y resultados) rehace solo la eliminación con el número real; se puede mientras no haya partidas de eliminación en juego o jugadas, y se pierde la programación de esas partidas. Después, un lugar sin jugador queda vacante y su rival gana por W.O. Las tablas muestran la columna **Observación**: "Directo a ronda de 64", "Ronda de ajuste" o "Eliminado" cuando termina la fase de grupos.
 
 **Torneos de demostración**: `npm --prefix backend run db:seed:tournaments` (crea 16 jugadores de prueba y dos torneos; no duplica).
 

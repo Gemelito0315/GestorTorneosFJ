@@ -77,4 +77,27 @@ describe('GroupCard (tabla de posiciones)', () => {
     expect(last.textContent).toContain('Retirado');
     expect(last.querySelector('td')?.textContent?.trim()).toBe('–');
   });
+
+  it('OBSERVACIÓN: columna (desde 620 px de tarjeta) y, más angosta, debajo del nombre', () => {
+    const el = render({
+      complete: true,
+      standings: [
+        standing(1, 'José', { observation: 'Directo a ronda de 64' }),
+        standing(2, 'Martín', { observation: 'Ronda de ajuste' }),
+        standing(3, 'Andrés', { observation: 'Eliminado' }),
+      ],
+    });
+    const heads = [...el.querySelectorAll('thead th')];
+    expect(heads.at(-1)?.textContent?.trim()).toBe('Observación');
+    expect(heads.at(-1)?.classList.contains('wide')).toBe(true);
+    const rows = [...el.querySelectorAll('tbody tr')];
+    expect(rows[0].querySelector('td:last-child')?.textContent?.trim()).toBe('Directo a ronda de 64');
+    expect(rows[1].querySelector('.obs-inline')?.textContent?.trim()).toBe('Ronda de ajuste');
+    expect(rows[1].querySelector('.badge--warning')).not.toBeNull();
+    expect(rows[2].querySelector('.badge--neutral')?.textContent?.trim()).toBe('Eliminado');
+  });
+
+  it('sin observaciones no hay columna Observación', () => {
+    expect(render({ standings: [standing(1, 'José')] }).textContent).not.toContain('Observación');
+  });
 });

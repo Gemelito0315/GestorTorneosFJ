@@ -137,11 +137,19 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - **"Table busy"** compares venue + table: table 1 of one venue is not table 1 of another. A match without a venue counts as the tournament's venue when there is only one.
 - **Policy is the single source of truth:** every mutating service method calls `assertPolicy(action, status, playedMatches)`, and status changes go through `checkTransition`. `findAdmin` returns `allowedActions` so the UI shows only the buttons that are valid. Never hard-code status checks elsewhere.
 - **Fixture model:**
-  - A knockout is **one** phase with rounds (`Match.round`/`roundName`).
+  - A knockout is **one** phase with rounds (`Match.round`/`roundName`). With byes, round 1 is named **"Ronda de ajuste"** (`ADJUSTMENT_ROUND_NAME`, `bracketRoundNames()`); stored tournaments keep their old names until the fixture is regenerated.
   - Every match has two `MatchSlot`s describing where each side comes from; `Match.playerAId/B` holds the resolved player.
   - There are no bye matches: an entrant with a bye goes straight into the next round's slot.
   - Leagues are stored as a single group.
   - Changing the config or enrollments in BORRADOR deletes the fixture (`fixtureDiscarded: true` in the response).
+- **Adjustment round / `entrants: 'AUTO'`** (part 3 of the plan):
+  - `KnockoutPhase.entrants = 'AUTO'` (`AUTO_ENTRANTS`) = "los que clasifiquen"; only after `GRUPOS` with `RANKED` pairing (the validator rejects anything else). The summary uses the incoming qualifiers.
+  - `adjustmentRound(Q)` in `bracket.ts`: bracket B = next power of 2, direct = B − Q, adjustment players = 2Q − B. It is just `buildSeededBracket` with byes.
+  - `countQualifiers(eligiblePerGroup, q, bestRanked)` = Σ min(q, eligible) + best-ranked of the groups that have that position. `buildFixture` uses the group sizes; **"Generar cuadro"** (`TournamentsService.generateBracket`, `POST /admin/tournaments/:id/knockout`, ADMIN+) uses non-withdrawn members (`autoBracketInfo()` in `tournament-views.ts`, shared by `findAdmin` and the service). It rebuilds only the knockout with `buildKnockoutPlan()` + `replacePhaseMatches()` + `syncTournament()`, inside `lockTournament()`.
+  - Policy action `generateBracket` (BORRADOR/PROGRAMADO/EN_CURSO) uses `REQUIRES_NO_PLAYED_MATCHES` with **knockout** matches only (EN_JUEGO or manually finished; automatic W.O. don't count). `findAdmin` returns `autoBracket` (`qualifiers`, `entrants`, `upToDate`, `adjustment`, `playedMatches`).
+  - **Observation column:** `observationFor()` in `standings.ts` → "Directo a <ronda>", "Ronda de ajuste", "Clasificado a <ronda>" (no byes) or "Eliminado"; null until the group phase is complete and the place is known. It uses the stored bracket `entrants`, and the detail adds `observation` to group and overall rows when the next phase is a RANKED bracket.
+  - `nacional-bandas.spec.ts` reproduces the PDF (201 → 41 groups → 123 → 5 direct + 59 adjustment matches) with one draw; part 4 (shifts) will draw per shift.
+  - Engine tests: `appendPhasePlan()` in `state-testing.ts` replaces a phase's matches like `replacePhaseMatches()`.
 - **Chaining phases (future, e.g. groups → second group round → knockout):** the engine passes entrants between phases as `SlotSource` refs, so the design already allows it. Steps:
   1. Add `'GRUPOS'` to `ALLOWED_NEXT_PHASE.GRUPOS`.
   2. Make `buildRoundRobinPhase` accept qualifier refs instead of players. Distribute them with `groupCrossLines`/snake over ref ranks.
@@ -225,7 +233,7 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
       - calling a match to a free table asks for **confirmation** (modal) before `EN_JUEGO`;
       - the "listas para llamar" queue;
       - it reads the panel detail (`/admin/tournaments/:id`).
-    - `admin/matches/matches-page` (`/admin/torneos/:id/partidas`): filters as query params `fase/grupo/estado/mesa`, schedule (with venue when the tournament has venues), live, manual tie order.
+    - `admin/matches/matches-page` (`/admin/torneos/:id/partidas`): filters as query params `fase/grupo/estado/mesa`, schedule (with venue when the tournament has venues), live, manual tie order. `AutoBracketCard` shows `autoBracket` (qualifiers today, adjustment round) and the "Generar cuadro" button (confirmation modal) when `allowedActions.generateBracket` and the bracket is not up to date.
     - `admin/matches/result-page` (`/admin/partidas/:id?volver=`): mobile result form. It asks who broke with the white ball, then each player's caroms, innings, high run and its inning (one `#sidePanel` template for both sides); it fills the yellow's innings from the white's (`expectedYellowInnings`) and shows the phase's equalizing-inning rule. The sheet photo lives in `SheetPhotoField` and is uploaded after the result is saved; a photo error is shown, never swallowed.
   - The public tournament detail reloads every 60 s in the browser while EN_CURSO.
 
@@ -309,6 +317,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - For a missing entity, set `inject(RESPONSE_INIT, { optional: true }).status = 404` so the server returns a real 404.
 - **Tournament media and venues UI** (`features/tournaments/ui/`): `CoverPicker` (cover, validated with `validateImageFile()`) and `VenuesEditor` (venues; warns about repeated names). Both the wizard and the manage page use them. Do not copy their markup or styles again.
 - **Standings columns (as in the tournament sheets):** `GroupCard` and `OverallStandingsCard` show # · Jugador · PJ PG PE PP · Serie · Ent. serie · Car. · Ent. · Prom. part. · Prom. gral · [Dif.] · Pts. Carom-against (CC) is **not** in the tables, only in the profile. "Dif." appears only when the phase's tiebreakers include `CAROM_DIFFERENCE` (`showDiff` input, computed in `PhaseView`). On phones only #, Jugador, Serie, Prom. gral and Pts remain.
+  - **Observación** (`ObservationTag`, `ui/observation-tag.ts`): last column in `GroupCard` from 620 px of card and in `OverallStandingsCard` from md; narrower, it goes under the name (with the "Retirado"/"Mejor Nº" tags in `.group__tags`) or next to the group on phones.
   - `GroupCard` decides its columns by **its own width** (`container-type: inline-size` + `@container`), not the viewport, because at ≥1280 px two groups share a row: `.md` from 480 px of card, `.wide` (PG/PE/PP) from 620 px.
 - **Overall table UI:** `OverallStandingsCard`, shown by `PhaseView` through the "Por grupos / Tabla general" switch. On phones the group goes under the name.
 - **Shared building blocks:** `PlayerAvatar` (photo, or initials on a deterministic color), `ImageCropper` (own drag/zoom/keyboard square cropper; `crop()` returns a JPEG `Blob`), `CredentialModal` (one-time temporary password with copy), `Pagination`. Validate images on the client with `validateImageFile()` before uploading.
@@ -321,6 +330,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - `format-ops.ts` holds pure, immutable operations. Use the `PhasePatch` type for partial phase updates, because the phase union's `type` makes `Partial<A & B & C>` collapse to `never`.
   - The editor validates through `POST /tournaments/validate-config` with a 400 ms debounce and ignores stale responses.
   - Inputs: `playerCount` = real enrollments; `defaultTestPlayers` = example size for the wizard.
+  - Knockout after groups: the "Entran los que clasifiquen (automático)" checkbox sets `entrants: 'AUTO'` and `pairing: 'RANKED'` (`setAutoEntrants`).
 - **Component tests with `httpResource`:** call `fixture.detectChanges(); TestBed.tick();`, then flush **every** pending request, and only then `await fixture.whenStable()`. Awaiting stability with requests still pending hangs until timeout (see `players-search.spec.ts`).
 - **Stats UI** (`features/stats/`):
   - `stats-api.ts`: types, URLs and labels.

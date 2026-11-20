@@ -130,9 +130,12 @@ export interface LeaguePhaseConfig extends PhaseBase {
   legs: 1 | 2;
   qualifiers: number;
 }
+/** `entrants: 'AUTO'` = entran los que clasifiquen de la fase de grupos (ronda de ajuste si hace falta). */
+export const AUTO_ENTRANTS = 'AUTO';
+
 export interface KnockoutPhaseConfig extends PhaseBase {
   type: 'ELIMINACION';
-  entrants?: number | null;
+  entrants?: number | typeof AUTO_ENTRANTS | null;
   pairing: Pairing;
   thirdPlaceMatch: boolean;
 }
@@ -167,6 +170,8 @@ export interface PhaseSummary {
   groupSizes?: number[];
   rounds?: string[];
   byes?: number;
+  /** true = la eliminación recibe a los que clasifiquen. */
+  autoEntrants?: boolean;
 }
 
 export interface ConfigValidation {
@@ -300,6 +305,8 @@ export interface StandingRow {
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
   /** false = provisional (el grupo o la fase aún no terminan). */
   qualificationConfirmed: boolean;
+  /** Columna OBSERVACIÓN: "Directo a ronda de 64", "Ronda de ajuste", "Eliminado" (null = aún no se sabe). */
+  observation?: string | null;
 }
 
 export interface TournamentGroup {
@@ -340,7 +347,16 @@ export interface TournamentPhase {
   settings: {
     rules?: Rules;
     legs?: 1 | 2;
-    bracket?: { size: number; rounds: number; byes: number; entrants: number; pairing: Pairing; thirdPlaceMatch: boolean };
+    bracket?: {
+      size: number;
+      rounds: number;
+      byes: number;
+      entrants: number;
+      pairing: Pairing;
+      thirdPlaceMatch: boolean;
+      /** Entran los que clasifiquen: el cuadro se puede rehacer con "Generar cuadro". */
+      auto?: boolean;
+    };
   };
   groups: TournamentGroup[];
   overallStandings?: OverallStandingRow[];
@@ -373,6 +389,7 @@ export type TournamentAction =
   | 'enroll'
   | 'generateFixture'
   | 'discardFixture'
+  | 'generateBracket'
   | 'moveGroupPlayers'
   | 'delete'
   | 'scheduleMatches'
@@ -389,8 +406,34 @@ export interface Enrollment {
   player: PublicPlayer;
 }
 
+/** Ronda de ajuste: B = potencia de 2 ≥ clasificados; directos = B − Q; juegan el ajuste 2Q − B. */
+export interface AdjustmentRound {
+  bracketSize: number;
+  direct: number;
+  adjustmentPlayers: number;
+  adjustmentMatches: number;
+  /** Jugadores de la ronda siguiente al ajuste (64 → "Ronda de 64"). */
+  nextRound: number;
+}
+
+/** Eliminación con "los que clasifiquen": estado del cuadro frente a los clasificados de hoy. */
+export interface AutoBracketInfo {
+  phaseId: number;
+  phaseIndex: number;
+  phaseName: string;
+  /** Lugares del cuadro generado (null = todavía no hay cuadro). */
+  entrants: number | null;
+  /** Los que clasifican hoy (Σ por grupo de min(clasificados, elegibles)). */
+  qualifiers: number;
+  adjustment: AdjustmentRound | null;
+  upToDate: boolean;
+  playedMatches: number;
+}
+
 export interface AdminTournamentDetail extends TournamentDetail {
   fixtureGeneratedAt: string | null;
+  /** null = el formato no tiene una eliminación con "los que clasifiquen". */
+  autoBracket?: AutoBracketInfo | null;
   matchCounts: { totalMatches: number; playedMatches: number; pendingMatches: number };
   allowedActions: Record<TournamentAction, boolean> & {
     transitions: { to: TournamentStatus; allowed: boolean; reason: string | null }[];

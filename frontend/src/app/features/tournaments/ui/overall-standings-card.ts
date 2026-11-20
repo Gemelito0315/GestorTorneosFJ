@@ -3,17 +3,19 @@ import { RouterLink } from '@angular/router';
 import type { OverallStandingRow } from '../../../core/api/api.types';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { formatDecimal, signedNumber } from '../../matches/match-format';
+import { ObservationTag } from './observation-tag';
 
 /**
  * Tabla general de la fase de grupos: todos los jugadores en una sola tabla, ordenados por los
  * criterios de desempate del formato (sin enfrentamiento directo, con puntos totales). Es
  * informativa: quién clasifica y con qué siembra lo decide primero la posición en el grupo.
  * La siembra (#k) solo se muestra cuando la fase siguiente es un cuadro por ranking (RANKED).
- * Mismas columnas que GroupCard (las de las planillas), más el grupo.
+ * Mismas columnas que GroupCard (las de las planillas), más el grupo y la OBSERVACIÓN (en el
+ * celular, debajo del nombre junto al grupo).
  */
 @Component({
   selector: 'app-overall-standings-card',
-  imports: [RouterLink, PlayerAvatar],
+  imports: [RouterLink, PlayerAvatar, ObservationTag],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="overall solid" aria-label="Tabla general de clasificación">
@@ -51,6 +53,9 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
                 <th scope="col" class="numeric md" title="Diferencia de carambolas (a favor − en contra)">Dif.</th>
               }
               <th scope="col" class="numeric" title="Puntos">Pts</th>
+              @if (hasObservations()) {
+                <th scope="col" class="md" title="Qué le toca en la eliminación">Observación</th>
+              }
             </tr>
           </thead>
           <tbody>
@@ -69,7 +74,12 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
                       <span class="badge badge--info tag" title="Clasificado nº {{ r.seed }} (siembra del cuadro)">#{{ r.seed }}</span>
                     }
                   </span>
-                  <span class="overall__group-sm text-muted">{{ r.groupName }} · {{ r.groupPosition }}º</span>
+                  <span class="overall__group-sm text-muted">
+                    {{ r.groupName }} · {{ r.groupPosition }}º
+                    @if (r.observation) {
+                      <app-observation-tag [text]="r.observation" />
+                    }
+                  </span>
                 </td>
                 <td class="md">
                   <span class="badge badge--neutral group-tag">{{ r.groupName }} ({{ r.groupPosition }}º)</span>
@@ -88,6 +98,9 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
                   <td class="numeric md">{{ signed(r.caromDiff) }}</td>
                 }
                 <td class="numeric strong">{{ r.points }}</td>
+                @if (hasObservations()) {
+                  <td class="md">@if (r.observation) {<app-observation-tag [text]="r.observation" />}</td>
+                }
               </tr>
             }
           </tbody>
@@ -150,6 +163,7 @@ export class OverallStandingsCard {
   readonly showDiff = input(false);
 
   protected readonly hasSeeds = computed(() => this.rows().some((r) => r.seed !== null));
+  protected readonly hasObservations = computed(() => this.rows().some((r) => r.observation));
 
   protected readonly dec = formatDecimal;
   protected readonly signed = signedNumber;

@@ -3,6 +3,7 @@ import { RouterLink } from '@angular/router';
 import type { StandingRow, TournamentGroup } from '../../../core/api/api.types';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { formatDecimal, signedNumber } from '../../matches/match-format';
+import { ObservationTag } from './observation-tag';
 
 /**
  * Tabla de posiciones de un grupo (o de la liga). Se calcula en el backend al vuelo.
@@ -13,10 +14,12 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
  * PJ, Ent. serie, Car., Ent., Prom. part. y Dif. (si el formato desempata por diferencia de
  * carambolas); desde 620 px también PG/PE/PP.
  * Clasificados: franja de color (sólida = confirmado; rayada = provisional).
+ * OBSERVACIÓN (directo / ronda de ajuste / eliminado, cuando la fase de grupos terminó): columna
+ * desde 620 px de tarjeta; más angosta, debajo del nombre.
  */
 @Component({
   selector: 'app-group-card',
-  imports: [RouterLink, PlayerAvatar],
+  imports: [RouterLink, PlayerAvatar, ObservationTag],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <section class="group solid" [attr.aria-label]="group().name">
@@ -45,6 +48,9 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
                 <th scope="col" class="numeric md" title="Diferencia de carambolas (a favor − en contra)">Dif.</th>
               }
               <th scope="col" class="numeric" title="Puntos">Pts</th>
+              @if (hasObservations()) {
+                <th scope="col" class="md wide" title="Qué le toca en la eliminación">Observación</th>
+              }
             </tr>
           </thead>
           <tbody>
@@ -56,12 +62,21 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
                 <td>
                   <span class="group__player">
                     <app-player-avatar [name]="r.player.name" [photoUrl]="r.player.photoUrl" [size]="24" [decorative]="true" />
-                    <a [routerLink]="['/jugadores', r.player.id]">{{ r.player.name }}</a>
-                    @if (r.withdrawn) {
-                      <span class="badge badge--neutral tag">Retirado</span>
-                    } @else if (r.qualification === 'MEJOR_POSICION') {
-                      <span class="badge badge--success tag" title="Clasifica entre los mejores de su posición">Mejor {{ r.position }}º</span>
-                    }
+                    <span class="group__name">
+                      <a [routerLink]="['/jugadores', r.player.id]">{{ r.player.name }}</a>
+                      @if (r.withdrawn || r.qualification === 'MEJOR_POSICION' || r.observation) {
+                        <span class="group__tags">
+                          @if (r.withdrawn) {
+                            <span class="badge badge--neutral tag">Retirado</span>
+                          } @else if (r.qualification === 'MEJOR_POSICION') {
+                            <span class="badge badge--success tag" title="Clasifica entre los mejores de su posición">Mejor {{ r.position }}º</span>
+                          }
+                          @if (r.observation) {
+                            <app-observation-tag class="obs-inline" [text]="r.observation" />
+                          }
+                        </span>
+                      }
+                    </span>
                   </span>
                 </td>
                 <td class="numeric md">{{ r.played }}</td>
@@ -78,6 +93,9 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
                   <td class="numeric md">{{ signed(r.caromDiff) }}</td>
                 }
                 <td class="numeric strong">{{ r.points }}</td>
+                @if (hasObservations()) {
+                  <td class="md wide">@if (r.observation) {<app-observation-tag [text]="r.observation" />}</td>
+                }
               </tr>
             }
           </tbody>
@@ -103,7 +121,7 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
       .numeric { text-align: right; white-space: nowrap; }
       .md { display: none; } }
     @container (min-width: 480px) { .group__table .md { display: table-cell; } .group__table .wide { display: none; } }
-    @container (min-width: 620px) { .group__table .wide { display: table-cell; } }
+    @container (min-width: 620px) { .group__table .wide { display: table-cell; } .obs-inline { display: none; } }
     .pos { border-left: 4px solid transparent; }
     .q-ok .pos { border-left-color: var(--color-teal-strong); }
     .q-maybe .pos { border-left: 4px dashed var(--color-teal); }
@@ -113,6 +131,8 @@ import { formatDecimal, signedNumber } from '../../matches/match-format';
     .group__player { display: flex; align-items: center; gap: var(--space-2); min-width: 0;
       a { color: var(--color-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 22ch; }
       a:hover { text-decoration: underline; } }
+    .group__name { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; min-width: 0; }
+    .group__tags { display: flex; flex-wrap: wrap; gap: 4px; }
     .tag { font-size: 10px; }
     .group__legend { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-1) var(--space-2); margin: var(--space-2) 0 0; font-size: var(--fs-xs); }
     .key { display: inline-block; width: 4px; height: 14px; background: var(--color-teal-strong); }
@@ -127,6 +147,7 @@ export class GroupCard {
   protected readonly signed = signedNumber;
   protected readonly rows = computed(() => this.group().standings ?? []);
   protected readonly hasQualifiers = computed(() => this.rows().some((r) => r.qualification));
+  protected readonly hasObservations = computed(() => this.rows().some((r) => r.observation));
 
   protected rowClass(r: StandingRow): string {
     if (!r.eligible) return 'out';

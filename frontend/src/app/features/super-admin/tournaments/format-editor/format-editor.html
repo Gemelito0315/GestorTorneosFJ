@@ -150,8 +150,23 @@
           }
           @case ('ELIMINACION') {
             @let k = asKnockout(phase);
+            @let auto = k.entrants === 'AUTO';
+            @let afterGroups = !first && config().phases[i - 1].type === 'GRUPOS';
+            @if (afterGroups) {
+              <div class="checks">
+                <label>
+                  <input type="checkbox" [checked]="auto" (change)="setAutoEntrants(i, !auto)" />
+                  Entran los que clasifiquen (automático)
+                </label>
+              </div>
+            }
             <div class="fields">
-              @if (!first) {
+              @if (auto) {
+                <p class="form-hint full">
+                  El cuadro se arma con los que realmente clasifiquen (si alguien se retira, se puede volver a generar).
+                  Si no son potencia de 2, los mejores pasan directo y el resto juega la <strong>ronda de ajuste</strong>.
+                </p>
+              } @else if (!first) {
                 <label class="form-field">
                   <span class="form-label">Jugadores que entran</span>
                   <input class="form-control" type="number" min="2" max="256" [value]="k.entrants ?? ''"
@@ -173,7 +188,7 @@
                   @if (first) {
                     <option value="SEEDED" selected>{{ pairingLabels.SEEDED }}</option>
                   } @else {
-                    @if (config().phases[i - 1].type === 'GRUPOS') {
+                    @if (afterGroups && !auto) {
                       <option value="GROUP_CROSS" [selected]="k.pairing === 'GROUP_CROSS'">{{ pairingLabels.GROUP_CROSS }}</option>
                     }
                     <option value="RANKED" [selected]="k.pairing === 'RANKED'">{{ pairingLabels.RANKED }}</option>

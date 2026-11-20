@@ -29,6 +29,11 @@
     }
   }
 
+  @if (t.autoBracket; as auto) {
+    <app-auto-bracket-card [tournamentId]="t.id" [info]="auto" [canGenerate]="t.allowedActions.generateBracket"
+                           (generated)="resource.reload()" />
+  }
+
   @for (tie of t.unresolvedTies; track $index) {
     <div class="tie card" role="alert">
       <app-icon name="alert" [size]="20" />

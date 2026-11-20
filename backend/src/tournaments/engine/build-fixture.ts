@@ -1,4 +1,5 @@
 import {
+  AUTO_ENTRANTS,
   type KnockoutPhase,
   type PhaseConfig,
   type PhaseType,
@@ -78,6 +79,8 @@ export interface PhaseSettings {
     entrants: number;
     pairing: KnockoutPhase['pairing'];
     thirdPlaceMatch: boolean;
+    /** true = entran los que clasifiquen (`entrants: 'AUTO'`); el cuadro se puede volver a generar. */
+    auto?: boolean;
   };
 }
 
@@ -125,7 +128,12 @@ export function buildFixture(
     };
     let plan: PhasePlan;
     if (phaseConfig.type === 'ELIMINACION') {
-      plan = buildKnockoutPhase(base, phaseConfig, index === 0 ? null : phases[index - 1], config.phases[index - 1], entrants, rng);
+      const prev = index === 0 ? null : phases[index - 1];
+      const ranked =
+        prev && phaseConfig.pairing === 'RANKED'
+          ? { count: phaseConfig.entrants === AUTO_ENTRANTS ? plannedQualifiers(prev) : phaseConfig.entrants! }
+          : null;
+      plan = buildKnockoutPhase(base, phaseConfig, prev, entrants, rng, ranked);
     } else {
       // GRUPOS y TODOS_CONTRA_TODOS (por ahora siempre son la primera fase: reciben jugadores)
       plan = buildRoundRobinPhase(base, phaseConfig, entrants, rng);
@@ -195,31 +203,82 @@ export function groupMatches(phaseIndex: number, groups: readonly GroupPlan[], l
 
 // ─────────────────────────── Eliminación ───────────────────────────
 
+/**
+ * Clasificados de una fase de grupos recién sorteada (todos elegibles): Σ min(clasificados por grupo,
+ * tamaño del grupo), más los mejores N.º. Con retiros o ausencias el número real lo da `countQualifiers`.
+ */
+function plannedQualifiers(prev: PhasePlan): number {
+  const q = prev.settings.qualification ?? {};
+  if (prev.type !== 'GRUPOS') return q.qualifiers ?? 0;
+  return countQualifiers(prev.groups.map((g) => g.members.length), q.qualifiersPerGroup ?? 0, q.bestRanked ?? null);
+}
+
+/**
+ * Cuántos clasifican de una fase de grupos según cuántos jugadores ELEGIBLES tiene cada grupo:
+ * Σ min(clasificados por grupo, elegibles), más los mejores N.º (de los grupos que tienen ese puesto).
+ */
+export function countQualifiers(
+  eligiblePerGroup: readonly number[],
+  qualifiersPerGroup: number,
+  bestRanked: { position: number; count: number } | null,
+): number {
+  const direct = eligiblePerGroup.reduce((sum, n) => sum + Math.min(qualifiersPerGroup, n), 0);
+  const best = bestRanked ? Math.min(bestRanked.count, eligiblePerGroup.filter((n) => n >= bestRanked.position).length) : 0;
+  return direct + best;
+}
+
+/**
+ * Solo el cuadro de la fase `phaseIndex` (eliminación RANKED después de grupos o liga) con `qualifiers`
+ * lugares "Clasificado nº k": lo usa "Generar cuadro" para rehacerlo con los que realmente clasifican.
+ */
+export function buildKnockoutPlan(config: TournamentConfig, phaseIndex: number, qualifiers: number): PhasePlan {
+  const phase = config.phases[phaseIndex];
+  const prevConfig = config.phases[phaseIndex - 1];
+  if (phase?.type !== 'ELIMINACION' || !prevConfig || phase.pairing !== 'RANKED') {
+    throw new Error('El cuadro solo se puede rehacer en una eliminación por ranking que viene de otra fase');
+  }
+  if (qualifiers < 2) {
+    throw new FixtureConfigError([{ path: `phases[${phaseIndex}].entrants`, message: 'Para armar el cuadro hacen falta al menos 2 clasificados.' }]);
+  }
+  const base = {
+    index: phaseIndex,
+    order: phaseIndex + 1,
+    type: phase.type,
+    name: phase.name,
+    settings: { rules: resolveRules(config.rules, phase) } as PhaseSettings,
+  };
+  const prev = { index: phaseIndex - 1, type: prevConfig.type, name: prevConfig.name };
+  return buildKnockoutPhase(base, phase, prev, [], secureRng, { count: qualifiers });
+}
+
+type PrevPhase = Pick<PhasePlan, 'index' | 'type' | 'name'> & { groups?: GroupPlan[] };
+
 function buildKnockoutPhase(
   base: Omit<PhasePlan, 'groups' | 'matches'>,
   phase: KnockoutPhase,
-  prevPlan: PhasePlan | null,
-  prevConfig: PhaseConfig | undefined,
+  prevPlan: PrevPhase | null,
   entrants: readonly EnrolledEntrant[],
   rng: Rng,
+  ranked: { count: number } | null,
 ): PhasePlan {
   type Ref = SlotPlan;
   let bracket;
 
-  if (!prevPlan || !prevConfig) {
+  if (!prevPlan) {
     // Primera fase: jugadores concretos por siembra (sin siembra: al azar)
-    const ranked = orderBySeed(entrants, rng).map(playerSlot);
-    bracket = buildSeededBracket<Ref>(ranked, { thirdPlaceMatch: phase.thirdPlaceMatch });
-  } else if (phase.pairing === 'GROUP_CROSS') {
-    const lines = groupCrossLines(prevPlan.groups.length).map(({ group, position }) =>
-      groupPositionSlot(prevPlan, prevPlan.groups[group].key, position),
+    const seeded = orderBySeed(entrants, rng).map(playerSlot);
+    bracket = buildSeededBracket<Ref>(seeded, { thirdPlaceMatch: phase.thirdPlaceMatch });
+  } else if (!ranked) {
+    // GROUP_CROSS: 1A-2B…
+    const groups = prevPlan.groups ?? [];
+    const lines = groupCrossLines(groups.length).map(({ group, position }) =>
+      groupPositionSlot(prevPlan.index, groups[group].key, position),
     );
     bracket = buildBracketFromLines<Ref>(lines, { thirdPlaceMatch: phase.thirdPlaceMatch });
   } else {
     // RANKED: ranking de clasificados (liga: posiciones; grupos: "Clasificado nº k")
-    const count = phase.entrants!;
-    const ranked: Ref[] = Array.from({ length: count }, (_, i) =>
-      prevConfig.type === 'TODOS_CONTRA_TODOS'
+    const refs: Ref[] = Array.from({ length: ranked.count }, (_, i) =>
+      prevPlan.type === 'TODOS_CONTRA_TODOS'
         ? {
             source: { type: 'STANDING', phaseIndex: prevPlan.index, position: i + 1 },
             label: `${i + 1}º ${prevPlan.name}`,
@@ -229,16 +288,18 @@ function buildKnockoutPhase(
             label: `Clasificado nº${i + 1}`,
           },
     );
-    bracket = buildSeededBracket<Ref>(ranked, { thirdPlaceMatch: phase.thirdPlaceMatch });
+    bracket = buildSeededBracket<Ref>(refs, { thirdPlaceMatch: phase.thirdPlaceMatch });
   }
 
+  const auto = phase.entrants === AUTO_ENTRANTS;
   base.settings.bracket = {
     size: bracket.size,
     rounds: bracket.rounds,
     byes: bracket.byes,
-    entrants: phase.entrants ?? entrants.length,
+    entrants: ranked?.count ?? (typeof phase.entrants === 'number' ? phase.entrants : entrants.length),
     pairing: phase.pairing,
     thirdPlaceMatch: phase.thirdPlaceMatch,
+    ...(auto ? { auto: true } : {}),
   };
 
   // Orden de las partidas: por ronda; el tercer puesto antes de la final
@@ -275,9 +336,9 @@ function playerSlot(entrant: EnrolledEntrant): SlotPlan {
   return { source: { type: 'PLAYER', entrant }, label: entrant.name };
 }
 
-function groupPositionSlot(phase: PhasePlan, groupKey: string, position: number): SlotPlan {
+function groupPositionSlot(phaseIndex: number, groupKey: string, position: number): SlotPlan {
   return {
-    source: { type: 'GROUP_POSITION', phaseIndex: phase.index, groupKey, position },
+    source: { type: 'GROUP_POSITION', phaseIndex, groupKey, position },
     label: `${position}º Grupo ${groupKey}`,
   };
 }

@@ -11,6 +11,7 @@
  *   fase siguiente va al final y no clasifica (los demás corren posiciones). Si se retira cuando la
  *   fase siguiente ya empezó, conserva su lugar y en la eliminación avanza su rival.
  */
+import { type AdjustmentRound, knockoutRoundName } from './bracket.js';
 import type { Points, Tiebreaker } from './config.types.js';
 
 export type Outcome = 'NORMAL' | 'WO' | 'RETIRO';
@@ -451,6 +452,37 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
   }
 
   return { complete, ranking, qualified, ties };
+}
+
+// ─────────────────────────── Observación (columna OBSERVACIÓN de las tablas) ───────────────────────────
+
+const lowerFirst = (text: string) => text.charAt(0).toLocaleLowerCase('es') + text.slice(1);
+
+/**
+ * Qué le toca a un jugador de una fase de grupos en la eliminación siguiente (cruce por ranking),
+ * como en la columna OBSERVACIÓN de las planillas: "Directo a ronda de 64", "Ronda de ajuste" o
+ * "Eliminado". Sin byes, los clasificados dicen "Clasificado a <primera ronda>".
+ * null = todavía no se sabe (la fase no terminó o hay un empate sin resolver que lo afecta).
+ * `adj` es el del cuadro realmente generado (sus `entrants`), no el de la configuración.
+ */
+export function observationFor(
+  playerId: number,
+  q: PhaseQualification,
+  adj: AdjustmentRound,
+  opts: { groupPhaseComplete: boolean },
+): string | null {
+  if (!opts.groupPhaseComplete || !q.complete) return null;
+  const index = q.ranking.findIndex((r) => r.playerId === playerId);
+  if (index >= 0) {
+    const seed = index + 1;
+    const entrants = adj.direct + adj.adjustmentPlayers;
+    if (seed > entrants) return null; // el cuadro es más chico que el ranking: no se afirma nada
+    if (adj.adjustmentPlayers === 0) return `Clasificado a ${lowerFirst(knockoutRoundName(adj.bracketSize))}`;
+    return seed <= adj.direct ? `Directo a ${lowerFirst(knockoutRoundName(adj.nextRound))}` : 'Ronda de ajuste';
+  }
+  // No está entre los clasificados: eliminado, salvo que un empate sin resolver deje lugares abiertos
+  if (q.qualified.has(playerId) || q.ranking.some((r) => r.playerId === null)) return null;
+  return 'Eliminado';
 }
 
 /** Criterios para comparar jugadores de grupos distintos: los del formato sin HEAD_TO_HEAD. */

@@ -64,6 +64,16 @@ describe('OverallStandingsCard (tabla general)', () => {
     expect(el.querySelector('.overall__rule-note')?.textContent).toContain('primero los 1º de grupo');
   });
 
+  it('OBSERVACIÓN: columna en pantallas anchas y junto al grupo en el celular', () => {
+    const el = renderCard([row(1, 'José', { observation: 'Ronda de ajuste' }), row(2, 'Martín')]);
+    const heads = [...el.querySelectorAll('thead th')].map((th) => th.textContent?.trim());
+    expect(heads.at(-1)).toBe('Observación');
+    const [first, second] = [...el.querySelectorAll('tbody tr')];
+    expect(first.querySelector('.overall__group-sm')?.textContent).toContain('Ronda de ajuste');
+    expect(first.querySelector('td:last-child')?.textContent?.trim()).toBe('Ronda de ajuste');
+    expect(second.querySelector('td:last-child')?.textContent?.trim()).toBe('');
+  });
+
   it('un empate sin resolver se marca con "="', () => {
     const el = renderCard([row(1, 'José', { tieUnresolved: true }), row(2, 'Martín', { tieUnresolved: true })]);
     expect(el.querySelectorAll('.tie')).toHaveLength(2);

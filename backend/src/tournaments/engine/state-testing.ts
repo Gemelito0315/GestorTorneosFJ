@@ -2,7 +2,7 @@
  * Ayudantes de tests del motor (sin base de datos): convierten un FixturePlan en el estado que
  * leería la base y simulan cargas de resultados + sync. Solo para *.spec.ts.
  */
-import { type EnrolledEntrant, type FixturePlan } from './build-fixture.js';
+import { type EnrolledEntrant, type FixturePlan, type PhasePlan } from './build-fixture.js';
 import { TOURNAMENT_TEMPLATES } from './templates.js';
 import {
   type StateInput,
@@ -82,6 +82,23 @@ export function planToState(plan: FixturePlan): StateInput & { byKey: Map<string
     enrollments: [...names.values()].map((e) => ({ playerId: e.playerId, name: e.name, seed: e.seed, withdrawn: false })),
     manualOrders: [],
   };
+}
+
+/**
+ * Reemplaza (o agrega) en el estado las partidas de una fase con las de `plan`, como hace
+ * replacePhaseMatches() en la base ("Generar cuadro"). Las partidas nuevas reciben ids nuevos.
+ */
+export function appendPhasePlan(state: StateInput, plan: PhasePlan): void {
+  const phaseId = plan.index + 1;
+  const fresh = planToState({ phases: [plan] });
+  const offset = Math.max(0, ...state.matches.map((m) => m.id));
+  state.matches = state.matches.filter((m) => m.phaseId !== phaseId);
+  for (const m of fresh.matches) {
+    m.id += offset;
+    for (const sl of m.slots) if (sl.sourceMatchId !== null) sl.sourceMatchId += offset;
+    state.matches.push(m);
+  }
+  state.phases = [...state.phases.filter((p) => p.id !== phaseId), fresh.phases[0]];
 }
 
 /** Recalcula y aplica (como hace tournament-sync en la base). Devuelve los conflictos. */

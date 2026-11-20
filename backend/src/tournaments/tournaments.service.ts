@@ -11,7 +11,14 @@ import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ImageService } from '../storage/image.service.js';
 import { StorageService } from '../storage/storage.service.js';
-import { type EnrolledEntrant, FixtureConfigError, type GroupPlan, buildFixture, groupMatches } from './engine/build-fixture.js';
+import {
+  type EnrolledEntrant,
+  FixtureConfigError,
+  type GroupPlan,
+  buildFixture,
+  buildKnockoutPlan,
+  groupMatches,
+} from './engine/build-fixture.js';
 import type { TournamentConfig } from './engine/config.types.js';
 import { type ConfigIssue, MIN_GROUP_SIZE, validateTournamentConfig } from './engine/config-validator.js';
 import type { Rng } from './engine/random.js';
@@ -34,10 +41,13 @@ import type {
   UpdateTournamentDto,
   ValidateConfigDto,
 } from './dto/tournament.dto.js';
-import { createMatches, deleteFixture, writeFixture } from './fixture-writer.js';
+import { createMatches, deleteFixture, replacePhaseMatches, writeFixture } from './fixture-writer.js';
+import { conflictMessage, lockTournament, syncTournament } from './tournament-sync.js';
 import {
+  type AutoBracketPhase,
   TOURNAMENT_DETAIL_INCLUDE,
   allowedActions,
+  autoBracketInfo,
   dateOnly,
   formatSummary,
   toPublicPlayer,
@@ -103,11 +113,20 @@ export class TournamentsService {
       }),
       this.matchCounts(id),
     ]);
-    const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts };
+    const autoBracket = autoBracketInfo(
+      t.config as unknown as TournamentConfig,
+      t.phases.map((ph) => ({
+        ...ph,
+        groups: ph.groups.map((g) => ({ playerIds: g.players.map((gp) => gp.tournamentPlayer.player.id) })),
+      })),
+      new Set(t.players.filter((p) => p.withdrawnAt !== null).map((p) => p.playerId)),
+    );
+    const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts, autoBracket };
     return {
       ...toTournamentDetail(this.storage, t, { includePrivate: true }),
       fixtureGeneratedAt: t.fixtureGeneratedAt,
       matchCounts: counts,
+      autoBracket,
       allowedActions: allowedActions(t.status, ctx),
       enrollments: enrollments
         .map((e) => ({
@@ -273,6 +292,74 @@ export class TournamentsService {
       throw error;
     }
     await this.prisma.$transaction((tx) => writeFixture(tx, id, plan), { timeout: 30_000 });
+    return this.findAdmin(id);
+  }
+
+  /**
+   * "Generar cuadro" (ADMIN+): rehace SOLO la eliminación con "los que clasifiquen" con el número
+   * real de clasificados (p. ej. después de retiros en los grupos). Se puede mientras no haya ninguna
+   * partida de eliminación en juego o jugada; se pierde la programación (fecha/mesa) de esas partidas.
+   */
+  async generateBracket(id: number) {
+    await this.prisma.$transaction(
+      async (tx) => {
+        await lockTournament(tx, id);
+        const t = await tx.tournament.findUnique({
+          where: { id },
+          select: { status: true, config: true, fixtureGeneratedAt: true },
+        });
+        if (!t) throw this.notFound(id);
+        const config = t.config as unknown as TournamentConfig;
+        if (!t.fixtureGeneratedAt) {
+          throw new ConflictException({ code: ErrorCode.FIXTURE_REQUIRED, message: 'Primero genera el fixture del torneo.' });
+        }
+
+        // Consultas planas y de a una (estamos dentro de una transacción)
+        const phases = await tx.phase.findMany({ where: { tournamentId: id }, orderBy: { order: 'asc' } });
+        const groups = await tx.group.findMany({
+          where: { phase: { tournamentId: id } },
+          include: { players: { select: { tournamentPlayer: { select: { playerId: true } } } } },
+        });
+        const matches = await tx.match.findMany({
+          where: { phase: { tournamentId: id } },
+          select: { phaseId: true, status: true, isAutomatic: true },
+        });
+        const withdrawn = await tx.tournamentPlayer.findMany({
+          where: { tournamentId: id, withdrawnAt: { not: null } },
+          select: { playerId: true },
+        });
+        const shaped: AutoBracketPhase[] = phases.map((ph) => ({
+          ...ph,
+          groups: groups
+            .filter((g) => g.phaseId === ph.id)
+            .map((g) => ({ playerIds: g.players.map((gp) => gp.tournamentPlayer.playerId) })),
+          matches: matches.filter((m) => m.phaseId === ph.id),
+        }));
+        const info = autoBracketInfo(config, shaped, new Set(withdrawn.map((w) => w.playerId)));
+        if (!info) {
+          throw new BadRequestException({
+            code: ErrorCode.INVALID_CONFIG,
+            message: 'Este torneo no tiene una eliminación con "los que clasifiquen": su cuadro se arma con el fixture.',
+          });
+        }
+        this.assertPolicy('generateBracket', t.status, info.playedMatches);
+
+        let plan;
+        try {
+          plan = buildKnockoutPlan(config, info.phaseIndex, info.qualifiers);
+        } catch (error) {
+          if (error instanceof FixtureConfigError) throw this.invalidConfig(error.issues);
+          throw error;
+        }
+        await replacePhaseMatches(tx, info.phaseId, plan, new Map(phases.map((ph) => [ph.order - 1, ph.id])));
+        const { conflicts } = await syncTournament(tx, id);
+        if (conflicts.length) {
+          const { message, details } = conflictMessage(conflicts);
+          throw new ConflictException({ code: ErrorCode.RESULT_LOCKED, message, details });
+        }
+      },
+      { timeout: 30_000 },
+    );
     return this.findAdmin(id);
   }
 
