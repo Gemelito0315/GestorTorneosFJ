@@ -12,7 +12,7 @@
 | 1 | Resultados: blanca, contrasalida y entradas por jugador | ✅ Completa (en `main`) |
 | 2 | Tablas: serie y su entrada | ✅ Completa (en `main`) |
 | 3 | Ronda de ajuste | ✅ Completa (en `main`) |
-| 4 | Turnos | Pendiente |
+| 4 | Turnos | ✅ Completa (en `main`) |
 | 5 | Check-in | Pendiente |
 | 6 | Datos de prueba del Nacional (opcional) | Pendiente |
 
