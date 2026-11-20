@@ -32,6 +32,15 @@ describe('toFormData', () => {
     expect(form.has('email')).toBe(false);
     expect(form.get('removePhoto')).toBe('true');
   });
+  it('envía la categoría; vacía = sin categoría', () => {
+    expect(toFormData({ name: 'José', city: 'Bogotá', category: 'PRIMERA' }, 'create').get('category')).toBe('PRIMERA');
+    expect(toFormData({ name: 'José', city: 'Bogotá', category: null }, 'edit').get('category')).toBe('');
+    expect(toFormData({ name: 'José', city: 'Bogotá' }, 'edit').has('category')).toBe(false);
+  });
+  it('filtra por categoría', () => {
+    expect(filtersToParams({ category: 'ELITE' })).toEqual({ category: 'ELITE' });
+    expect(filtersToParams({ category: '' })).toEqual({});
+  });
 });
 
 describe('PlayersApi', () => {

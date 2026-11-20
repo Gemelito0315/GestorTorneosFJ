@@ -10,6 +10,7 @@ import { Prisma, Role } from '../generated/prisma/client.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { ImageService } from '../storage/image.service.js';
 import { StorageService } from '../storage/storage.service.js';
+import type { PlayerCategory } from '../tournaments/engine/categories.js';
 import { UsersService } from '../users/users.service.js';
 import type {
   AdminPlayerDto,
@@ -28,6 +29,7 @@ export const PUBLIC_PLAYER_SELECT = {
   id: true,
   name: true,
   city: true,
+  category: true,
   photoKey: true,
 } as const satisfies Prisma.PlayerSelect;
 
@@ -51,6 +53,7 @@ const DEFAULT_LIMIT = 12;
 export function buildPlayerWhere(filters: {
   search?: string;
   city?: string;
+  category?: PlayerCategory;
   hasAccount?: boolean;
 }): Prisma.PlayerWhereInput {
   const and: Prisma.PlayerWhereInput[] = searchTerms(filters.search).map((term) => ({
@@ -58,6 +61,7 @@ export function buildPlayerWhere(filters: {
   }));
   const city = filters.city ? normalizeText(filters.city) : '';
   if (city) and.push({ cityNormalized: city });
+  if (filters.category) and.push({ category: filters.category });
   if (filters.hasAccount !== undefined) {
     and.push({ user: filters.hasAccount ? { isNot: null } : { is: null } });
   }
@@ -150,6 +154,7 @@ export class PlayersService {
           city,
           cityNormalized: normalizeText(city),
           photoKey,
+          category: dto.category ?? null,
           ...(email && credentials
             ? {
                 user: {
@@ -189,6 +194,8 @@ export class PlayersService {
       data.city = city;
       data.cityNormalized = normalizeText(city);
     }
+
+    if (dto.category !== undefined) data.category = dto.category;
 
     const newKey = photo ? await this.storePhoto(photo) : null;
     if (newKey) data.photoKey = newKey;
@@ -351,6 +358,7 @@ export class PlayersService {
       id: row.id,
       name: row.name,
       city: row.city,
+      category: row.category,
       photoUrl: row.photoKey ? this.storage.publicUrl(row.photoKey) : null,
     };
   }

@@ -2,6 +2,7 @@ import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import { IsIn, IsInt, IsOptional, IsString, Max, MaxLength, Min } from 'class-validator';
 import { PublicPlayerDto } from '../../players/dto/player.dto.js';
+import { PLAYER_CATEGORIES, type PlayerCategory } from '../../tournaments/engine/categories.js';
 
 // ─────────────── Entrada ───────────────
 
@@ -63,6 +64,11 @@ export class RankingQueryDto extends PageQuery {
   @IsString()
   @MaxLength(80, { message: 'La ciudad es demasiado larga' })
   city?: string;
+
+  @ApiPropertyOptional({ enum: PLAYER_CATEGORIES, description: 'Categoría actual del jugador' })
+  @IsOptional()
+  @IsIn(PLAYER_CATEGORIES, { message: `La categoría debe ser una de: ${PLAYER_CATEGORIES.join(', ')}` })
+  category?: PlayerCategory;
 }
 
 // ─────────────── Salida ───────────────

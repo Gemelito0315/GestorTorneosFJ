@@ -3,6 +3,7 @@ import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsEmail,
+  IsIn,
   IsInt,
   IsOptional,
   IsString,
@@ -10,7 +11,9 @@ import {
   MaxLength,
   Min,
   MinLength,
+  ValidateIf,
 } from 'class-validator';
+import { PLAYER_CATEGORIES, type PlayerCategory } from '../../tournaments/engine/categories.js';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** En multipart los campos vacíos llegan como "": se tratan como "no enviado". */
@@ -19,6 +22,9 @@ const emptyToUndefined = ({ value }: { value: unknown }) => {
   const v = value.trim().toLowerCase();
   return v === '' ? undefined : v;
 };
+/** Multipart: "" = quitar la categoría (null); si no, el valor tal cual. */
+const emptyToNull = ({ value }: { value: unknown }) => (value === '' || value === 'null' ? null : value);
+const categoryMessage = `La categoría debe ser una de: ${PLAYER_CATEGORIES.join(', ')}`;
 const toBoolean = ({ value }: { value: unknown }) =>
   value === 'true' || value === true ? true : value === 'false' || value === false ? false : value;
 
@@ -48,6 +54,13 @@ export class CreatePlayerDto {
   @IsEmail({}, { message: 'email debe ser un correo válido' })
   @MaxLength(254, { message: 'email es demasiado largo' })
   email?: string;
+
+  @ApiPropertyOptional({ enum: PLAYER_CATEGORIES, nullable: true, description: 'Categoría del jugador' })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_: unknown, v: unknown) => v !== null)
+  @IsIn(PLAYER_CATEGORIES, { message: categoryMessage })
+  category?: PlayerCategory | null;
 }
 
 export class UpdatePlayerDto {
@@ -66,6 +79,13 @@ export class UpdatePlayerDto {
   @MinLength(2, { message: 'La ciudad debe tener al menos 2 caracteres' })
   @MaxLength(80, { message: 'La ciudad puede tener como máximo 80 caracteres' })
   city?: string;
+
+  @ApiPropertyOptional({ enum: PLAYER_CATEGORIES, nullable: true, description: 'Categoría del jugador' })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_: unknown, v: unknown) => v !== null)
+  @IsIn(PLAYER_CATEGORIES, { message: categoryMessage })
+  category?: PlayerCategory | null;
 
   @ApiPropertyOptional({ description: '"true" para quitar la foto actual' })
   @IsOptional()
@@ -94,6 +114,11 @@ export class PublicPlayersQueryDto {
   @IsString()
   @MaxLength(80, { message: 'La ciudad es demasiado larga' })
   city?: string;
+
+  @ApiPropertyOptional({ enum: PLAYER_CATEGORIES })
+  @IsOptional()
+  @IsIn(PLAYER_CATEGORIES, { message: categoryMessage })
+  category?: PlayerCategory;
 
   @ApiPropertyOptional({ default: 1, minimum: 1 })
   @IsOptional()
@@ -126,6 +151,7 @@ export class PublicPlayerDto {
   @ApiProperty() id: number;
   @ApiProperty() name: string;
   @ApiProperty() city: string;
+  @ApiProperty({ enum: PLAYER_CATEGORIES, nullable: true }) category: PlayerCategory | null;
   @ApiProperty({ type: String, nullable: true, description: 'URL pública de la foto' })
   photoUrl: string | null;
 }

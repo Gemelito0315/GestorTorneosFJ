@@ -4,8 +4,10 @@ import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type {
   AdminTournamentDetail,
+  CategoryDistances,
   ConfigValidation,
   Enrollment,
+  PlayerCategory,
   TournamentConfig,
   TournamentInfo,
   TournamentStatus,
@@ -48,8 +50,22 @@ export class TournamentsApi {
     );
   }
 
-  create(info: TournamentInfo, config: TournamentConfig): Promise<AdminTournamentDetail> {
-    return firstValueFrom(this.http.post<AdminTournamentDetail>(TOURNAMENTS_URL, { ...info, config }));
+  /** Con hándicap se puede enviar la tabla de distancias por categoría (si no, la de por defecto). */
+  create(info: TournamentInfo, config: TournamentConfig, categoryDistances?: CategoryDistances | null): Promise<AdminTournamentDetail> {
+    const body = { ...info, config, ...(config.rules.handicap && categoryDistances ? { categoryDistances } : {}) };
+    return firstValueFrom(this.http.post<AdminTournamentDetail>(TOURNAMENTS_URL, body));
+  }
+
+  /** Hándicap (SUPER_ADMIN): tabla de distancias; solo hasta que se juegue la primera partida. */
+  setCategoryDistances(id: number, table: CategoryDistances): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.put<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/category-distances`, table));
+  }
+
+  /** Hándicap: categoría de un inscrito (y su distancia); solo si todavía no jugó. */
+  changeCategory(id: number, enrollmentId: number, category: PlayerCategory): Promise<AdminTournamentDetail> {
+    return firstValueFrom(
+      this.http.patch<AdminTournamentDetail>(`${TOURNAMENTS_URL}/${id}/players/${enrollmentId}/category`, { category }),
+    );
   }
 
   update(id: number, changes: Partial<TournamentInfo> & { config?: TournamentConfig }): Promise<AdminTournamentDetail> {
@@ -89,14 +105,14 @@ export class TournamentsApi {
     );
   }
 
-  enroll(id: number, playerId: number, extra: { seed?: number | null; targetPoints?: number | null; shiftId?: number | null } = {}): Promise<EnrollmentChange> {
+  enroll(id: number, playerId: number, extra: { seed?: number | null; category?: PlayerCategory; shiftId?: number | null } = {}): Promise<EnrollmentChange> {
     return firstValueFrom(this.http.post<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players`, { playerId, ...extra }));
   }
 
   updateEnrollment(
     id: number,
     enrollmentId: number,
-    changes: { seed?: number | null; targetPoints?: number | null; shiftId?: number | null },
+    changes: { seed?: number | null; shiftId?: number | null },
   ): Promise<EnrollmentChange> {
     return firstValueFrom(
       this.http.patch<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players/${enrollmentId}`, changes),

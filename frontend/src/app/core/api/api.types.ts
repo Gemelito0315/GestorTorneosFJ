@@ -52,11 +52,19 @@ export interface Page<T> {
   totalPages: number;
 }
 
+/** Categorías de jugador, de menor a mayor (ver `shared/player-category.ts`). */
+export type PlayerCategory = 'ESPECIAL' | 'TERCERA' | 'SEGUNDA' | 'SEGUNDA_ASCENSO' | 'PRIMERA' | 'ELITE';
+
+/** Hándicap: distancia de cada categoría en un torneo. */
+export type CategoryDistances = Record<PlayerCategory, number>;
+
 /** Perfil público (nunca trae email ni datos de cuenta). */
 export interface PublicPlayer {
   id: number;
   name: string;
   city: string;
+  /** Categoría actual (pública). null = sin categoría. */
+  category?: PlayerCategory | null;
   photoUrl: string | null;
 }
 
@@ -409,6 +417,8 @@ export interface TournamentDetail {
   playerCount: number;
   formatSummary: string;
   config: TournamentConfig;
+  /** Hándicap: distancia de cada categoría en este torneo (null = sin hándicap). */
+  categoryDistances?: CategoryDistances | null;
   hasFixture: boolean;
   /** Empates que ningún criterio separó: un ADMIN fija el orden. */
   unresolvedTies: UnresolvedTie[];
@@ -431,12 +441,19 @@ export type TournamentAction =
   | 'delete'
   | 'scheduleMatches'
   | 'enterResults'
-  | 'retirePlayers';
+  | 'retirePlayers'
+  | 'editCategoryDistances'
+  | 'changeCategory';
 
 export interface Enrollment {
   id: number;
   seed: number | null;
+  /** Hándicap: distancia = tabla del torneo[categoría]. */
   targetPoints: number | null;
+  /** Hándicap: categoría con la que se inscribió (null = torneo sin hándicap). */
+  category: PlayerCategory | null;
+  /** Ya jugó (o está jugando) alguna partida del torneo: su categoría queda fija. */
+  hasPlayed: boolean;
   createdAt: string;
   withdrawnAt: string | null;
   withdrawReason: string | null;

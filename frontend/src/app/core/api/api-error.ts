@@ -37,6 +37,8 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
   //   SHIFT_DRAWN, SHIFT_STARTED, SHIFT_HAS_PLAYERS, SHIFTS_PENDING, GROUP_NUMBERS_LOCKED): el backend
   //   nombra el turno y qué hacer
   HANDICAP_DISABLED: 'Este torneo no usa hándicap.',
+  CATEGORY_REQUIRED: 'Este torneo usa hándicap: elige la categoría del jugador.',
+  CATEGORY_LOCKED: 'Ese jugador ya jugó en este torneo: su categoría ya no se puede cambiar.',
   INVALID_CONFIG: 'El formato del torneo tiene errores. Revisa los detalles.',
 };
 

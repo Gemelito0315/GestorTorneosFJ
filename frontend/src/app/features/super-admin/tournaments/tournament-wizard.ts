@@ -3,12 +3,14 @@ import { ChangeDetectionStrategy, Component, computed, inject, signal } from '@a
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { Router, RouterLink } from '@angular/router';
 import { FriendlyError, toFriendlyError } from '../../../core/api/api-error';
-import type { ConfigValidation, TournamentConfig, TournamentTemplate, TournamentVenue } from '../../../core/api/api.types';
+import type { CategoryDistances, ConfigValidation, TournamentConfig, TournamentTemplate, TournamentVenue } from '../../../core/api/api.types';
 import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
+import { CATEGORY_LABELS, DEFAULT_CATEGORY_DISTANCES, PLAYER_CATEGORIES } from '../../../shared/player-category/player-category';
 import { formatDateRange } from '../../tournaments/tournament-labels';
 import { TOURNAMENTS_URL, TournamentsApi } from '../../tournaments/tournaments-api';
+import { CategoryDistancesEditor, validDistances } from '../../tournaments/ui/category-distances-editor';
 import { CoverPicker } from '../../tournaments/ui/cover-picker';
 import { VenuesEditor, namedVenues } from '../../tournaments/ui/venues-editor';
 import { FormatEditor } from './format-editor/format-editor';
@@ -18,7 +20,7 @@ const STEPS = ['Datos generales', 'Plantilla', 'Fases', 'Resumen'] as const;
 /** Asistente para crear un torneo: datos → plantilla → ajustar fases → resumen y validación. */
 @Component({
   selector: 'app-tournament-wizard',
-  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, FormatEditor, CoverPicker, VenuesEditor],
+  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, FormatEditor, CoverPicker, VenuesEditor, CategoryDistancesEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './tournament-wizard.html',
   styleUrl: './tournament-wizard.scss',
@@ -52,6 +54,12 @@ export class TournamentWizard {
   protected readonly config = signal<TournamentConfig | null>(null);
   protected readonly validation = signal<ConfigValidation | null>(null);
 
+  // ── Hándicap: distancia de cada categoría (solo si el formato usa hándicap) ──
+  protected readonly distances = signal<CategoryDistances>({ ...DEFAULT_CATEGORY_DISTANCES });
+  protected readonly handicap = computed(() => this.config()?.rules.handicap ?? false);
+  protected readonly categories = PLAYER_CATEGORIES;
+  protected readonly categoryLabels = CATEGORY_LABELS;
+
   protected readonly saving = signal(false);
   protected readonly error = signal<FriendlyError | null>(null);
   protected readonly dateRange = formatDateRange;
@@ -77,7 +85,7 @@ export class TournamentWizard {
       case 1:
         return this.config() !== null;
       case 2:
-        return !!this.validation()?.valid;
+        return !!this.validation()?.valid && (!this.handicap() || validDistances(this.distances()));
       default:
         return true;
     }
@@ -128,6 +136,7 @@ export class TournamentWizard {
           description: v.description.trim() || null,
         },
         config,
+        this.handicap() ? this.distances() : null,
       );
       // Subir foto de portada si se seleccionó
       const cover = this.coverFile();

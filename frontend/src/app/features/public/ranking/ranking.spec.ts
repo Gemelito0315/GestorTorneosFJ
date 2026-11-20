@@ -46,6 +46,21 @@ describe('Ranking (página pública)', () => {
     http.match(() => true).forEach((r) => r.flush(r.request.url === RANKING_URL ? ranking() : []));
   });
 
+  it('filtra por categoría y la muestra junto a la ciudad', async () => {
+    const fixture = render({ categoria: 'SEGUNDA_ASCENSO' });
+    const req = http.expectOne((r) => r.url === RANKING_URL);
+    expect(req.request.params.get('category')).toBe('SEGUNDA_ASCENSO');
+    const r = ranking();
+    r.items[0].player.category = 'SEGUNDA_ASCENSO';
+    req.flush(r);
+    flushFilters();
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.who__sub')?.textContent).toContain('Segunda Ascenso');
+    expect((el.querySelector('select[name=categoria]') as HTMLSelectElement).value).toBe('SEGUNDA_ASCENSO');
+  });
+
   it('lee tipo, torneo, ciudad y página de la URL y los manda a la API', async () => {
     const fixture = render({ tipo: 'serie', torneo: '6', ciudad: 'Bogotá', pagina: '2' });
     const req = http.expectOne((r) => r.url === RANKING_URL);

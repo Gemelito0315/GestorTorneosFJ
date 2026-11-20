@@ -16,6 +16,7 @@ import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import { PrismaService } from '../prisma/prisma.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import type { PhaseSettings } from '../tournaments/engine/build-fixture.js';
+import type { PlayerCategory } from '../tournaments/engine/categories.js';
 import { advantages, targetFor } from '../tournaments/engine/match-result.js';
 import type { Placement } from '../tournaments/engine/placement.js';
 import { dateOnly, toPublicPlayer } from '../tournaments/tournament-views.js';
@@ -71,13 +72,14 @@ interface MarkRow {
   oppId: number;
   oppName: string;
   oppCity: string;
+  oppCategory: PlayerCategory | null;
   oppPhotoKey: string | null;
 }
 
 const MARK_SELECT = Prisma.sql`
   pm."matchId", pm."tournamentId", pm."playerId", pm."caromsFor" AS caroms, pm.innings, pm."highRun", pm."highRunInning",
   pm."playedAt", pm."roundName", ph.name AS "phaseName", t.name AS "tournamentName",
-  o.id AS "oppId", o.name AS "oppName", o.city AS "oppCity", o."photoKey" AS "oppPhotoKey"
+  o.id AS "oppId", o.name AS "oppName", o.city AS "oppCity", o.category AS "oppCategory", o."photoKey" AS "oppPhotoKey"
 `;
 const MARK_JOINS = Prisma.sql`
   JOIN phases ph ON ph.id = pm."phaseId"
@@ -206,6 +208,7 @@ export class StatsService {
       oppId: number;
       oppName: string;
       oppCity: string;
+      oppCategory: PlayerCategory | null;
       oppPhotoKey: string | null;
     }
 
@@ -218,7 +221,7 @@ export class StatsService {
           pm.outcome, pm."outcomeNote", pm.result, pm."withStats",
           pm."caromsFor", pm."caromsAgainst", pm.innings, pm."highRun", pm."highRunInning", pm."tiebreakFor", pm."tiebreakAgainst",
           own."targetPoints" AS "ownTarget", opp."targetPoints" AS "oppTarget",
-          o.id AS "oppId", o.name AS "oppName", o.city AS "oppCity", o."photoKey" AS "oppPhotoKey"
+          o.id AS "oppId", o.name AS "oppName", o.city AS "oppCity", o.category AS "oppCategory", o."photoKey" AS "oppPhotoKey"
         FROM pm
         JOIN phases ph ON ph.id = pm."phaseId"
         JOIN tournaments t ON t.id = pm."tournamentId"
@@ -243,7 +246,7 @@ export class StatsService {
           phaseName: r.phaseName,
           roundName: r.roundName,
           groupName: r.groupName,
-          opponent: toPublicPlayer(this.storage, { id: r.oppId, name: r.oppName, city: r.oppCity, photoKey: r.oppPhotoKey }),
+          opponent: toPublicPlayer(this.storage, { id: r.oppId, name: r.oppName, city: r.oppCity, category: r.oppCategory, photoKey: r.oppPhotoKey }),
           result: r.result,
           ending,
           note: r.outcome !== 'NORMAL' ? r.outcomeNote : null,
@@ -295,7 +298,11 @@ export class StatsService {
     const offset = (page - 1) * limit;
     const rows = playerMatchRows({ tournamentId: query.tournamentId });
     const city = query.city ? normalizeText(query.city) : '';
-    const cityWhere = city ? Prisma.sql`WHERE p."cityNormalized" = ${city}` : Prisma.empty;
+    const filters = [
+      ...(city ? [Prisma.sql`p."cityNormalized" = ${city}`] : []),
+      ...(query.category ? [Prisma.sql`p.category = ${query.category}::"PlayerCategory"`] : []),
+    ];
+    const cityWhere = filters.length ? Prisma.sql`WHERE ${Prisma.join(filters, ' AND ')}` : Prisma.empty;
     const minMatches =
       type === 'PROMEDIO'
         ? query.tournamentId
@@ -308,6 +315,7 @@ export class StatsService {
       pId: number;
       pName: string;
       pCity: string;
+      pCategory: PlayerCategory | null;
       pPhotoKey: string | null;
       caroms: number;
       innings: number;
@@ -346,7 +354,7 @@ export class StatsService {
         WITH pm AS (${rows}), r AS (${ranked})
         SELECT r.*, (RANK() OVER (ORDER BY ${positionOrder}))::int AS position,
           ${type === 'PROMEDIO' ? Prisma.sql`r."playedWithStats" AS matches,` : Prisma.empty}
-          p.id AS "pId", p.name AS "pName", p.city AS "pCity", p."photoKey" AS "pPhotoKey"
+          p.id AS "pId", p.name AS "pName", p.city AS "pCity", p.category AS "pCategory", p."photoKey" AS "pPhotoKey"
         FROM r JOIN players p ON p.id = r."playerId"
         ${cityWhere}
         ORDER BY position, ${tieOrder}, p."nameNormalized", p.id
@@ -360,7 +368,7 @@ export class StatsService {
       items: list.map((r): RankingItemDto => {
         const item: RankingItemDto = {
           position: r.position,
-          player: toPublicPlayer(this.storage, { id: r.pId, name: r.pName, city: r.pCity, photoKey: r.pPhotoKey }),
+          player: toPublicPlayer(this.storage, { id: r.pId, name: r.pName, city: r.pCity, category: r.pCategory, photoKey: r.pPhotoKey }),
           average: average(r.caroms, r.innings),
           caroms: r.caroms,
           innings: r.innings,
@@ -397,7 +405,7 @@ export class StatsService {
       tournament: { id: r.tournamentId, name: r.tournamentName },
       phaseName: r.phaseName,
       roundName: r.roundName,
-      opponent: toPublicPlayer(this.storage, { id: r.oppId, name: r.oppName, city: r.oppCity, photoKey: r.oppPhotoKey }),
+      opponent: toPublicPlayer(this.storage, { id: r.oppId, name: r.oppName, city: r.oppCity, category: r.oppCategory, photoKey: r.oppPhotoKey }),
     };
   }
 }

@@ -1,5 +1,12 @@
 @use 'tokens';
 
+.distances {
+  margin-top: var(--space-4);
+  padding: var(--space-4);
+  h3 { margin: 0 0 var(--space-1); font-size: var(--fs-lg); }
+  p { margin: 0 0 var(--space-3); }
+}
+
 
 .stepper {
   display: flex;

@@ -22,6 +22,13 @@ import {
   groupSizeProblem,
 } from './engine/build-fixture.js';
 import { AUTO_ENTRANTS, type TournamentConfig } from './engine/config.types.js';
+import {
+  type CategoryDistances,
+  DEFAULT_CATEGORY_DISTANCES,
+  PLAYER_CATEGORIES,
+  type PlayerCategory,
+  readCategoryDistances,
+} from './engine/categories.js';
 import { type ConfigIssue, validateConfigForEditing, validateTournamentConfig } from './engine/config-validator.js';
 import { shiftFormatProblem, shiftLabel } from './engine/shifts.js';
 import type { Rng } from './engine/random.js';
@@ -35,6 +42,7 @@ import {
 } from './engine/tournament-policy.js';
 import type {
   AdminTournamentsQueryDto,
+  CategoryDistancesDto,
   CreateTournamentDto,
   EnrollPlayerDto,
   MovePlayerDto,
@@ -116,15 +124,16 @@ export class TournamentsService {
   async findAdmin(id: number) {
     const t = await this.prisma.tournament.findUnique({ where: { id }, include: TOURNAMENT_DETAIL_INCLUDE });
     if (!t) throw this.notFound(id);
-    const [enrollments, counts] = await Promise.all([
+    const [enrollments, counts, playedIds] = await Promise.all([
       this.prisma.tournamentPlayer.findMany({
         where: { tournamentId: id },
         select: {
-          id: true, seed: true, targetPoints: true, createdAt: true, withdrawnAt: true, withdrawReason: true, shiftId: true,
-          player: { select: PUBLIC_PLAYER_SELECT },
+          id: true, seed: true, targetPoints: true, category: true, createdAt: true, withdrawnAt: true, withdrawReason: true,
+          shiftId: true, player: { select: PUBLIC_PLAYER_SELECT },
         },
       }),
       this.matchCounts(id),
+      this.playersWhoPlayed(this.prisma, id),
     ]);
     const autoBracket = autoBracketInfo(
       t.config as unknown as TournamentConfig,
@@ -135,7 +144,8 @@ export class TournamentsService {
       new Set(t.players.filter((p) => p.withdrawnAt !== null).map((p) => p.playerId)),
     );
     const shifts = shiftStatus(t.shifts, t.players);
-    const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts, autoBracket, shifts };
+    const handicap = (t.config as unknown as TournamentConfig).rules.handicap;
+    const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts, autoBracket, shifts, handicap };
     return {
       ...toTournamentDetail(this.storage, t, { includePrivate: true }),
       fixtureGeneratedAt: t.fixtureGeneratedAt,
@@ -148,6 +158,9 @@ export class TournamentsService {
           id: e.id,
           seed: e.seed,
           targetPoints: e.targetPoints,
+          category: e.category,
+          /** Ya jugó (o está jugando) alguna partida en el torneo: su categoría queda fija. */
+          hasPlayed: playedIds.has(e.player.id),
           createdAt: e.createdAt,
           withdrawnAt: e.withdrawnAt,
           withdrawReason: e.withdrawReason,
@@ -161,6 +174,7 @@ export class TournamentsService {
   async create(dto: CreateTournamentDto, user: AuthUser) {
     const config = dto.config as TournamentConfig;
     this.assertConfig(config);
+    if (dto.categoryDistances && !config.rules.handicap) throw this.handicapDisabled();
     this.assertDates(dto.startDate, dto.endDate ?? null);
     this.assertVenues(dto.venues);
     const venue = dto.venue ?? (dto.venues && dto.venues.length ? dto.venues.map((v) => v.name).join(', ') : null);
@@ -173,6 +187,9 @@ export class TournamentsService {
         startDate: toDate(dto.startDate),
         endDate: dto.endDate ? toDate(dto.endDate) : null,
         config: config as unknown as Prisma.InputJsonValue,
+        categoryDistances: config.rules.handicap
+          ? (this.distancesFrom(dto.categoryDistances) as unknown as Prisma.InputJsonValue)
+          : Prisma.DbNull,
         createdById: user.id,
       },
       select: { id: true },
@@ -217,6 +234,11 @@ export class TournamentsService {
       });
       // Cambiar el formato invalida el fixture generado
       if (fixtureDiscarded) await deleteFixture(tx, id);
+      if (dto.config) {
+        const before = (t.config as unknown as TournamentConfig).rules.handicap;
+        const after = (dto.config as TournamentConfig).rules.handicap;
+        if (before !== after) await this.toggleHandicap(tx, id, after, t.categoryDistances);
+      }
     });
     return { ...(await this.findAdmin(id)), fixtureDiscarded };
   }
@@ -411,7 +433,7 @@ export class TournamentsService {
     const t = await this.getOrThrow(id);
     const withShifts = await this.hasShifts(id);
     this.assertPolicy(withShifts ? 'enrollInShift' : 'enroll', t.status);
-    const player = await this.prisma.player.findUnique({ where: { id: dto.playerId }, select: { name: true } });
+    const player = await this.prisma.player.findUnique({ where: { id: dto.playerId }, select: { name: true, category: true } });
     if (!player) {
       throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: `No existe un jugador con id ${dto.playerId}` });
     }
@@ -423,17 +445,39 @@ export class TournamentsService {
       throw new ConflictException({ code: ErrorCode.ALREADY_ENROLLED, message: `${player.name} ya está inscrito en este torneo.` });
     }
     await this.assertSeedFree(id, dto.seed ?? null);
-    this.assertHandicap(t.config as unknown as TournamentConfig, dto.targetPoints ?? null);
-    const data = { tournamentId: id, playerId: dto.playerId, seed: dto.seed ?? null, targetPoints: dto.targetPoints ?? null };
+
+    // Hándicap: la distancia SIEMPRE sale de la categoría y de la tabla del torneo
+    const config = t.config as unknown as TournamentConfig;
+    let category: PlayerCategory | null = null;
+    if (config.rules.handicap) {
+      category = dto.category ?? player.category;
+      if (!category) {
+        throw new BadRequestException({
+          code: ErrorCode.CATEGORY_REQUIRED,
+          message: `Este torneo usa hándicap: elige la categoría de ${player.name}.`,
+        });
+      }
+    } else if (dto.category) {
+      throw this.handicapDisabled();
+    }
+    const targetPoints = category ? readCategoryDistances(t.categoryDistances)[category] : null;
+    const data = { tournamentId: id, playerId: dto.playerId, seed: dto.seed ?? null, category, targetPoints };
+    // Si la ficha no tenía categoría, se le guarda la de la inscripción
+    const fillPlayer = category !== null && player.category === null;
+    const create = async (tx: Prisma.TransactionClient, extra: { shiftId?: number } = {}) => {
+      const enrollment = await tx.tournamentPlayer.create({ data: { ...data, ...extra } });
+      if (fillPlayer) await tx.player.update({ where: { id: dto.playerId }, data: { category } });
+      return enrollment;
+    };
 
     if (withShifts) {
       // Con turnos: solo en un turno sin sortear; el fixture (las fases) sigue sirviendo
       const shiftId = this.requireShift(dto.shiftId);
-      const enrollment = await this.inShiftTx(id, [shiftId], (tx) => tx.tournamentPlayer.create({ data: { ...data, shiftId } }));
+      const enrollment = await this.inShiftTx(id, [shiftId], (tx) => create(tx, { shiftId }));
       return { enrollment, fixtureDiscarded: false };
     }
     this.assertNoShift(dto.shiftId);
-    return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) => tx.tournamentPlayer.create({ data }));
+    return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) => create(tx));
   }
 
   async updateEnrollment(id: number, enrollmentId: number, dto: UpdateEnrollmentDto) {
@@ -442,8 +486,7 @@ export class TournamentsService {
     this.assertPolicy(withShifts ? 'enrollInShift' : 'enroll', t.status);
     const enrollment = await this.getEnrollmentOrThrow(id, enrollmentId);
     if (dto.seed !== undefined) await this.assertSeedFree(id, dto.seed, enrollmentId);
-    if (dto.targetPoints !== undefined) this.assertHandicap(t.config as unknown as TournamentConfig, dto.targetPoints);
-    const data = { seed: dto.seed, targetPoints: dto.targetPoints };
+    const data = { seed: dto.seed };
 
     if (withShifts) {
       // El turno actual y el nuevo deben estar sin sortear (cambiar de turno solo antes del sorteo)
@@ -458,6 +501,54 @@ export class TournamentsService {
     return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) =>
       tx.tournamentPlayer.update({ where: { id: enrollmentId }, data }),
     );
+  }
+
+  /**
+   * Hándicap: cambia la categoría de un inscrito y con ella su distancia. No toca grupos ni fixture.
+   * Bloqueado (409 CATEGORY_LOCKED) si ese jugador ya jugó o está jugando una partida del torneo.
+   */
+  async changeEnrollmentCategory(id: number, enrollmentId: number, category: PlayerCategory) {
+    await this.prisma.$transaction(async (tx) => {
+      await lockTournament(tx, id);
+      const t = await tx.tournament.findUnique({ where: { id }, select: { status: true, config: true, categoryDistances: true } });
+      if (!t) throw this.notFound(id);
+      this.assertPolicy('changeCategory', t.status);
+      if (!(t.config as unknown as TournamentConfig).rules.handicap) throw this.handicapDisabled();
+      const e = await tx.tournamentPlayer.findFirst({
+        where: { id: enrollmentId, tournamentId: id },
+        select: { playerId: true, player: { select: { name: true, category: true } } },
+      });
+      if (!e) throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: 'Esa inscripción no existe en este torneo.' });
+      if ((await this.playersWhoPlayed(tx, id, e.playerId)).size) {
+        throw new ConflictException({
+          code: ErrorCode.CATEGORY_LOCKED,
+          message: `${e.player.name} ya jugó en este torneo: su categoría (y su distancia) ya no se puede cambiar.`,
+        });
+      }
+      const targetPoints = readCategoryDistances(t.categoryDistances)[category];
+      await tx.tournamentPlayer.update({ where: { id: enrollmentId }, data: { category, targetPoints } });
+      if (e.player.category === null) await tx.player.update({ where: { id: e.playerId }, data: { category } });
+    });
+    return this.findAdmin(id);
+  }
+
+  /**
+   * Hándicap (SUPER_ADMIN): cambia la tabla de distancias del torneo y la distancia de cada inscrito
+   * con categoría. Solo hasta que se juegue la primera partida (después: 409 MATCHES_PLAYED).
+   */
+  async setCategoryDistances(id: number, dto: CategoryDistancesDto) {
+    const table = this.distancesFrom(dto);
+    await this.prisma.$transaction(async (tx) => {
+      await lockTournament(tx, id);
+      const t = await tx.tournament.findUnique({ where: { id }, select: { status: true, config: true } });
+      if (!t) throw this.notFound(id);
+      const played = await tx.match.count({ where: { phase: { tournamentId: id }, status: { in: PLAYED } } });
+      this.assertPolicy('editCategoryDistances', t.status, played);
+      if (!(t.config as unknown as TournamentConfig).rules.handicap) throw this.handicapDisabled();
+      await tx.tournament.update({ where: { id }, data: { categoryDistances: table as unknown as Prisma.InputJsonValue } });
+      await this.applyDistances(tx, id, table);
+    });
+    return this.findAdmin(id);
   }
 
   async withdraw(id: number, enrollmentId: number) {
@@ -769,13 +860,64 @@ export class TournamentsService {
     }
   }
 
-  private assertHandicap(config: TournamentConfig, targetPoints: number | null) {
-    if (targetPoints !== null && !config.rules.handicap) {
-      throw new BadRequestException({
-        code: ErrorCode.HANDICAP_DISABLED,
-        message: 'Este torneo no usa hándicap: no se puede asignar una distancia propia.',
+  private handicapDisabled() {
+    return new BadRequestException({
+      code: ErrorCode.HANDICAP_DISABLED,
+      message: 'Este torneo no usa hándicap: no tiene categorías ni tabla de distancias.',
+    });
+  }
+
+  /** Tabla limpia (solo las 6 categorías) a partir del DTO, o la de por defecto. */
+  private distancesFrom(dto: CategoryDistancesDto | undefined): CategoryDistances {
+    if (!dto) return { ...DEFAULT_CATEGORY_DISTANCES };
+    return Object.fromEntries(PLAYER_CATEGORIES.map((c) => [c, dto[c]])) as CategoryDistances;
+  }
+
+  /** Distancia de cada inscrito con categoría = la de la tabla (consultas de a una: estamos en una transacción). */
+  private async applyDistances(tx: Prisma.TransactionClient, tournamentId: number, table: CategoryDistances) {
+    for (const category of PLAYER_CATEGORIES) {
+      await tx.tournamentPlayer.updateMany({ where: { tournamentId, category }, data: { targetPoints: table[category] } });
+    }
+  }
+
+  /**
+   * El formato (solo en BORRADOR) activó o quitó el hándicap. Al activarlo: tabla por defecto y cada
+   * inscrito toma la categoría de su ficha (los que no tienen quedan sin categoría hasta que el ADMIN
+   * la elija). Al quitarlo: sin tabla, sin categorías ni distancias propias.
+   */
+  private async toggleHandicap(tx: Prisma.TransactionClient, tournamentId: number, on: boolean, stored: unknown) {
+    if (!on) {
+      await tx.tournament.update({ where: { id: tournamentId }, data: { categoryDistances: Prisma.DbNull } });
+      await tx.tournamentPlayer.updateMany({ where: { tournamentId }, data: { category: null, targetPoints: null } });
+      return;
+    }
+    const table = readCategoryDistances(stored);
+    await tx.tournament.update({ where: { id: tournamentId }, data: { categoryDistances: table as unknown as Prisma.InputJsonValue } });
+    const rows = await tx.tournamentPlayer.findMany({ where: { tournamentId }, select: { id: true, player: { select: { category: true } } } });
+    for (const row of rows) {
+      const category = row.player.category;
+      await tx.tournamentPlayer.update({
+        where: { id: row.id },
+        data: { category, targetPoints: category ? table[category] : null },
       });
     }
+  }
+
+  /** Jugadores con alguna partida EN_JUEGO o FINALIZADA en el torneo (o solo `playerId`, si se pasa). */
+  private async playersWhoPlayed(db: Prisma.TransactionClient, tournamentId: number, playerId?: number) {
+    const rows = await db.match.findMany({
+      where: {
+        phase: { tournamentId },
+        status: { in: PLAYED },
+        ...(playerId ? { OR: [{ playerAId: playerId }, { playerBId: playerId }] } : {}),
+      },
+      select: { playerAId: true, playerBId: true },
+    });
+    const ids = new Set<number>();
+    for (const r of rows) {
+      for (const pid of [r.playerAId, r.playerBId]) if (pid !== null && (!playerId || pid === playerId)) ids.add(pid);
+    }
+    return ids;
   }
 
   private assertConfig(config: TournamentConfig) {

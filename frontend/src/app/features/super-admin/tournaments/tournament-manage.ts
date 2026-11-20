@@ -27,6 +27,7 @@ import { PhaseView } from '../../tournaments/ui/phase-view';
 import { CoverPicker } from '../../tournaments/ui/cover-picker';
 import { VenuesEditor, namedVenues } from '../../tournaments/ui/venues-editor';
 import { FormatEditor } from './format-editor/format-editor';
+import { CategoryDistancesCard } from './category-distances-card';
 import { ShiftsEditor } from './shifts-editor';
 
 type Tab = 'resumen' | 'datos' | 'formato' | 'fixture';
@@ -42,7 +43,7 @@ interface Confirmation {
 /** Gestión de un torneo (SUPER_ADMIN): estado, datos, formato y fixture. */
 @Component({
   selector: 'app-tournament-manage',
-  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PhaseView, FormatEditor, CoverPicker, VenuesEditor, ShiftsEditor],
+  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PhaseView, FormatEditor, CoverPicker, VenuesEditor, ShiftsEditor, CategoryDistancesCard],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './tournament-manage.html',
   styleUrl: './tournament-manage.scss',

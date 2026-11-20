@@ -178,10 +178,10 @@ npm run serve:ssr:frontend # http://localhost:4000
 
 | Ruta | Acceso |
 |---|---|
-| `/`, `/jugadores`, `/jugadores/:id` | Público (SSR; la búsqueda queda en la URL: `/jugadores?q=jose&ciudad=Bogotá&pagina=2`) |
+| `/`, `/jugadores`, `/jugadores/:id` | Público (SSR; la búsqueda queda en la URL: `/jugadores?q=jose&ciudad=Bogotá&categoria=PRIMERA&pagina=2`) |
 | `/torneos`, `/torneos/:id` | Público (SSR): filtro `?estado=en-curso\|proximos\|finalizados`; pestaña de fase `?fase=2`; cuadro por columnas en computador y por rondas en celular |
 | `/super-admin/torneos`, `/super-admin/torneos/nuevo`, `/super-admin/torneos/:id` | SUPER_ADMIN: listado, asistente de 4 pasos y gestión (estado, datos, formato, fixture y ajuste de grupos) |
-| `/admin/torneos`, `/admin/torneos/:id/inscripciones` | ADMIN y SUPER_ADMIN: inscripciones con siembra y hándicap |
+| `/admin/torneos`, `/admin/torneos/:id/inscripciones` | ADMIN y SUPER_ADMIN: inscripciones con siembra y, con hándicap, categoría (la distancia sale sola) |
 | `/login` | Sin sesión |
 | `/cambiar-contrasena` | Con sesión |
 | `/admin/**` | ADMIN y SUPER_ADMIN |
@@ -231,7 +231,9 @@ Ejemplo "4 grupos de 4, clasifican 2, cuartos, semifinal y final":
 | Visible al público | ❌ | ✅ (Próximos) | ✅ | ✅ |
 | Editar datos generales | ✅ | ✅ | ✅ | ❌ |
 | Editar formato | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
-| Inscribir / retirar / siembra / hándicap (ADMIN+) | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
+| Inscribir / retirar / siembra (ADMIN+) | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
+| Hándicap: cambiar la categoría de un inscrito que no ha jugado (ADMIN+) | ✅ | ✅ | ✅ | ❌ |
+| Hándicap: tabla de distancias (SUPER_ADMIN), hasta la primera partida jugada | ✅ | ✅ | ✅ | ❌ |
 | Con turnos: inscribir / cambiar de turno (ADMIN+), solo en turnos sin sortear | ✅ | ✅ | ✅ | ❌ |
 | Horarios de grupos: crear / editar / eliminar turnos (SUPER_ADMIN) | ✅ | ✅ | ✅ | ❌ |
 | Sortear grupos de un turno (ADMIN+), mientras ninguna partida del turno empezó | ✅ | ✅ | ✅ | ❌ |
@@ -267,7 +269,8 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
   - **Contrasalida** (se configura por fase; por defecto sí en grupos y liga, no en eliminación): si la blanca llega, la amarilla tiene una última entrada para igualar; si iguala es empate. Sin contrasalida la amarilla termina con una entrada menos, por eso las entradas se guardan por jugador y los promedios son exactos. El formulario sugiere las entradas de la amarilla.
   - Si se llega al límite de entradas, gana el de mayor puntaje.
   - En eliminación no hay empate: si terminan igualados se cargan **tiros de desempate**, que no cuentan para los promedios.
-- **Hándicap**: ventaja de cada jugador = (distancia más alta de los dos) − (su distancia). Puntaje = carambolas + ventaja; se muestra así: `12 (+5) = 17`. La ventaja nunca cuenta para las estadísticas.
+- **Hándicap por categoría**: cada jugador tiene su categoría en la ficha (de menor a mayor: Especial, Tercera, Segunda, Segunda Ascenso, Primera, Élite; pública, con filtro en `/jugadores` y en el ranking). En un torneo con hándicap la distancia de cada inscrito **sale siempre de su categoría y de la tabla del torneo** (por defecto 18, 20, 22, 24, 26, 28; el SUPER_ADMIN la ajusta en Gestión → Formato **hasta que se juega la primera partida**). Al inscribir, el ADMIN confirma la categoría (si la ficha no tenía, se le guarda); la categoría de un inscrito se puede cambiar mientras ese jugador no haya jugado.
+- **Ventaja**: ventaja de cada jugador = (distancia más alta de los dos) − (su distancia). Puntaje = carambolas + ventaja; se muestra así: `12 (+5) = 17`. La ventaja nunca cuenta para las estadísticas.
 - **W.O.**: gana el rival y no cuenta para carambolas, entradas ni promedios (sí para puntos).
 - **Retiro con el torneo en curso** (Inscripciones → *Retirar del torneo*, con vista previa de lo que cambia):
   - Sus partidas pendientes de grupos las gana el rival.
@@ -278,13 +281,13 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
 - **Tablas de posiciones**: se calculan al vuelo con los criterios de desempate del formato, en orden. Si un empate sobrevive a todos los criterios, el panel lo avisa y un ADMIN fija el orden (sorteo o partida extra) con una nota. Mientras tanto, los lugares que dependen de ese orden quedan "por definir".
 - Al terminar un grupo o una partida, los lugares "por definir" (`1º Grupo A`, `Ganador P3`, mejores terceros…) se completan solos.
 
-**Datos de prueba grandes** (solo desarrollo): `npm --prefix backend run db:seed:demo-grande` borra los datos de una corrida anterior y crea:
-- 125 jugadores de prueba (12 con cuenta PLAYER; las contraseñas temporales se muestran en la consola);
+**Datos de prueba grandes** (solo desarrollo): `npm --prefix backend run db:seed:demo-grande` borra los torneos de una corrida anterior y crea:
+- 125 jugadores de prueba con categoría (12 con cuenta PLAYER; las contraseñas temporales se muestran en la consola). Si ya existen, **se reutilizan** (pueden estar en torneos creados a mano) y solo se les pone la categoría;
 - **"Abierto de Prueba – Turnos"**: 113 jugadores en 3 turnos y todos los grupos jugados (con empates, un W.O. y un retiro). Cuadro generado y ronda de ajuste a medio jugar, con una partida en juego;
-- **"Copa Hándicap"**: partidas que decide la ventaja;
+- **"Copa Hándicap"**: 16 jugadores de las 6 categorías, con la tabla de distancias por categoría (18–28) y partidas que decide la ventaja;
 - **"Torneo de Prueba – Sorteo"**: en borrador, con turnos sin sortear.
 
-Al final verifica unas 800 condiciones: tablas, estadísticas, hándicap, numeración de grupos y ronda de ajuste. `db:verify:demo-grande` solo verifica. Tarda ~1 minuto y no toca el `dist/` del servidor de desarrollo.
+Al final verifica unas 900 condiciones: tablas, estadísticas, hándicap, numeración de grupos y ronda de ajuste. `db:verify:demo-grande` solo verifica. Tarda ~1 minuto y no toca el `dist/` del servidor de desarrollo.
 
 **Resultados de demostración**: `npm --prefix backend run db:seed:results` carga en la Copa Demo:
 

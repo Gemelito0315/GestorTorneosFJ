@@ -59,7 +59,7 @@
                 <th scope="col">Jugador</th>
                 @if (hasShifts()) { <th scope="col">Turno</th> }
                 <th scope="col" title="Cabeza de serie: 1 = mejor sembrado">Siembra</th>
-                @if (handicap()) { <th scope="col" title="Distancia propia (vacío = la del torneo)">Hándicap</th> }
+                @if (handicap()) { <th scope="col" title="La distancia sale de la categoría y de la tabla del torneo">Categoría · distancia</th> }
                 <th scope="col"><span class="visually-hidden">Acciones</span></th>
               </tr>
             </thead>
@@ -95,10 +95,22 @@
                            [disabled]="!editable(e) || busyId() !== null" (change)="updateField(e, 'seed', $event)" />
                   </td>
                   @if (handicap()) {
-                    <td data-label="Hándicap">
-                      <input class="form-control mini numeric" type="number" min="1" max="200" [placeholder]="'' + t.config.rules.distance"
-                             [attr.aria-label]="'Distancia propia de ' + e.player.name" [value]="e.targetPoints ?? ''"
-                             [disabled]="!editable(e) || busyId() !== null" (change)="updateField(e, 'targetPoints', $event)" />
+                    <td data-label="Categoría">
+                      @if (categoryLock(e); as why) {
+                        <span class="small locked" [title]="why">
+                          @if (e.category) { <app-category-badge [category]="e.category" [distance]="e.targetPoints" /> }
+                          @else { Sin categoría · {{ e.targetPoints ?? t.config.rules.distance }} }
+                          @if (e.hasPlayed) { <app-icon name="lock" [size]="12" /> }
+                        </span>
+                      } @else {
+                        <select class="form-control category-select" [attr.aria-label]="'Categoría de ' + e.player.name"
+                                [disabled]="busyId() !== null" (change)="changeCategory(e, $event)">
+                          @if (!e.category) { <option value="" selected>Elegir categoría…</option> }
+                          @for (c of categories; track c) {
+                            <option [value]="c" [selected]="c === e.category">{{ categoryOption(c) }}</option>
+                          }
+                        </select>
+                      }
                     </td>
                   }
                   <td class="actions-cell">
@@ -151,11 +163,26 @@
           @for (p of candidateList(); track p.id) {
             <li>
               <app-player-avatar [name]="p.name" [photoUrl]="p.photoUrl" [size]="32" [decorative]="true" />
-              <span class="cand__info"><strong>{{ p.name }}</strong><span class="text-muted small">{{ p.city }}</span></span>
+              <span class="cand__info">
+                <strong>{{ p.name }}</strong>
+                <span class="text-muted small">{{ p.city }}</span>
+                @if (handicap() && !enrolledIds().has(p.id)) {
+                  <select class="form-control category-select" [attr.aria-label]="'Categoría con la que se inscribe ' + p.name"
+                          (change)="pickCategory(p, $event)">
+                    @if (!candidateCategory(p)) { <option value="" selected>Categoría…</option> }
+                    @for (c of categories; track c) {
+                      <option [value]="c" [selected]="c === candidateCategory(p)">{{ categoryOption(c) }}</option>
+                    }
+                  </select>
+                } @else {
+                  <app-category-badge [category]="p.category" />
+                }
+              </span>
               @if (enrolledIds().has(p.id)) {
                 <span class="badge badge--success">Inscrito</span>
               } @else {
-                <button type="button" class="btn btn--primary btn--sm" [disabled]="busyId() !== null" (click)="enroll(p)">
+                <button type="button" class="btn btn--primary btn--sm" [disabled]="busyId() !== null || (handicap() && !candidateCategory(p))"
+                        (click)="enroll(p)">
                   <app-icon name="plus" [size]="14" /> Inscribir
                 </button>
               }
@@ -164,6 +191,9 @@
             <li class="text-muted">{{ candidates.isLoading() ? 'Buscando…' : 'Sin resultados.' }}</li>
           }
         </ul>
+        @if (handicap()) {
+          <p class="form-hint">Hándicap: confirma la categoría de cada jugador; su distancia sale de la tabla del torneo. Si su ficha no tenía categoría, se le guarda la elegida.</p>
+        }
         <a class="form-hint" routerLink="/admin/jugadores">¿No está? Regístralo en Jugadores.</a>
       </aside>
     }

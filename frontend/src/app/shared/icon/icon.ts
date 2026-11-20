@@ -44,6 +44,7 @@ const ICONS = {
   'x-circle': 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M15 9l-6 6M9 9l6 6',
   minus: 'M5 12h14',
   clock: 'M12 22a10 10 0 1 0 0-20 10 10 0 0 0 0 20M12 7v5l3 3',
+  lock: 'M5 11h14v10H5zM7 11V7a5 5 0 0 1 10 0v4',
 } as const;
 
 export type IconName = keyof typeof ICONS;

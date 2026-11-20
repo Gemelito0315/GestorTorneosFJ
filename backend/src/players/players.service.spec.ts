@@ -173,13 +173,13 @@ describe('PlayersService', () => {
 
   describe('lo público nunca expone datos de la cuenta', () => {
     it('el select público no incluye user ni email', () => {
-      expect(Object.keys(PUBLIC_PLAYER_SELECT).sort()).toEqual(['city', 'id', 'name', 'photoKey']);
+      expect(Object.keys(PUBLIC_PLAYER_SELECT).sort()).toEqual(['category', 'city', 'id', 'name', 'photoKey']);
     });
 
-    it('findPublic devuelve solo id, nombre, ciudad y foto', async () => {
+    it('findPublic devuelve solo id, nombre, ciudad, categoría y foto', async () => {
       prisma.player.findUnique.mockResolvedValue({ id: 1, name: 'José', city: 'Bogotá', photoKey: null });
       const player = await service.findPublic(1);
-      expect(Object.keys(player).sort()).toEqual(['city', 'id', 'name', 'photoUrl']);
+      expect(Object.keys(player).sort()).toEqual(['category', 'city', 'id', 'name', 'photoUrl']);
       expect(prisma.player.findUnique).toHaveBeenCalledWith({ where: { id: 1 }, select: PUBLIC_PLAYER_SELECT });
     });
   });
@@ -202,6 +202,10 @@ describe('PlayersService', () => {
     it('filtra por jugadores con o sin cuenta', () => {
       expect(buildPlayerWhere({ hasAccount: true })).toEqual({ AND: [{ user: { isNot: null } }] });
       expect(buildPlayerWhere({ hasAccount: false })).toEqual({ AND: [{ user: { is: null } }] });
+    });
+
+    it('filtra por categoría', () => {
+      expect(buildPlayerWhere({ category: 'PRIMERA' })).toEqual({ AND: [{ category: 'PRIMERA' }] });
     });
   });
 

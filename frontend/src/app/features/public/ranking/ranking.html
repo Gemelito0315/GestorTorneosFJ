@@ -1,7 +1,7 @@
 <div class="container">
   <header>
     <h1 class="page-title">Ranking</h1>
-    <p class="page-subtitle">Los mejores números de los torneos. Sin W.O., retiros, ventaja de hándicap ni tiros de desempate.</p>
+    <p class="page-subtitle">Los mejores números de los torneos. Sin W.O., retiros, ventaja de hándicap ni tiros de desempate. La categoría es la actual de cada jugador.</p>
   </header>
 
   <nav class="tabs segmented" aria-label="Tipo de ranking">
@@ -39,6 +39,15 @@
         }
       </select>
     </label>
+    <label class="filters__field">
+      <span class="form-label">Categoría</span>
+      <select class="form-control" name="categoria" (change)="onFilter($event)">
+        <option value="" [selected]="!category()">Todas las categorías</option>
+        @for (c of categories; track c) {
+          <option [value]="c" [selected]="c === category()">{{ categoryLabels[c] }}</option>
+        }
+      </select>
+    </label>
     <!-- Con JavaScript filtra al cambiar; el botón sirve sin JavaScript (no usar <noscript>: rompe la hidratación) -->
     <button type="submit" class="btn btn--secondary">Filtrar</button>
   </form>
@@ -69,7 +78,7 @@
                 <strong>{{ i.player.name }}</strong>
                 <span class="text-muted who__sub">
                   @switch (r.type) {
-                    @case ('PROMEDIO') { {{ i.player.city }} · {{ i.matches }} partidas }
+                    @case ('PROMEDIO') { {{ i.player.city }}@if (i.player.category; as c) { · {{ categoryLabels[c] }}} · {{ i.matches }} partidas }
                     @default { vs {{ i.match?.opponent?.name }} · {{ i.match?.tournament?.name }} }
                   }
                 </span>

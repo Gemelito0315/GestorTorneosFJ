@@ -1,7 +1,7 @@
 <div class="container">
   <header class="intro">
     <h1 class="page-title">Jugadores</h1>
-    <p class="page-subtitle">Busca por nombre o filtra por ciudad. No importan las tildes ni las mayúsculas.</p>
+    <p class="page-subtitle">Busca por nombre o filtra por ciudad y categoría. No importan las tildes ni las mayúsculas.</p>
   </header>
 
   <form class="search card" role="search" method="get" action="/jugadores" (submit)="onSubmit($event)">
@@ -28,6 +28,15 @@
         }
       </select>
     </label>
+    <label class="search__city">
+      <span class="visually-hidden">Categoría</span>
+      <select class="form-control" name="categoria" (change)="onCategory($event)">
+        <option value="" [selected]="!category()">Todas las categorías</option>
+        @for (c of categories; track c) {
+          <option [value]="c" [selected]="c === category()">{{ categoryLabels[c] }}</option>
+        }
+      </select>
+    </label>
     <button type="submit" class="btn btn--primary">Buscar</button>
   </form>
 
@@ -37,6 +46,7 @@
     <div class="summary" aria-live="polite">
       <span class="text-muted numeric">
         {{ result.total }} {{ result.total === 1 ? 'jugador' : 'jugadores' }}
+        @if (category(); as c) { de <strong>{{ categoryLabels[c] }}</strong> }
         @if (ciudad()) { en <strong>{{ ciudad() }}</strong> }
         @if (q()) { para “<strong>{{ q() }}</strong>” }
       </span>
@@ -59,6 +69,7 @@
               <span class="player-card__info">
                 <strong class="player-card__name">{{ p.name }}</strong>
                 <span class="player-card__city"><app-icon name="map-pin" [size]="14" /> {{ p.city }}</span>
+                <app-category-badge [category]="p.category" />
               </span>
             </a>
           </li>

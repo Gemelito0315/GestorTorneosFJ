@@ -10,6 +10,11 @@
           <a class="profile__city" [routerLink]="['/jugadores']" [queryParams]="{ ciudad: p.city }">
             <app-icon name="map-pin" [size]="16" /> {{ p.city }}
           </a>
+          @if (p.category; as c) {
+            <a class="profile__category" [routerLink]="['/jugadores']" [queryParams]="{ categoria: c }" title="Ver jugadores de esta categoría">
+              <app-category-badge [category]="c" />
+            </a>
+          }
           <div class="profile__actions">
             <a class="btn btn--secondary btn--sm" [routerLink]="['/jugadores', p.id, 'comparar']">
               <app-icon name="users" [size]="16" /> Comparar con…

@@ -7,6 +7,7 @@ import {
   HttpStatus,
   Patch,
   Post,
+  Put,
   Query,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
@@ -15,6 +16,8 @@ import { CurrentUser, Public, Roles } from '../auth/decorators/auth.decorators.j
 import { IdParam } from '../common/pipes/id-param.js';
 import { Role } from '../generated/prisma/client.js';
 import {
+  CategoryDistancesDto,
+  ChangeEnrollmentCategoryDto,
   ChangeStatusDto,
   CreateTournamentDto,
   EnrollPlayerDto,
@@ -137,12 +140,25 @@ export class TournamentsController {
     return this.tournaments.swapPlayers(id, dto);
   }
 
-  // ─────────────── Inscripciones (ADMIN y SUPER_ADMIN, solo BORRADOR) ───────────────
+  @ApiBearerAuth()
+  @Roles(Role.SUPER_ADMIN)
+  @Put(':id/category-distances')
+  @ApiOperation({
+    summary: 'Hándicap: tabla de distancias por categoría (SUPER_ADMIN)',
+    description:
+      'Recalcula la distancia de cada inscrito con categoría. Solo hasta que se juegue la primera partida del torneo ' +
+      '(después: 409 MATCHES_PLAYED).',
+  })
+  setCategoryDistances(@IdParam() id: number, @Body() dto: CategoryDistancesDto) {
+    return this.tournaments.setCategoryDistances(id, dto);
+  }
+
+  // ─────────────── Inscripciones (ADMIN y SUPER_ADMIN) ───────────────
 
   @ApiBearerAuth()
   @Roles(Role.ADMIN)
   @Post(':id/players')
-  @ApiOperation({ summary: 'Inscribir jugador (con siembra y hándicap opcionales)' })
+  @ApiOperation({ summary: 'Inscribir jugador (siembra opcional; con hándicap, la categoría define su distancia)' })
   enroll(@IdParam() id: number, @Body() dto: EnrollPlayerDto) {
     return this.tournaments.enroll(id, dto);
   }
@@ -150,9 +166,24 @@ export class TournamentsController {
   @ApiBearerAuth()
   @Roles(Role.ADMIN)
   @Patch(':id/players/:enrollmentId')
-  @ApiOperation({ summary: 'Cambiar siembra / hándicap de una inscripción' })
+  @ApiOperation({ summary: 'Cambiar siembra / turno de una inscripción' })
   updateEnrollment(@IdParam() id: number, @IdParam('enrollmentId') enrollmentId: number, @Body() dto: UpdateEnrollmentDto) {
     return this.tournaments.updateEnrollment(id, enrollmentId, dto);
+  }
+
+  @ApiBearerAuth()
+  @Roles(Role.ADMIN)
+  @Patch(':id/players/:enrollmentId/category')
+  @ApiOperation({
+    summary: 'Hándicap: cambiar la categoría de un inscrito (y con ella su distancia)',
+    description: 'Solo si ese jugador todavía no jugó ninguna partida del torneo (si no: 409 CATEGORY_LOCKED).',
+  })
+  changeCategory(
+    @IdParam() id: number,
+    @IdParam('enrollmentId') enrollmentId: number,
+    @Body() dto: ChangeEnrollmentCategoryDto,
+  ) {
+    return this.tournaments.changeEnrollmentCategory(id, enrollmentId, dto.category);
   }
 
   @ApiBearerAuth()

@@ -17,7 +17,7 @@ describe('PlayersSearch (búsqueda pública)', () => {
   let http: HttpTestingController;
   let router: Router;
 
-  async function render(query: { q?: string; ciudad?: string; pagina?: string } = {}) {
+  async function render(query: { q?: string; ciudad?: string; categoria?: string; pagina?: string } = {}) {
     TestBed.configureTestingModule({
       providers: [provideRouter([]), provideHttpClient(), provideHttpClientTesting()],
     });
@@ -91,6 +91,34 @@ describe('PlayersSearch (búsqueda pública)', () => {
       queryParamsHandling: 'merge',
       replaceUrl: false,
     });
+  });
+
+  it('filtra por categoría (de la URL) y muestra la categoría de cada jugador', async () => {
+    const fixture = await render({ categoria: 'primera' });
+    const req = http.expectOne((r) => r.url === PLAYERS_URL);
+    expect(req.request.params.get('category')).toBe('PRIMERA');
+    req.flush({ ...page([]), items: [{ id: 4, name: 'Ana Ruiz', city: 'Cali', category: 'PRIMERA', photoUrl: null }], total: 1 });
+    http.expectOne(`${PLAYERS_URL}/cities`).flush([]);
+    await fixture.whenStable();
+    fixture.detectChanges();
+    const el = fixture.nativeElement as HTMLElement;
+    expect(el.querySelector('.player-card .badge')?.textContent).toContain('Primera');
+    expect(el.querySelector('.summary')?.textContent).toContain('de Primera');
+
+    const navigate = vi.spyOn(router, 'navigate').mockResolvedValue(true);
+    const select = el.querySelector('select[name=categoria]') as HTMLSelectElement;
+    select.value = 'ELITE';
+    select.dispatchEvent(new Event('change'));
+    expect(navigate).toHaveBeenCalledWith(['/jugadores'], {
+      queryParams: { categoria: 'ELITE', pagina: null },
+      queryParamsHandling: 'merge',
+      replaceUrl: false,
+    });
+  });
+
+  it('ignora una categoría que no existe', async () => {
+    await render({ categoria: 'cuarta' });
+    expect(http.expectOne((r) => r.url === PLAYERS_URL).request.params.has('category')).toBe(false);
   });
 
   it('muestra un mensaje cuando no hay resultados', async () => {

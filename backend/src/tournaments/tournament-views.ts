@@ -5,6 +5,7 @@
 import type { Prisma } from '../generated/prisma/client.js';
 import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import type { StorageService } from '../storage/storage.service.js';
+import { type PlayerCategory, readCategoryDistances } from './engine/categories.js';
 import { type AdjustmentRound, adjustmentRound } from './engine/bracket.js';
 import { compareShifts, shiftTables, tableWarning } from './engine/shifts.js';
 import { type PhaseSettings, countQualifiers } from './engine/build-fixture.js';
@@ -76,6 +77,7 @@ export interface PublicPlayerView {
   id: number;
   name: string;
   city: string;
+  category: PlayerCategory | null;
   photoUrl: string | null;
 }
 
@@ -254,7 +256,7 @@ export function formatSummary(
 }
 
 export function toPublicPlayer(storage: StorageService, p: PlayerRow): PublicPlayerView {
-  return { id: p.id, name: p.name, city: p.city, photoUrl: p.photoKey ? storage.publicUrl(p.photoKey) : null };
+  return { id: p.id, name: p.name, city: p.city, category: p.category, photoUrl: p.photoKey ? storage.publicUrl(p.photoKey) : null };
 }
 
 interface MatchContext {
@@ -372,6 +374,8 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
     playerCount: t._count.players,
     formatSummary: formatSummary(config, t._count.players, t.phases),
     config,
+    /** Hándicap: distancia de cada categoría en este torneo (null = sin hándicap). */
+    categoryDistances: config.rules.handicap ? readCategoryDistances(t.categoryDistances) : null,
     hasFixture: t.fixtureGeneratedAt !== null,
     /** Empates que ningún criterio separó: un ADMIN debe fijar el orden (sorteo / partida extra). */
     unresolvedTies: st.unresolvedTies.map((tie) => ({
@@ -419,6 +423,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
               id: row.playerId,
               name: nameOf.get(row.playerId) ?? '',
               city: '',
+              category: null,
               photoUrl: null,
             },
           }))
@@ -464,7 +469,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
               }
               return {
                 ...row,
-                player: playerViews.get(row.playerId) ?? { id: row.playerId, name: nameOf.get(row.playerId) ?? '', city: '', photoUrl: null },
+                player: playerViews.get(row.playerId) ?? { id: row.playerId, name: nameOf.get(row.playerId) ?? '', city: '', category: null, photoUrl: null },
                 qualification: mark,
                 qualificationConfirmed: confirmed,
                 observation: observation(row.playerId, g.id),
@@ -584,11 +589,14 @@ export function allowedActions(
     pendingMatches: number;
     autoBracket?: AutoBracketInfo | null;
     shifts?: ShiftStatus | null;
+    /** El torneo usa hándicap (tabla de distancias y categorías). */
+    handicap?: boolean;
   },
 ) {
   const actions: TournamentAction[] = [
     'editInfo', 'editConfig', 'enroll', 'enrollInShift', 'generateFixture', 'discardFixture', 'generateBracket',
     'moveGroupPlayers', 'delete', 'scheduleMatches', 'enterResults', 'retirePlayers', 'manageShifts', 'drawShift',
+    'editCategoryDistances', 'changeCategory',
   ];
   const result = Object.fromEntries(
     actions.map((a) => [
@@ -598,6 +606,10 @@ export function allowedActions(
     ]),
   ) as Record<TournamentAction, boolean>;
   if (!ctx.hasFixture) result.discardFixture = false;
+  if (!ctx.handicap) {
+    result.editCategoryDistances = false;
+    result.changeCategory = false;
+  }
   if (!ctx.hasFixture || !ctx.autoBracket || ctx.autoBracket.qualifiers < 2) result.generateBracket = false;
   if (ctx.shifts?.count) {
     // Con turnos se inscribe en turnos sin sortear (también PROGRAMADO/EN_CURSO) y los grupos salen del sorteo

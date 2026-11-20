@@ -17,19 +17,20 @@ import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
 import { Pagination } from '../../../shared/pagination/pagination';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
+import { CATEGORY_LABELS, CategoryBadge, PLAYER_CATEGORIES, isPlayerCategory } from '../../../shared/player-category/player-category';
 import { PLAYERS_URL, filtersToParams } from '../../players/players-api';
 
 const PAGE_SIZE = 12;
 
 /**
  * Buscador público de jugadores (SSR).
- * La búsqueda vive en la URL: /jugadores?q=jose&ciudad=Bogotá&pagina=2
+ * La búsqueda vive en la URL: /jugadores?q=jose&ciudad=Bogotá&categoria=PRIMERA&pagina=2
  * → se puede compartir el enlace y funcionan atrás/adelante.
  * El formulario funciona incluso sin JavaScript (GET a /jugadores).
  */
 @Component({
   selector: 'app-players-search',
-  imports: [RouterLink, Alert, Icon, Pagination, PlayerAvatar],
+  imports: [RouterLink, Alert, Icon, Pagination, PlayerAvatar, CategoryBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './players-search.html',
   styleUrl: './players-search.scss',
@@ -41,7 +42,16 @@ export class PlayersSearch {
   // Query params → inputs (withComponentInputBinding)
   readonly q = input<string>();
   readonly ciudad = input<string>();
+  readonly categoria = input<string>();
   readonly pagina = input<string>();
+
+  protected readonly categories = PLAYER_CATEGORIES;
+  protected readonly categoryLabels = CATEGORY_LABELS;
+  /** Categoría válida de la URL (lo demás se ignora). */
+  protected readonly category = computed(() => {
+    const value = this.categoria()?.toUpperCase();
+    return isPlayerCategory(value) ? value : null;
+  });
 
   protected readonly page = computed(() => Math.max(1, Number.parseInt(this.pagina() ?? '', 10) || 1));
   /** Texto del buscador: sigue a la URL, pero se puede escribir libremente. */
@@ -49,7 +59,13 @@ export class PlayersSearch {
 
   protected readonly results = httpResource<Page<PublicPlayer>>(() => ({
     url: PLAYERS_URL,
-    params: filtersToParams({ search: this.q(), city: this.ciudad(), page: this.page(), limit: PAGE_SIZE }),
+    params: filtersToParams({
+      search: this.q(),
+      city: this.ciudad(),
+      category: this.category() ?? '',
+      page: this.page(),
+      limit: PAGE_SIZE,
+    }),
   }));
   protected readonly lastResults = linkedSignal<Page<PublicPlayer> | undefined, Page<PublicPlayer> | undefined>({
     source: () => (this.results.hasValue() ? this.results.value() : undefined),
@@ -59,7 +75,7 @@ export class PlayersSearch {
 
   private readonly citiesResource = httpResource<City[]>(() => `${PLAYERS_URL}/cities`);
   protected readonly cities = computed(() => (this.citiesResource.hasValue() ? this.citiesResource.value() : []));
-  protected readonly hasFilters = computed(() => !!this.q() || !!this.ciudad());
+  protected readonly hasFilters = computed(() => !!this.q() || !!this.ciudad() || !!this.category());
 
   private typingTimer: ReturnType<typeof setTimeout> | undefined;
 
@@ -69,12 +85,14 @@ export class PlayersSearch {
     effect(() => {
       const city = this.ciudad();
       const q = this.q();
-      const title = city ? `Jugadores de ${city}` : 'Jugadores';
+      const category = this.category();
+      const base = category ? `Jugadores de ${CATEGORY_LABELS[category]}` : 'Jugadores';
+      const title = city ? `${base} · ${city}` : base;
       this.seo.set({
         title: q ? `“${q}” · ${title}` : title,
         description: city
           ? `Jugadores de billar a tres bandas de ${city}: perfiles, estadísticas e historial.`
-          : 'Busca jugadores de billar a tres bandas por nombre o ciudad y consulta su perfil, estadísticas e historial.',
+          : 'Busca jugadores de billar a tres bandas por nombre, ciudad o categoría y consulta su perfil, estadísticas e historial.',
       });
     });
   }
@@ -98,10 +116,15 @@ export class PlayersSearch {
     this.navigate({ ciudad: city || null, pagina: null });
   }
 
+  protected onCategory(event: Event) {
+    const category = (event.target as HTMLSelectElement).value;
+    this.navigate({ categoria: category || null, pagina: null });
+  }
+
   protected clear() {
     clearTimeout(this.typingTimer);
     this.searchText.set('');
-    this.navigate({ q: null, ciudad: null, pagina: null });
+    this.navigate({ q: null, ciudad: null, categoria: null, pagina: null });
   }
 
   private navigate(params: Record<string, string | null>, replaceUrl = false) {

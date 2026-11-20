@@ -17,6 +17,7 @@ import type { TournamentDetail } from '../../../core/api/api.types';
 import { SeoService } from '../../../core/seo/seo.service';
 import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
+import { CATEGORY_LABELS, PLAYER_CATEGORIES } from '../../../shared/player-category/player-category';
 import { STATUS_BADGE, STATUS_LABELS, formatDateRange } from '../../tournaments/tournament-labels';
 import { TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
 import { MatchCard } from '../../tournaments/ui/match-card';
@@ -73,6 +74,12 @@ const LIVE_REFRESH_MS = 60_000;
               @if (t.config.rules.inningsLimit) { · máx. {{ t.config.rules.inningsLimit }} entradas }
               @if (t.config.rules.handicap) { · con hándicap }
             </p>
+            @if (t.categoryDistances; as dist) {
+              <p class="hero__rules text-muted">
+                Distancias por categoría:
+                @for (c of categories; track c; let last = $last) { {{ categoryLabels[c] }} {{ dist[c] }}@if (!last) { · } }
+              </p>
+            }
           </div>
         </header>
 
@@ -188,6 +195,8 @@ const LIVE_REFRESH_MS = 60_000;
   `,
 })
 export class TournamentDetailPage {
+  protected readonly categories = PLAYER_CATEGORIES;
+  protected readonly categoryLabels = CATEGORY_LABELS;
   private readonly seo = inject(SeoService);
   private readonly responseInit = inject(RESPONSE_INIT, { optional: true });
 

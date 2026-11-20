@@ -12,7 +12,7 @@ import {
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { toFriendlyError } from '../../../core/api/api-error';
-import type { AdminPlayer, AdminTournamentDetail, Enrollment, Page, RetirementPreview } from '../../../core/api/api.types';
+import type { AdminPlayer, AdminTournamentDetail, Enrollment, Page, PlayerCategory, RetirementPreview } from '../../../core/api/api.types';
 import { AuthService } from '../../../core/auth/auth.service';
 import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
@@ -21,6 +21,13 @@ import { Modal } from '../../../shared/modal/modal';
 import { MatchesApi } from '../../matches/matches-api';
 import { formatDateTime } from '../../matches/match-format';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
+import {
+  CATEGORY_LABELS,
+  CategoryBadge,
+  DEFAULT_CATEGORY_DISTANCES,
+  PLAYER_CATEGORIES,
+  isPlayerCategory,
+} from '../../../shared/player-category/player-category';
 import { filtersToParams } from '../../players/players-api';
 import { STATUS_BADGE, STATUS_LABELS, formatDateRange } from '../../tournaments/tournament-labels';
 import { ADMIN_TOURNAMENTS_URL, type EnrollmentChange, TournamentsApi } from '../../tournaments/tournaments-api';
@@ -28,14 +35,16 @@ import { ShiftDrawPanel } from './shift-draw-panel';
 
 /**
  * Inscripciones de un torneo (ADMIN y SUPER_ADMIN): buscar jugadores, inscribir,
- * siembra (cabeza de serie), hándicap y retirar. Solo con el torneo en BORRADOR.
+ * siembra (cabeza de serie) y retirar. Solo con el torneo en BORRADOR.
+ * Con hándicap: cada inscrito tiene su categoría y su distancia sale de la tabla del torneo (la categoría
+ * se elige o confirma al inscribir y se puede cambiar mientras ese jugador no haya jugado).
  * Con el torneo EN CURSO: retirar a un jugador (sus partidas pendientes las gana el rival).
  * Con turnos: cada inscrito tiene su turno, se inscribe también PROGRAMADO/EN CURSO en turnos sin
  * sortear, y cada turno se sortea aquí (ShiftDrawPanel).
  */
 @Component({
   selector: 'app-enrollments-page',
-  imports: [RouterLink, Alert, Icon, Modal, PlayerAvatar, ShiftDrawPanel],
+  imports: [RouterLink, Alert, Icon, Modal, PlayerAvatar, ShiftDrawPanel, CategoryBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './enrollments-page.html',
   styleUrl: './enrollments-page.scss',
@@ -62,6 +71,23 @@ export class EnrollmentsPage {
   protected readonly retirePreview = signal<RetirementPreview | null>(null);
   protected readonly retireReason = signal('');
   protected readonly handicap = computed(() => this.t()?.config.rules.handicap ?? false);
+
+  // ── Hándicap por categoría ──
+  protected readonly categories = PLAYER_CATEGORIES;
+  protected readonly distances = computed(() => this.t()?.categoryDistances ?? DEFAULT_CATEGORY_DISTANCES);
+  protected readonly canChangeCategory = computed(() => this.t()?.allowedActions.changeCategory ?? false);
+  /** Categoría elegida para inscribir a cada candidato (por defecto, la de su ficha). */
+  private readonly pickedCategory = signal<Record<number, PlayerCategory>>({});
+  protected categoryOption(c: PlayerCategory) {
+    return `${CATEGORY_LABELS[c]} · ${this.distances()[c]}`;
+  }
+  protected candidateCategory(p: AdminPlayer): PlayerCategory | null {
+    return this.pickedCategory()[p.id] ?? p.category ?? null;
+  }
+  protected pickCategory(p: AdminPlayer, event: Event) {
+    const value = (event.target as HTMLSelectElement).value;
+    if (isPlayerCategory(value)) this.pickedCategory.update((m) => ({ ...m, [p.id]: value }));
+  }
   protected readonly enrolledIds = computed(() => new Set(this.t()?.enrollments.map((e) => e.player.id) ?? []));
 
   // ── Turnos ──
@@ -136,10 +162,36 @@ export class EnrollmentsPage {
       this.toast.error('Elige el turno en el que vas a inscribir.');
       return;
     }
+    const category = this.handicap() ? this.candidateCategory(player) : null;
+    if (this.handicap() && !category) {
+      this.toast.error(`Elige la categoría de ${player.name}: con hándicap define su distancia.`);
+      return;
+    }
+    const where = shiftId ? ` en el turno del ${this.shiftLabel(shiftId)}` : '';
+    const how = category ? ` (${this.categoryOption(category)})` : '';
     return this.mutate(
       player.id,
-      () => this.api.enroll(this.t()!.id, player.id, shiftId ? { shiftId } : {}),
-      shiftId ? `${player.name} inscrito en el turno del ${this.shiftLabel(shiftId)}.` : `${player.name} inscrito.`,
+      () => this.api.enroll(this.t()!.id, player.id, { ...(shiftId ? { shiftId } : {}), ...(category ? { category } : {}) }),
+      `${player.name} inscrito${where}${how}.`,
+    );
+  }
+
+  /** Por qué no se puede cambiar la categoría de un inscrito (null = sí se puede). */
+  protected categoryLock(e: Enrollment): string | null {
+    if (e.hasPlayed) return 'Ya jugó en este torneo: su categoría queda fija.';
+    if (!this.canChangeCategory()) return 'El torneo ya terminó.';
+    return null;
+  }
+
+  protected changeCategory(e: Enrollment, event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const category = select.value;
+    if (!isPlayerCategory(category) || category === e.category) return;
+    void this.mutate(
+      e.player.id,
+      () => this.api.changeCategory(this.t()!.id, e.id, category),
+      `${e.player.name}: ${this.categoryOption(category)}.`,
+      () => (select.value = e.category ?? ''),
     );
   }
 
@@ -178,7 +230,7 @@ export class EnrollmentsPage {
     }
   }
 
-  protected updateField(e: Enrollment, field: 'seed' | 'targetPoints', event: Event) {
+  protected updateField(e: Enrollment, field: 'seed', event: Event) {
     const input = event.target as HTMLInputElement;
     const raw = input.value.trim();
     const value = raw === '' ? null : Math.trunc(Number(raw));
@@ -191,16 +243,14 @@ export class EnrollmentsPage {
     void this.mutate(
       e.player.id,
       () => this.api.updateEnrollment(this.t()!.id, e.id, { [field]: value }),
-      field === 'seed'
-        ? value ? `${e.player.name}: cabeza de serie ${value}.` : `${e.player.name} ya no es cabeza de serie.`
-        : value ? `${e.player.name}: distancia propia ${value}.` : `${e.player.name} usa la distancia del torneo.`,
+      value ? `${e.player.name}: cabeza de serie ${value}.` : `${e.player.name} ya no es cabeza de serie.`,
       () => (input.value = String(e[field] ?? '')), // si falla (p. ej. siembra repetida), se revierte
     );
   }
 
   private async mutate(
     playerId: number,
-    action: () => Promise<EnrollmentChange>,
+    action: () => Promise<Pick<EnrollmentChange, 'fixtureDiscarded'> | AdminTournamentDetail>,
     success: string,
     onError?: () => void,
   ) {

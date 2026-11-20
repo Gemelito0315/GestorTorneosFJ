@@ -48,7 +48,7 @@ npm run db:seed             # idempotent SUPER_ADMIN seed (never overwrites an e
 npm run db:seed:demo        # 6 demo players (3 with accounts, temp passwords printed once); refuses NODE_ENV=production
 npm run db:seed:tournaments # 16 demo players + 2 demo tournaments (groups+KO EN_CURSO, 6-player KO PROGRAMADO); idempotent
 npm run db:seed:results     # Copa Demo: all group results + quarters, semifinal P5 EN_JUEGO (same operations as the API); idempotent
-npm run db:seed:demo-grande  # DEV ONLY: deletes its previous data, creates 125 players + 3 tournaments (A: 113 players / 3 shifts / adjustment round half played; B: handicap; C: BORRADOR shifts to draw) and verifies them (~800 asserts, exit 1 on failure)
+npm run db:seed:demo-grande  # DEV ONLY: deletes its previous tournaments, creates (or REUSES, never deletes) 125 players with categories + 3 tournaments (A: 113 players / 3 shifts / adjustment round half played; B: handicap by category; C: BORRADOR shifts to draw) and verifies them (~900 asserts, exit 1 on failure)
 npm run db:verify:demo-grande  # only the verification part
 npm run db:backfill-placements  # runs syncTournament on every tournament with a fixture to fill TournamentPlayer.placement; idempotent, safe in production
 npm run db:deploy           # prisma migrate deploy
@@ -182,6 +182,14 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
     `allowedActions.moveGroupPlayers` = `drawShift` when there are shifts. Each `ShiftView` has `started`, and the manage page only offers groups of unstarted shifts. `startedShifts()` and `renumberGroupPhaseMatches()` live in `fixture-writer.ts`, shared with `ShiftsService`.
   - Views: the detail (public and panel) has `shifts` (`shiftViews()`: playerCount, groupRange, tableCount, tableWarning), and each group has `shiftId`, `number` and `table` (`{ venueName, tableNumber, turn, after }`). The panel adds `shiftStatus` (`count`, `pendingShifts`, `unassigned`).
   - Frontend: `ShiftsEditor` (manage page → Fixture tab), `ShiftDrawPanel` (enrollments page), the shift column/filter/select on the enrollments page, and `PhaseView [shifts]` (one section per shift titled with `formatShiftTitle()`, rounds prefixed with the shift, shift filter). `GroupCard` shows "Mesa N · Sede" and "Después del Grupo X".
+- **Categories and handicap** (block B; `engine/categories.ts`, mirrored in `frontend/src/app/shared/player-category/player-category.ts`), decided by the owner:
+  - `PlayerCategory` enum, lowest to highest: `ESPECIAL, TERCERA, SEGUNDA, SEGUNDA_ASCENSO, PRIMERA, ELITE`. `Player.category` is **public** (in `PUBLIC_PLAYER_SELECT`), editable by ADMIN in the player form, and filters `/players?category=`, `/admin/players` and `/stats/ranking?category=` (the player's current category).
+  - `Tournament.categoryDistances` (Json, null without handicap): default `DEFAULT_CATEGORY_DISTANCES` 18/20/22/24/26/28. Read it with `readCategoryDistances()`. The detail returns `categoryDistances`.
+  - `TournamentPlayer.category` = category used to enroll; `targetPoints = table[category]`. With handicap, enrolling requires a category (`dto.category` ?? the player's; 400 `CATEGORY_REQUIRED`); if the player had none, it is saved on the player too. Without handicap a category is rejected (400 `HANDICAP_DISABLED`). `targetPoints` is no longer accepted by the enrollment DTOs.
+  - `PUT /tournaments/:id/category-distances` (SUPER_ADMIN, policy `editCategoryDistances`): recomputes every enrollment with a category. Blocked once **any** match of the tournament is EN_JUEGO/FINALIZADA (409 `MATCHES_PLAYED`, own message in `PLAYED_MESSAGE`).
+  - `PATCH /tournaments/:id/players/:enrollmentId/category` (ADMIN+, policy `changeCategory`): blocked (409 `CATEGORY_LOCKED`) if that player has an EN_JUEGO/FINALIZADA match in the tournament. Enrollments carry `hasPlayed`. Neither endpoint touches groups or the fixture.
+  - Turning handicap on in the format (BORRADOR) sets the default table and gives each enrollment its player's category; turning it off clears table, categories and `targetPoints` (`toggleHandicap`). Old handicap enrollments without category keep their stored `targetPoints`.
+  - Frontend: `CategoryBadge`, `CategoryDistancesEditor` (wizard step 3 and `CategoryDistancesCard` in manage → Formato), category select per enrollment and per candidate on the enrollments page.
 - **Chaining phases (future, e.g. groups → second group round → knockout):** the engine passes entrants between phases as `SlotSource` refs, so the design already allows it. Steps:
   1. Add `'GRUPOS'` to `ALLOWED_NEXT_PHASE.GRUPOS`.
   2. Make `buildRoundRobinPhase` accept qualifier refs instead of players. Distribute them with `groupCrossLines`/snake over ref ranks.
@@ -193,7 +201,7 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 ### Matches & results (`src/matches/` + `tournaments/engine/`)
 
 - **Handicap rule (defined by the owner; do not change it without asking):**
-  - Each player's distance is their own `TournamentPlayer.targetPoints` when the phase has `rules.handicap`, otherwise the phase `distance`.
+  - Each player's distance is their own `TournamentPlayer.targetPoints` when the phase has `rules.handicap`, otherwise the phase `distance`. With handicap, `targetPoints` is **always** `categoryDistances[category]` (block B, see "Categories" below); it is never typed by hand.
   - **Advantage** of each player = (the higher distance of the two in that match) − (their own distance). Example: A plays to 20 and B to 15 → B starts with +5, A with 0.
   - **Score** = real caroms + advantage.
   - The first to reach **their own** distance wins. If the innings limit is reached and nobody got there, the higher score wins (A 16, B 12 → A = 16, B = 12 + 5 = 17 → B wins). Equal scores = draw, or a mandatory tiebreak if the phase does not allow draws.
@@ -297,6 +305,8 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 - **Indexes:** the per-player queries use `matches_playerAId_idx`/`matches_playerBId_idx` (BitmapOr). No extra index was needed.
 
 ### Big demo data (`src/dev/seed-demo-grande.ts`)
+
+- Demo players are **reused, never deleted**: they may be enrolled in tournaments the owner created by hand (e.g. "TORNEO VARONES"). `createPlayers()` updates the category of existing ones and creates the missing ones; only the seed's own tournaments are deleted.
 
 - It runs the real Nest services in-process (`NestFactory.createApplicationContext`), so every result goes through the same validation, sync and audit as the API. Results are generated per scenario and checked with `evaluateResult` before saving.
 - It lives in `src/` and is compiled with `tsc -p tsconfig.seed.json` into `dist-seed/` (gitignored). Two reasons:

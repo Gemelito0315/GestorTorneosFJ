@@ -20,7 +20,9 @@ export type TournamentAction =
   | 'delete'
   | 'scheduleMatches' // fecha/hora y mesa de cada partida
   | 'enterResults' // en juego, cargar/corregir/anular resultados, W.O., desempates manuales
-  | 'retirePlayers'; // retiro de un jugador con el torneo en curso
+  | 'retirePlayers' // retiro de un jugador con el torneo en curso
+  | 'editCategoryDistances' // hándicap: tabla de distancias por categoría (SUPER_ADMIN), hasta la primera partida jugada
+  | 'changeCategory'; // hándicap: categoría de un inscrito (el servicio revisa que ese jugador no haya jugado)
 
 const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   editInfo: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
@@ -37,10 +39,21 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   scheduleMatches: ['PROGRAMADO', 'EN_CURSO'],
   enterResults: ['EN_CURSO'],
   retirePlayers: ['EN_CURSO'],
+  editCategoryDistances: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
+  changeCategory: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
 };
 
 /** Acciones que además exigen que no se haya jugado ninguna partida. */
-const REQUIRES_NO_PLAYED_MATCHES: readonly TournamentAction[] = ['generateFixture', 'moveGroupPlayers', 'delete', 'generateBracket'];
+const REQUIRES_NO_PLAYED_MATCHES: readonly TournamentAction[] = [
+  'generateFixture', 'moveGroupPlayers', 'delete', 'generateBracket', 'editCategoryDistances',
+];
+
+/** Mensajes propios cuando la acción se bloquea por partidas jugadas. */
+const PLAYED_MESSAGE: Partial<Record<TournamentAction, string>> = {
+  editCategoryDistances:
+    'La tabla de distancias quedó bloqueada: ya se jugó (o está en juego) la primera partida del torneo. ' +
+    'Así todos los de una misma categoría juegan a la misma distancia.',
+};
 
 /**
  * Qué partidas cuentan como "jugadas" para cada acción (lo que el servicio pasa en `playedMatches`).
@@ -70,6 +83,8 @@ const ACTION_LABEL: Record<TournamentAction, string> = {
   scheduleMatches: 'programar partidas',
   enterResults: 'cargar resultados',
   retirePlayers: 'retirar jugadores',
+  editCategoryDistances: 'cambiar la tabla de distancias',
+  changeCategory: 'cambiar la categoría de un inscrito',
 };
 
 export class PolicyViolation extends Error {
@@ -102,6 +117,7 @@ export function checkAction(
   if (REQUIRES_NO_PLAYED_MATCHES.includes(action) && (ctx.playedMatches ?? 0) > 0) {
     return new PolicyViolation(
       'MATCHES_PLAYED',
+      PLAYED_MESSAGE[action] ??
       `No se puede ${ACTION_LABEL[action]}: ya hay ${ctx.playedMatches} partida(s)${PLAYED_SCOPE[action] ?? ''} jugada(s) o en juego.`,
     );
   }

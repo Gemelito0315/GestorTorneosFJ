@@ -12,12 +12,13 @@ import {
 import { toSignal } from '@angular/core/rxjs-interop';
 import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { FriendlyError, toFriendlyError } from '../../../core/api/api-error';
-import type { AdminPlayer, PlayerWithPassword } from '../../../core/api/api.types';
+import type { AdminPlayer, PlayerCategory, PlayerWithPassword } from '../../../core/api/api.types';
 import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
 import { ImageCropper } from '../../../shared/image-cropper/image-cropper';
 import { Modal } from '../../../shared/modal/modal';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
+import { CATEGORY_LABELS, PLAYER_CATEGORIES } from '../../../shared/player-category/player-category';
 import { ACCEPT_ATTRIBUTE, validateImageFile } from '../../../shared/utils/image-file';
 import { similarCity } from '../../../shared/utils/text';
 import { PlayersApi } from '../../players/players-api';
@@ -49,7 +50,10 @@ export class PlayerForm {
     name: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(100)]],
     city: ['', [Validators.required, Validators.minLength(2), Validators.maxLength(80)]],
     email: ['', [Validators.email, Validators.maxLength(254)]],
+    category: '' as PlayerCategory | '',
   });
+  protected readonly categories = PLAYER_CATEGORIES;
+  protected readonly categoryLabels = CATEGORY_LABELS;
 
   protected readonly isEdit = computed(() => this.player() !== null);
   protected readonly saving = signal(false);
@@ -72,7 +76,7 @@ export class PlayerForm {
     effect(() => {
       if (!this.open()) return;
       const p = this.player();
-      this.form.reset({ name: p?.name ?? '', city: p?.city ?? '', email: '' });
+      this.form.reset({ name: p?.name ?? '', city: p?.city ?? '', email: '', category: p?.category ?? '' });
       this.error.set(null);
       this.setFile(null);
       this.removePhoto.set(false);
@@ -123,8 +127,8 @@ export class PlayerForm {
       const file = this.file();
       const cropper = this.cropper();
       const photo = file ? (this.cropEnabled() && cropper ? await cropper.crop() : file) : null;
-      const { name, city, email } = this.form.getRawValue();
-      const value = { name, city, email, photo, removePhoto: this.removePhoto() };
+      const { name, city, email, category } = this.form.getRawValue();
+      const value = { name, city, email, category: category || null, photo, removePhoto: this.removePhoto() };
 
       const current = this.player();
       if (current) {

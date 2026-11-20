@@ -46,5 +46,7 @@ h2 { font-size: var(--fs-xl); }
 .small { font-size: var(--fs-xs); }
 .player-cell { display: flex !important; align-items: center; gap: var(--space-3); }
 .mini { width: 90px; min-height: 36px; }
+.category-select { min-height: 36px; max-width: 200px; margin-top: 2px; font-size: var(--fs-sm); }
+.locked { display: inline-flex; align-items: center; gap: var(--space-1); }
 .danger-text { color: var(--color-red-strong); }
 .is-busy { opacity: 0.5; }

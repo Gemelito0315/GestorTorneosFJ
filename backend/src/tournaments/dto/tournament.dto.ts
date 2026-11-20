@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional, PartialType, PickType } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType, PartialType, PickType } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -15,6 +15,7 @@ import {
   ValidateIf,
   ValidateNested,
 } from 'class-validator';
+import { MAX_DISTANCE, MIN_DISTANCE, PLAYER_CATEGORIES, type PlayerCategory } from '../engine/categories.js';
 import { TOURNAMENT_STATUSES, type TournamentStatus } from '../engine/tournament-policy.js';
 import { TournamentConfigDto } from './tournament-config.dto.js';
 
@@ -71,6 +72,41 @@ export class VenueDto {
 
 // ─────────────── Torneo ───────────────
 
+const applyAll = (...decorators: PropertyDecorator[]): PropertyDecorator => (target, key) =>
+  decorators.forEach((d) => d(target, key));
+const distanceRules = (label: string) => [
+  IsInt({ message: `La distancia de ${label} debe ser un número entero` }),
+  Min(MIN_DISTANCE, { message: `La distancia de ${label} debe ser ${MIN_DISTANCE} o mayor` }),
+  Max(MAX_DISTANCE, { message: `La distancia de ${label} puede ser como máximo ${MAX_DISTANCE}` }),
+];
+
+/** Hándicap: distancia de cada categoría en el torneo (las 6, enteros 1–200). */
+export class CategoryDistancesDto {
+  @ApiProperty({ example: 18, minimum: MIN_DISTANCE, maximum: MAX_DISTANCE })
+  @applyAll(...distanceRules('Especial'))
+  ESPECIAL: number;
+
+  @ApiProperty({ example: 20, minimum: MIN_DISTANCE, maximum: MAX_DISTANCE })
+  @applyAll(...distanceRules('Tercera'))
+  TERCERA: number;
+
+  @ApiProperty({ example: 22, minimum: MIN_DISTANCE, maximum: MAX_DISTANCE })
+  @applyAll(...distanceRules('Segunda'))
+  SEGUNDA: number;
+
+  @ApiProperty({ example: 24, minimum: MIN_DISTANCE, maximum: MAX_DISTANCE })
+  @applyAll(...distanceRules('Segunda Ascenso'))
+  SEGUNDA_ASCENSO: number;
+
+  @ApiProperty({ example: 26, minimum: MIN_DISTANCE, maximum: MAX_DISTANCE })
+  @applyAll(...distanceRules('Primera'))
+  PRIMERA: number;
+
+  @ApiProperty({ example: 28, minimum: MIN_DISTANCE, maximum: MAX_DISTANCE })
+  @applyAll(...distanceRules('Élite'))
+  ELITE: number;
+}
+
 export class CreateTournamentDto {
   @ApiProperty({ example: 'Abierto de Bogotá 2026' })
   @Transform(trim)
@@ -118,9 +154,19 @@ export class CreateTournamentDto {
   @ValidateNested()
   @Type(() => TournamentConfigDto)
   config: TournamentConfigDto;
+
+  @ApiPropertyOptional({
+    type: CategoryDistancesDto,
+    description: 'Solo con hándicap: tabla de distancias por categoría (si no se envía, la de por defecto 18–28)',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => CategoryDistancesDto)
+  categoryDistances?: CategoryDistancesDto;
 }
 
-export class UpdateTournamentDto extends PartialType(CreateTournamentDto) {}
+/** La tabla de distancias se cambia con su propio endpoint (PUT /tournaments/:id/category-distances). */
+export class UpdateTournamentDto extends PartialType(OmitType(CreateTournamentDto, ['categoryDistances'] as const)) {}
 
 export class ValidateConfigDto {
   @ApiProperty({ type: TournamentConfigDto })
@@ -180,13 +226,7 @@ const seedRules = [
   Min(1, { message: 'seed debe ser 1 o mayor' }),
   Max(256, { message: 'seed puede ser como máximo 256' }),
 ];
-const targetPointsRules = [
-  IsOptional(),
-  ValidateIf((_: unknown, v: unknown) => v !== null),
-  IsInt({ message: 'targetPoints debe ser un número entero' }),
-  Min(1, { message: 'targetPoints debe ser 1 o mayor' }),
-  Max(200, { message: 'targetPoints puede ser como máximo 200' }),
-];
+const categoryMessage = `La categoría debe ser una de: ${PLAYER_CATEGORIES.join(', ')}`;
 const apply = (...decorators: PropertyDecorator[]): PropertyDecorator => (target, key) =>
   decorators.forEach((d) => d(target, key));
 
@@ -204,9 +244,15 @@ export class EnrollPlayerDto {
   @apply(...seedRules)
   seed?: number | null;
 
-  @ApiPropertyOptional({ nullable: true, description: 'Hándicap: distancia propia (solo si el torneo usa hándicap)' })
-  @apply(...targetPointsRules)
-  targetPoints?: number | null;
+  @ApiPropertyOptional({
+    enum: PLAYER_CATEGORIES,
+    description:
+      'Hándicap: categoría con la que se inscribe (si no se envía, la de su ficha). La distancia sale de la tabla del torneo. ' +
+      'Si la ficha no tenía categoría, se le guarda esta.',
+  })
+  @IsOptional()
+  @IsIn(PLAYER_CATEGORIES, { message: categoryMessage })
+  category?: PlayerCategory;
 
   @ApiPropertyOptional({ nullable: true, description: 'Turno de grupos (obligatorio si el torneo tiene turnos)' })
   @apply(...shiftIdRules)
@@ -215,10 +261,16 @@ export class EnrollPlayerDto {
 
 export class UpdateEnrollmentDto {
   @ApiPropertyOptional({ nullable: true }) @apply(...seedRules) seed?: number | null;
-  @ApiPropertyOptional({ nullable: true }) @apply(...targetPointsRules) targetPoints?: number | null;
   @ApiPropertyOptional({ nullable: true, description: 'Cambiar de turno (solo entre turnos sin sortear)' })
   @apply(...shiftIdRules)
   shiftId?: number | null;
+}
+
+/** Cambiar la categoría de un inscrito (torneo con hándicap; solo si todavía no jugó en el torneo). */
+export class ChangeEnrollmentCategoryDto {
+  @ApiProperty({ enum: PLAYER_CATEGORIES })
+  @IsIn(PLAYER_CATEGORIES, { message: categoryMessage })
+  category: PlayerCategory;
 }
 
 // ─────────────── Grupos ───────────────

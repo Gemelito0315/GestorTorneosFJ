@@ -124,6 +124,9 @@
   </button>
 </div>
 }
+@if (t.config.rules.handicap) {
+<app-category-distances-card [tournament]="t" (changed)="resource.reload()" />
+}
 }
 
 <!-- ── Fixture ── -->

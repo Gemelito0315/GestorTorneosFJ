@@ -42,6 +42,17 @@
       }
     </div>
 
+    <div class="form-field">
+      <label class="form-label" for="player-category">Categoría</label>
+      <select id="player-category" class="form-control" formControlName="category" aria-describedby="player-category-hint">
+        <option value="">Sin categoría</option>
+        @for (c of categories; track c) {
+          <option [value]="c">{{ categoryLabels[c] }}</option>
+        }
+      </select>
+      <span id="player-category-hint" class="form-hint">De menor a mayor. En los torneos con hándicap define su distancia.</span>
+    </div>
+
     @if (!isEdit()) {
       <div class="form-field">
         <label class="form-label" for="player-email">Correo electrónico <span class="text-muted">(opcional)</span></label>

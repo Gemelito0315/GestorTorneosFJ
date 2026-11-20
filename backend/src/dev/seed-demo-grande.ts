@@ -4,14 +4,16 @@
  *   npm run db:seed:demo-grande          → borra los datos de una corrida anterior, los crea y los verifica
  *   npm run db:verify:demo-grande        → solo verifica (no cambia nada)
  *
+ * Los jugadores de prueba que ya existen se REUTILIZAN (no se borran: pueden estar en torneos creados a mano).
+ *
  * Crea, con los MISMOS servicios de Nest que usa la API (validaciones, sorteo, sync, auditoría):
- *  - 125 jugadores con nombres y ciudades de Colombia (12 con cuenta PLAYER; sin fotos);
+ *  - 125 jugadores con nombres, ciudades de Colombia y categoría (12 con cuenta PLAYER; sin fotos);
  *  - Torneo A "Abierto de Prueba – Turnos": 113 inscritos en 3 turnos, grupos de 5, clasifican 3,
  *    eliminación con "los que clasifiquen" y ronda de ajuste. Todos los resultados de grupos (blanca,
  *    contrasalida, empates, un W.O. y un retiro), cuadro generado y la ronda de ajuste a medio jugar
  *    con una partida EN JUEGO;
- *  - Torneo B "Copa Hándicap": 16 jugadores con distancias distintas, grupos + eliminación, con partidas
- *    que decide la ventaja;
+ *  - Torneo B "Copa Hándicap": 16 jugadores de todas las categorías; la distancia de cada uno sale de su
+ *    categoría y de la tabla del torneo (18–28). Grupos + eliminación, con partidas que decide la ventaja;
  *  - Torneo C "Torneo de Prueba – Sorteo": BORRADOR con turnos e inscritos sin sortear.
  * Al final comprueba (asserts) numeración de grupos, tablas, estadísticas, hándicap, clasificados,
  * ronda de ajuste y observaciones. Termina con código 1 si algo no cuadra.
@@ -30,6 +32,12 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { StatsService } from '../stats/stats.service.js';
 import { adjustmentRound } from '../tournaments/engine/bracket.js';
 import { countQualifiers } from '../tournaments/engine/build-fixture.js';
+import {
+  CATEGORY_LABELS,
+  DEFAULT_CATEGORY_DISTANCES,
+  PLAYER_CATEGORIES,
+  type PlayerCategory,
+} from '../tournaments/engine/categories.js';
 import { groupLayout } from '../tournaments/engine/groups.js';
 import { evaluateResult } from '../tournaments/engine/match-result.js';
 import { seededRng } from '../tournaments/engine/random.js';
@@ -72,12 +80,30 @@ const CITIES = [
 const PLAYER_COUNT = 125;
 const ACCOUNTS = 12;
 
-/** Nombres y ciudades deterministas (los mismos en cada corrida: así se pueden borrar y recrear). */
-export function demoPlayers(): { name: string; city: string }[] {
+/** Reparto de categorías (pesos): más jugadores en las categorías bajas, pocos en Élite. */
+const CATEGORY_WEIGHTS: [PlayerCategory, number][] = [
+  ['ESPECIAL', 12], ['TERCERA', 30], ['SEGUNDA', 24], ['SEGUNDA_ASCENSO', 15], ['PRIMERA', 12], ['ELITE', 7],
+];
+/** Jugadores de la Copa Hándicap (índices 97–112): todas las categorías, para que se vea la tabla completa. */
+const B_FROM = 97;
+const B_CATEGORIES: PlayerCategory[] = [
+  'ELITE', 'PRIMERA', 'SEGUNDA_ASCENSO', 'SEGUNDA', 'TERCERA', 'ESPECIAL', 'PRIMERA', 'TERCERA',
+  'SEGUNDA', 'SEGUNDA_ASCENSO', 'ESPECIAL', 'ELITE', 'TERCERA', 'SEGUNDA', 'PRIMERA', 'SEGUNDA_ASCENSO',
+];
+
+/** Nombres, ciudades y categorías deterministas (los mismos en cada corrida: así se pueden borrar y recrear). */
+export function demoPlayers(): { name: string; city: string; category: PlayerCategory }[] {
   const rng = seededRng(41);
   const pick = <T>(list: readonly T[]) => list[Math.floor(rng() * list.length)];
   const names = new Set<string>();
-  const out: { name: string; city: string }[] = [];
+  const out: { name: string; city: string; category: PlayerCategory }[] = [];
+  const catRng = seededRng(43); // aparte, para no cambiar los nombres de corridas anteriores
+  const total = CATEGORY_WEIGHTS.reduce((sum, [, w]) => sum + w, 0);
+  const pickCategory = () => {
+    let r = catRng() * total;
+    for (const [c, w] of CATEGORY_WEIGHTS) if ((r -= w) < 0) return c;
+    return 'TERCERA';
+  };
   while (out.length < PLAYER_COUNT) {
     const a = pick(LAST);
     let b = pick(LAST);
@@ -85,7 +111,9 @@ export function demoPlayers(): { name: string; city: string }[] {
     const name = `${pick(FIRST)} ${a} ${b}`;
     if (names.has(name)) continue;
     names.add(name);
-    out.push({ name, city: pick(CITIES) });
+    const i = out.length;
+    const category = i >= B_FROM && i < B_FROM + B_CATEGORIES.length ? B_CATEGORIES[i - B_FROM] : pickCategory();
+    out.push({ name, city: pick(CITIES), category });
   }
   return out;
 }
@@ -218,25 +246,33 @@ async function cleanPrevious(c: Ctx) {
     await c.prisma.tournament.deleteMany({ where: { id: { in: old.map((t) => t.id) } } });
     log(`↺ Borrados los torneos de una corrida anterior: ${old.map((t) => t.name).join(', ')}`);
   }
-  const names = demoPlayers().map((p) => normalizeText(p.name));
-  try {
-    const { count } = await c.prisma.player.deleteMany({ where: { nameNormalized: { in: names } } });
-    if (count) log(`↺ Borrados ${count} jugadores de prueba anteriores (y sus cuentas).`);
-  } catch {
-    throw new Error('Hay jugadores de prueba con historial en OTROS torneos: bórralos a mano o restaura la base antes de volver a sembrar.');
-  }
+  // Los jugadores de prueba NO se borran: pueden estar en torneos creados a mano (se reutilizan en createPlayers)
 }
 
+/**
+ * Crea los jugadores de prueba que falten. Los que ya existen (mismo nombre) se reutilizan con su id,
+ * su cuenta y su historial (pueden estar inscritos en torneos creados a mano); solo se les pone la
+ * categoría prevista.
+ */
 async function createPlayers(c: Ctx) {
   const ids: number[] = [];
   const credentials: { name: string; email: string; password: string }[] = [];
+  let reused = 0;
   for (const [i, p] of demoPlayers().entries()) {
+    const existing = await c.prisma.player.findFirst({ where: { nameNormalized: normalizeText(p.name) }, select: { id: true } });
+    if (existing) {
+      await c.players.update(existing.id, { category: p.category } as never);
+      ids.push(existing.id);
+      reused++;
+      continue;
+    }
     const email = i < ACCOUNTS ? DEMO_EMAIL(i + 1) : undefined;
-    const created = await c.players.create({ name: p.name, city: p.city, ...(email ? { email } : {}) } as never);
+    const created = await c.players.create({ name: p.name, city: p.city, category: p.category, ...(email ? { email } : {}) } as never);
     ids.push(created.player.id);
     if (email && created.temporaryPassword) credentials.push({ name: p.name, email, password: created.temporaryPassword });
   }
-  log(`✔ ${ids.length} jugadores (${credentials.length} con cuenta PLAYER).`);
+  const perCategory = PLAYER_CATEGORIES.map((cat) => `${CATEGORY_LABELS[cat]} ${demoPlayers().filter((p) => p.category === cat).length}`);
+  log(`✔ ${ids.length} jugadores (${reused} ya existían y se reutilizaron; ${credentials.length} cuentas PLAYER nuevas). Categorías: ${perCategory.join(' · ')}.`);
   return { ids, credentials };
 }
 
@@ -372,13 +408,18 @@ async function seedTournamentB(c: Ctx, players: number[]) {
     ],
   };
   const t = await c.tournaments.create(
-    { name: NAME_B, description: 'Datos de prueba: cada jugador tiene su distancia (hándicap).', startDate: '2026-11-20', endDate: '2026-11-22', venues: [VENUES[1]], config } as never,
+    {
+      name: NAME_B,
+      description: 'Datos de prueba: hándicap por categoría (Especial 18 … Élite 28).',
+      startDate: '2026-11-20', endDate: '2026-11-22', venues: [VENUES[1]], config,
+      categoryDistances: DEFAULT_CATEGORY_DISTANCES,
+    } as never,
     c.user,
   );
   const id = t.id;
-  const distances = [14, 16, 18, 20, 22, 24, 26, 15, 17, 19, 21, 23, 25, 16, 20, 24];
-  for (const [i, playerId] of players.slice(97, 113).entries()) {
-    await c.tournaments.enroll(id, { playerId, targetPoints: distances[i], seed: i < 4 ? i + 1 : null } as never);
+  // Sin "category": cada uno se inscribe con la de su ficha y la distancia sale de la tabla del torneo
+  for (const [i, playerId] of players.slice(B_FROM, B_FROM + 16).entries()) {
+    await c.tournaments.enroll(id, { playerId, seed: i < 4 ? i + 1 : null } as never);
   }
   await c.tournaments.generateFixture(id, seededRng(7));
   await c.tournaments.changeStatus(id, 'PROGRAMADO');
@@ -398,7 +439,7 @@ async function seedTournamentB(c: Ctx, players: number[]) {
   await resolveTies(c, id);
   // Cuartos completos; semifinales pendientes
   for (const m of await pendingMatches(c, id, 2, { round: 1 })) await play(c, maker, m.id, maker.chance(0.5) ? 'VENTAJA_DECIDE' : undefined);
-  log(`✔ ${NAME_B}: 16 jugadores con hándicap, grupos y cuartos jugados (${decidedGroups.size} grupos con una partida decidida por la ventaja).`);
+  log(`✔ ${NAME_B}: 16 jugadores con hándicap por categoría, grupos y cuartos jugados (${decidedGroups.size} grupos con una partida decidida por la ventaja).`);
   return id;
 }
 
@@ -575,6 +616,22 @@ async function verifyA(c: Ctx, chk: Checker, id: number) {
 async function verifyB(c: Ctx, chk: Checker, id: number) {
   const d = await c.tournaments.findAdmin(id);
   await checkTables(c, chk, d);
+  // Hándicap por categoría: la distancia de cada inscrito = tabla del torneo[su categoría] = la de su ficha
+  chk.eq(d.categoryDistances, DEFAULT_CATEGORY_DISTANCES, 'B · tabla de distancias por categoría');
+  for (const e of d.enrollments) {
+    chk.ok(e.category !== null, `B · ${e.player.name} tiene categoría`);
+    chk.eq(e.category, e.player.category, `B · ${e.player.name} se inscribió con la categoría de su ficha`);
+    chk.eq(e.targetPoints, e.category ? d.categoryDistances![e.category] : null, `B · distancia de ${e.player.name} según su categoría`);
+    chk.ok(e.hasPlayed, `B · ${e.player.name} ya jugó (su categoría queda fija)`);
+  }
+  chk.eq(new Set(d.enrollments.map((e) => e.category)).size, PLAYER_CATEGORIES.length, 'B · están las 6 categorías');
+  chk.ok(!d.allowedActions.editCategoryDistances, 'B · la tabla quedó bloqueada (ya se jugó)');
+  // Las ventajas de cada partida salen de las distancias por categoría
+  for (const m of d.phases.flatMap((p) => p.matches).filter((x) => x.a.player && x.b.player)) {
+    const dist = (pid: number) => d.enrollments.find((e) => e.player.id === pid)!.targetPoints!;
+    const [ta, tb] = [dist(m.a.player!.id), dist(m.b.player!.id)];
+    chk.eq([m.a.target, m.b.target, m.a.advantage, m.b.advantage], [ta, tb, Math.max(ta, tb) - ta, Math.max(ta, tb) - tb], `B · distancias y ventaja de la partida ${m.id}`);
+  }
   // La ventaja decidió partidas, pero en la tabla solo cuentan las carambolas reales
   const decided = d.phases.flatMap((p) => p.matches).filter((m) => {
     if (m.status !== 'FINALIZADA' || m.result.outcome !== 'NORMAL' || !m.result.winnerSide) return false;
@@ -603,6 +660,7 @@ async function verifyC(c: Ctx, chk: Checker, id: number) {
   chk.eq(d.shifts.length, 3, 'C · 3 turnos');
   chk.ok(d.shifts.every((s) => s.groupsDrawnAt === null), 'C · ningún turno sorteado');
   chk.ok(d.enrollments.every((e) => e.shiftId !== null), 'C · todos con turno');
+  chk.ok(d.enrollments.every((e) => e.category === null && e.targetPoints === null), 'C · sin hándicap: sin categoría ni distancia propia');
   chk.ok(d.hasFixture && d.phases[0].groups.length === 0, 'C · fases creadas, sin grupos');
   chk.ok(d.allowedActions.drawShift, 'C · se puede sortear');
 }
@@ -612,6 +670,11 @@ async function verify(c: Ctx) {
   const find = (name: string) => c.prisma.tournament.findFirst({ where: { name }, select: { id: true } });
   const [a, b, cc] = [await find(NAME_A), await find(NAME_B), await find(NAME_C)];
   if (!a || !b || !cc) throw new Error('Faltan los torneos de prueba: ejecuta npm run db:seed:demo-grande');
+  // Todos los jugadores de prueba tienen la categoría prevista en su ficha
+  const expected = new Map(demoPlayers().map((p) => [normalizeText(p.name), p.category]));
+  const stored = await c.prisma.player.findMany({ where: { nameNormalized: { in: [...expected.keys()] } }, select: { nameNormalized: true, category: true } });
+  chk.eq(stored.length, expected.size, 'jugadores de prueba');
+  chk.eq(stored.filter((p) => p.category !== expected.get(p.nameNormalized)).length, 0, 'categoría en la ficha de cada jugador');
   const ra = await verifyA(c, chk, a.id);
   const rb = await verifyB(c, chk, b.id);
   await verifyC(c, chk, cc.id);
@@ -646,7 +709,7 @@ async function main() {
       await seedTournamentA(c, ids);
       await seedTournamentB(c, ids);
       await seedTournamentC(c, ids);
-      log('\nCuentas PLAYER (contraseña temporal; se pide cambiarla al entrar):');
+      if (credentials.length) log('\nCuentas PLAYER nuevas (contraseña temporal; se pide cambiarla al entrar):');
       for (const cr of credentials) log(`  ${cr.email.padEnd(34)} ${cr.password}   ${cr.name}`);
     }
     const ok = await verify(c);

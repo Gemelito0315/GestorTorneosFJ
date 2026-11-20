@@ -12,7 +12,7 @@ import { FormBuilder, ReactiveFormsModule, Validators } from '@angular/forms';
 import { RouterLink } from '@angular/router';
 import { environment } from '../../../../environments/environment';
 import { FriendlyError, toFriendlyError } from '../../../core/api/api-error';
-import type { AdminPlayer, City, Page } from '../../../core/api/api.types';
+import type { AdminPlayer, City, Page, PlayerCategory } from '../../../core/api/api.types';
 import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
 import { CredentialModal, TemporaryCredential } from '../../../shared/credential-modal/credential-modal';
@@ -20,6 +20,7 @@ import { Icon } from '../../../shared/icon/icon';
 import { Modal } from '../../../shared/modal/modal';
 import { Pagination } from '../../../shared/pagination/pagination';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
+import { CATEGORY_LABELS, CategoryBadge, PLAYER_CATEGORIES, isPlayerCategory } from '../../../shared/player-category/player-category';
 import { PLAYERS_URL, PlayersApi, filtersToParams } from '../../players/players-api';
 import { PlayerForm, PlayerFormResult } from './player-form';
 
@@ -30,7 +31,7 @@ const PAGE_SIZE = 10;
 
 @Component({
   selector: 'app-admin-players-page',
-  imports: [ReactiveFormsModule, RouterLink, Alert, CredentialModal, Icon, Modal, Pagination, PlayerAvatar, PlayerForm],
+  imports: [ReactiveFormsModule, RouterLink, Alert, CredentialModal, Icon, Modal, Pagination, PlayerAvatar, PlayerForm, CategoryBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './admin-players-page.html',
   styleUrl: './admin-players-page.scss',
@@ -43,6 +44,9 @@ export class AdminPlayersPage {
   protected readonly searchInput = signal('');
   private readonly search = signal(''); // con debounce
   protected readonly city = signal('');
+  protected readonly category = signal<PlayerCategory | ''>('');
+  protected readonly categories = PLAYER_CATEGORIES;
+  protected readonly categoryLabels = CATEGORY_LABELS;
   protected readonly accountFilter = signal<AccountFilter>('all');
   protected readonly page = signal(1);
   protected readonly accountFilters: { id: AccountFilter; label: string }[] = [
@@ -58,6 +62,7 @@ export class AdminPlayersPage {
     params: filtersToParams({
       search: this.search(),
       city: this.city(),
+      category: this.category(),
       hasAccount: this.accountFilter() === 'all' ? undefined : this.accountFilter() === 'with',
       page: this.page(),
       limit: PAGE_SIZE,
@@ -78,7 +83,7 @@ export class AdminPlayersPage {
     return error ? toFriendlyError(error) : null;
   });
   protected readonly hasFilters = computed(
-    () => !!this.search() || !!this.city() || this.accountFilter() !== 'all',
+    () => !!this.search() || !!this.city() || !!this.category() || this.accountFilter() !== 'all',
   );
 
   // ── Formulario crear/editar ──
@@ -118,6 +123,12 @@ export class AdminPlayersPage {
     this.page.set(1);
   }
 
+  protected onCategoryChange(event: Event) {
+    const value = (event.target as HTMLSelectElement).value;
+    this.category.set(isPlayerCategory(value) ? value : '');
+    this.page.set(1);
+  }
+
   protected setAccountFilter(filter: AccountFilter) {
     this.accountFilter.set(filter);
     this.page.set(1);
@@ -128,6 +139,7 @@ export class AdminPlayersPage {
     this.searchInput.set('');
     this.search.set('');
     this.city.set('');
+    this.category.set('');
     this.accountFilter.set('all');
     this.page.set(1);
   }

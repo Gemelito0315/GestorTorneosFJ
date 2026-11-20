@@ -19,11 +19,15 @@ const rolesOf = (controller: abstract new (...args: never[]) => unknown, handler
 describe('inscripciones: solo ADMIN o SUPER_ADMIN', () => {
   const proto = TournamentsController.prototype as unknown as Record<string, Handler>;
 
-  it.each(['enroll', 'updateEnrollment', 'withdraw'])('%s exige ADMIN (un PLAYER no pasa)', (name) => {
+  it.each(['enroll', 'updateEnrollment', 'changeCategory', 'withdraw'])('%s exige ADMIN (un PLAYER no pasa)', (name) => {
     const roles = rolesOf(TournamentsController, proto[name]);
     expect(roles).toEqual([Role.ADMIN]);
     expect(roles!.some((r) => roleSatisfies(Role.PLAYER, r))).toBe(false);
     expect(roles!.some((r) => roleSatisfies(Role.SUPER_ADMIN, r))).toBe(true);
+  });
+
+  it('la tabla de distancias del hándicap es solo del SUPER_ADMIN', () => {
+    expect(rolesOf(TournamentsController, proto.setCategoryDistances)).toEqual([Role.SUPER_ADMIN]);
   });
 
   it('las rutas del jugador (/me) son solo de lectura', () => {

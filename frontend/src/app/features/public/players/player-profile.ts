@@ -14,6 +14,7 @@ import type { PublicPlayer } from '../../../core/api/api.types';
 import { SeoService } from '../../../core/seo/seo.service';
 import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
+import { CategoryBadge } from '../../../shared/player-category/player-category';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { PLAYERS_URL } from '../../players/players-api';
 import { PlayerStatsPanel } from '../../stats/player-stats-panel';
@@ -24,7 +25,7 @@ import { PlayerStatsPanel } from '../../stats/player-stats-panel';
  */
 @Component({
   selector: 'app-player-profile',
-  imports: [RouterLink, Alert, Icon, PlayerAvatar, PlayerStatsPanel],
+  imports: [RouterLink, Alert, Icon, PlayerAvatar, PlayerStatsPanel, CategoryBadge],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './player-profile.html',
   styleUrl: './player-profile.scss',

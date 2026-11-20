@@ -60,6 +60,16 @@ enum MatchLogAction {
 }
 
 /// Lado de una partida (jugador A o B)
+/// Categoría del jugador, de menor a mayor (define su distancia en torneos con hándicap)
+enum PlayerCategory {
+  ESPECIAL
+  TERCERA
+  SEGUNDA
+  SEGUNDA_ASCENSO
+  PRIMERA
+  ELITE
+}
+
 enum MatchSide {
   A
   B
@@ -112,6 +122,8 @@ model Player {
   city     String // ciudad por la que juega (ortografía unificada: "Bogotá", no "bogota")
   /// Clave del archivo en el StorageService (p. ej. "players/uuid.webp"); la URL pública la arma el backend
   photoKey String?
+  /// Categoría actual (pública; la edita un ADMIN). null = sin categoría todavía
+  category PlayerCategory?
 
   /// Versiones en minúsculas y sin tildes para buscar ("jose" encuentra "José"). Las calcula el backend.
   nameNormalized String
@@ -128,6 +140,7 @@ model Player {
 
   @@index([nameNormalized])
   @@index([cityNormalized])
+  @@index([category])
   @@map("players")
 }
 
@@ -151,6 +164,10 @@ model Tournament {
   /// Cuándo se generó el fixture (null = sin fixture o descartado)
   fixtureGeneratedAt DateTime?
 
+  /// Hándicap: distancia de cada categoría en este torneo ({ ESPECIAL: 18, …, ELITE: 28 }).
+  /// La ajusta el SUPER_ADMIN hasta que se juegue la primera partida. null = torneo sin hándicap.
+  categoryDistances Json?
+
   createdById Int?
   createdBy   User? @relation("TournamentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
@@ -172,7 +189,9 @@ model TournamentPlayer {
   tournamentId Int
   playerId     Int
   seed         Int? // siembra / cabeza de serie (1 = mejor sembrado)
-  targetPoints Int? // distancia propia (hándicap); null = usa la del torneo
+  targetPoints Int? // distancia propia (hándicap) = categoryDistances[category]; null = usa la del torneo
+  /// Categoría con la que se inscribió (solo en torneos con hándicap)
+  category     PlayerCategory?
 
   /// Retiro con el torneo EN_CURSO: sus partidas pendientes las gana el rival (ver CLAUDE.md)
   withdrawnAt    DateTime?

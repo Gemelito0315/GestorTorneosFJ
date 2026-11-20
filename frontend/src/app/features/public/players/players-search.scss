@@ -7,7 +7,7 @@
   padding: var(--space-4);
 
   @include tokens.up(md) {
-    grid-template-columns: 1fr 240px auto;
+    grid-template-columns: 1fr 200px 200px auto;
     align-items: center;
   }
 }

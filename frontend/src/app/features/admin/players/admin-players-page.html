@@ -29,6 +29,15 @@
       }
     </select>
   </label>
+  <label class="filters__category">
+    <span class="visually-hidden">Filtrar por categoría</span>
+    <select class="form-control" [value]="category()" (change)="onCategoryChange($event)">
+      <option value="">Todas las categorías</option>
+      @for (c of categories; track c) {
+        <option [value]="c" [selected]="c === category()">{{ categoryLabels[c] }}</option>
+      }
+    </select>
+  </label>
   <div class="segmented" role="group" aria-label="Filtrar por cuenta">
     @for (f of accountFilters; track f.id) {
       <button
@@ -63,6 +72,7 @@
           <tr>
             <th scope="col">Jugador</th>
             <th scope="col">Ciudad</th>
+            <th scope="col">Categoría</th>
             <th scope="col">Cuenta</th>
             <th scope="col"><span class="visually-hidden">Acciones</span></th>
           </tr>
@@ -75,6 +85,9 @@
                 <a [routerLink]="['/jugadores', p.id]" class="player-cell__name" title="Ver perfil público">{{ p.name }}</a>
               </td>
               <td data-label="Ciudad">{{ p.city }}</td>
+              <td data-label="Categoría">
+                @if (p.category) { <app-category-badge [category]="p.category" /> } @else { <span class="text-muted">Sin categoría</span> }
+              </td>
               <td data-label="Cuenta">
                 @if (p.account; as acc) {
                   <div class="account">

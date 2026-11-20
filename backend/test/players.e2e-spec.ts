@@ -98,7 +98,7 @@ describe('Jugadores (e2e)', () => {
     const profile = await http().get(`/api/players/${id}`).expect(200);
     const list = await http().get('/api/players').query({ search: 'e2e jose' }).expect(200);
 
-    expect(Object.keys(profile.body).sort()).toEqual(['city', 'id', 'name', 'photoUrl']);
+    expect(Object.keys(profile.body).sort()).toEqual(['category', 'city', 'id', 'name', 'photoUrl']);
     const raw = JSON.stringify([profile.body, list.body]);
     expect(raw).not.toContain('e2e.jose@example.com');
     expect(raw).not.toContain('account');

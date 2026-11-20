@@ -17,6 +17,7 @@ import { AppModule } from './../src/app.module.js';
 import { configureApp } from './../src/app.setup.js';
 import { normalizeText } from './../src/common/utils/text.js';
 import { PrismaService } from './../src/prisma/prisma.service.js';
+import { DEFAULT_CATEGORY_DISTANCES } from './../src/tournaments/engine/categories.js';
 import type { TournamentConfig } from './../src/tournaments/engine/config.types.js';
 import { advantages, matchContext } from './../src/tournaments/engine/match-result.js';
 import { DEFAULT_RULES } from './../src/tournaments/engine/templates.js';
@@ -145,12 +146,16 @@ describe('Estadísticas (e2e)', () => {
     handicapPlayer = playerIds[0];
 
     const created = await auth(http().post('/api/tournaments'))
-      .send({ name: 'E2E Stats Copa', startDate: '2026-12-01', config })
+      .send({
+        name: 'E2E Stats Copa', startDate: '2026-12-01', config,
+        // Hándicap por categoría: el jugador de Especial juega a 15 y los de Tercera a 20
+        categoryDistances: { ...DEFAULT_CATEGORY_DISTANCES, ESPECIAL: 15, TERCERA: 20 },
+      })
       .expect(201);
     tournamentId = created.body.id;
     for (const [i, playerId] of playerIds.entries()) {
       await auth(http().post(`/api/tournaments/${tournamentId}/players`))
-        .send({ playerId, seed: i + 1, targetPoints: playerId === handicapPlayer ? 15 : null })
+        .send({ playerId, seed: i + 1, category: playerId === handicapPlayer ? 'ESPECIAL' : 'TERCERA' })
         .expect(201);
     }
     await auth(http().post(`/api/tournaments/${tournamentId}/fixture`)).expect(200);

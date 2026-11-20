@@ -8,6 +8,7 @@ import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
 import { Pagination } from '../../../shared/pagination/pagination';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
+import { CATEGORY_LABELS, PLAYER_CATEGORIES, isPlayerCategory } from '../../../shared/player-category/player-category';
 import { formatDecimal } from '../../matches/match-format';
 import { PLAYERS_URL } from '../../players/players-api';
 import { RANKING_URL, type RankingPage, type RankingType, positiveInt } from '../../stats/stats-api';
@@ -21,7 +22,8 @@ const TABS: { key: string; type: RankingType; label: string; title: string }[] =
 ];
 
 /**
- * Ranking público (SSR): /ranking?tipo=promedio|particular|serie&torneo=&ciudad=&pagina=
+ * Ranking público (SSR): /ranking?tipo=promedio|particular|serie&torneo=&ciudad=&categoria=&pagina=
+ * La categoría es la ACTUAL de cada jugador (la de su ficha).
  * Las pestañas son enlaces y los filtros un formulario GET: todo funciona sin JavaScript.
  */
 @Component({
@@ -38,7 +40,15 @@ export class RankingPageComponent {
   readonly tipo = input<string>();
   readonly torneo = input<string>();
   readonly ciudad = input<string>();
+  readonly categoria = input<string>();
   readonly pagina = input<string>();
+
+  protected readonly categories = PLAYER_CATEGORIES;
+  protected readonly categoryLabels = CATEGORY_LABELS;
+  protected readonly category = computed(() => {
+    const value = this.categoria()?.toUpperCase();
+    return isPlayerCategory(value) ? value : null;
+  });
 
   protected readonly tabs = TABS;
   protected readonly tab = computed(() => TABS.find((t) => t.key === this.tipo()) ?? TABS[0]);
@@ -50,6 +60,8 @@ export class RankingPageComponent {
     const t = this.tournamentId();
     if (t) params['tournamentId'] = t;
     if (this.ciudad()) params['city'] = this.ciudad()!;
+    const category = this.category();
+    if (category) params['category'] = category;
     if (this.page() > 1) params['page'] = this.page();
     return { url: RANKING_URL, params };
   });
@@ -72,7 +84,8 @@ export class RankingPageComponent {
 
   constructor() {
     effect(() => {
-      const scope = [this.tournamentName(), this.ciudad()].filter(Boolean).join(' · ');
+      const category = this.category();
+      const scope = [this.tournamentName(), this.ciudad(), category ? CATEGORY_LABELS[category] : null].filter(Boolean).join(' · ');
       this.seo.set({
         title: scope ? `Ranking: ${this.tab().title} · ${scope}` : `Ranking: ${this.tab().title}`,
         description: `${this.tab().title} de billar a tres bandas${this.ciudad() ? ` en ${this.ciudad()}` : ''}. Promedio general, mejor promedio en una partida y mayor serie.`,
@@ -84,7 +97,12 @@ export class RankingPageComponent {
     event.preventDefault();
     const data = new FormData(event.target as HTMLFormElement);
     void this.router.navigate([], {
-      queryParams: { torneo: data.get('torneo') || null, ciudad: data.get('ciudad') || null, pagina: null },
+      queryParams: {
+        torneo: data.get('torneo') || null,
+        ciudad: data.get('ciudad') || null,
+        categoria: data.get('categoria') || null,
+        pagina: null,
+      },
       queryParamsHandling: 'merge',
     });
   }

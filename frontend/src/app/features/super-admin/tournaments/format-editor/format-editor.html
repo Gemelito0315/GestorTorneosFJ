@@ -31,7 +31,7 @@
       </div>
       <div class="checks">
         <label><input type="checkbox" [checked]="config().rules.allowDraws" (change)="setRule('allowDraws', !config().rules.allowDraws)" /> Se permite empate (en grupos/liga)</label>
-        <label><input type="checkbox" [checked]="config().rules.handicap" (change)="setRule('handicap', !config().rules.handicap)" /> Usar hándicap (distancia propia por jugador)</label>
+        <label><input type="checkbox" [checked]="config().rules.handicap" (change)="setRule('handicap', !config().rules.handicap)" /> Usar hándicap (distancia según la categoría de cada jugador)</label>
       </div>
 
       <h4 class="sub">Criterios de desempate (en orden)</h4>
