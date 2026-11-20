@@ -13,10 +13,14 @@
 | 2 | Tablas: serie y su entrada | ✅ Completa (en `main`) |
 | 3 | Ronda de ajuste | ✅ Completa (en `main`) |
 | 4 | Turnos | ✅ Completa (en `main`) |
-| 5 | Check-in | Pendiente |
+| A | Arreglos rápidos (§11) | Hecha, en `main` sin subir (falta el OK del dueño) |
+| B | Categorías y hándicap (§12) | Pendiente |
+| C | Inscripciones flexibles: check-in, llegadas tarde y pagos (§13, reemplaza la antigua parte 5) | Pendiente |
+| D | Navegación de gestión (§14) | Pendiente (primero propuesta) |
+| E | Diseño: inicio y celular (§15) | Pendiente (primero propuesta) |
 | 6 | Datos de prueba del Nacional (opcional) | Pendiente |
 
-Orden: 1 → 2 → 3 → 4 → 5 (la 3 no depende de los turnos). Flujo de cada parte:
+Orden: 1 → 2 → 3 → 4 → A → (B, C, D, E en el orden que pida el dueño). Flujo de cada parte:
 
 1. Resumen corto de lo que se va a hacer y OK del dueño antes de programar.
 2. Tests, lint, `npm run build` en backend **y** frontend, revisión en el navegador a 390 y 1280 px, y su parte del
@@ -210,7 +214,11 @@ es 0). W = la blanca (`breakSide`), Y = la amarilla.
 | 2 | Tablas: serie y su entrada | Columnas como en el PDF: Serie, Ent. serie, Car., Ent., Prom. particular, Prom. general, Pts, Puesto; perfil y ranking |
 | 3 | Ronda de ajuste | `entrants: 'AUTO'`, `adjustmentRound()`, nombre de la ronda, "Generar cuadro", observación, **test del PDF** |
 | 4 | Turnos | Migración B (turnos), "Horarios de grupos" (SUPER_ADMIN), turno en la inscripción, sorteo por turno, numeración global (§5), mesa por grupo, secciones por turno en las vistas |
-| 5 | Check-in | Check-in, W.O. automático por ausencia, compactar, posición "No se presentó", reglas de cuándo se permite cada acción |
+| A | Arreglos rápidos | Ver §11 |
+| B | Categorías y hándicap | Ver §12 |
+| C | Inscripciones flexibles (reemplaza la parte 5 "Check-in") | Ver §13 |
+| D | Navegación de gestión | Ver §14 |
+| E | Diseño: inicio y celular | Ver §15 |
 | 6 | Datos de prueba del Nacional (opcional) | Datos de prueba con 201 jugadores en 4 turnos, para probar escala y vistas en celular |
 
 ## 9. Test del caso del PDF (parte 3)
@@ -346,3 +354,73 @@ describe('Nacional de Bandas 2026: 41 grupos → 123 clasificados → ronda de a
 - Puntajes impares (7, 5, 3, 1): hay empates de 1 punto, es decir, contrasalidas igualadas.
 - PROMEDIO INDIVIDUAL = mejor promedio de una sola partida (se agrega a las tablas en la parte 2).
 - 201 jugadores, 5 por grupo → `groupLayout` da exactamente 37 grupos de 5 y 4 de 4.
+
+---
+
+## Regla general: inscripciones
+
+**Los jugadores NUNCA se inscriben solos a un torneo.** Solo un ADMIN o SUPER_ADMIN inscribe, porque el jugador
+primero tiene que pagar. No puede existir ningún endpoint ni pantalla que permita a un PLAYER inscribirse.
+
+## 11. Bloque A – Arreglos rápidos
+
+1. **Sin columna "Dif."** en ninguna tabla (no se usa en ningún torneo). `CAROM_DIFFERENCE` sale de los desempates
+   por defecto de las plantillas (sigue existiendo como criterio que se puede elegir).
+2. **Tabla general ordenada por clasificación:** primero todos los clasificados en su orden de clasificación
+   (#1, #2, #3…), después los eliminados (por posición en el grupo y luego por los criterios del formato), y al final
+   los retirados. La franja verde de clasificados queda continua, sin huecos.
+3. **Clasificado sin haber jugado:** si un clasificado no tiene ninguna partida con carambolas y entradas (todas sus
+   victorias son por W.O. o retiro), queda como el **último de los clasificados**, sin importar su posición en el
+   grupo ni sus puntos. Si hay varios, entre ellos se ordenan por posición en el grupo y luego por los criterios. En
+   el corte de los mejores N-ésimos también va detrás de los que sí jugaron.
+4. **Crear torneos sin inscritos:** el asistente no exige inscritos ni una cantidad de jugadores. Las validaciones
+   que dependen del número de jugadores son advertencias al crear y solo bloquean al generar el fixture o sortear.
+
+Tests para cada punto.
+
+## 12. Bloque B – Categorías y hándicap
+
+- Categorías de jugador, de menor a mayor: **Especial, Tercera, Segunda, Segunda Ascenso, Primera, Élite**. El
+  jugador tiene su categoría en su ficha (editable por ADMIN).
+- Distancias por defecto: Especial 18, Tercera 20, Segunda 22, Segunda Ascenso 24, Primera 26, Élite 28 (+2 por
+  categoría). En un torneo con hándicap, el SUPER_ADMIN puede ajustar la tabla de distancias de ese torneo.
+- Al inscribir a un jugador en un torneo con hándicap, el ADMIN indica (o confirma) su categoría y la distancia se
+  asigna sola según la categoría. Se guarda la categoría con la que se inscribió.
+- Los horarios NO dependen de la categoría: todos juegan contra todos sin importar su categoría.
+- La regla del hándicap del CLAUDE.md se mantiene (ventaja inicial; nunca cuenta en tablas ni estadísticas).
+
+## 13. Bloque C – Inscripciones flexibles (reemplaza la parte 5)
+
+- **Check-in por horario** y W.O. automático a los rivales de quien no se presenta (lo ya planeado en §6: Presente /
+  Ausente, contador, "marcar el resto como ausentes", cerrar check-in, compactar, posición "No se presentó").
+- **Llegada tarde:** un jugador que llega sin estar previsto puede ser inscrito por el ADMIN en un horario ya
+  sorteado y:
+  - (a) **reemplazar a un AUSENTE** en su grupo, jugando sus partidas (se anulan los W.O. automáticos de ese ausente
+    que aún no se jugaron), o
+  - (b) **volver a sortear** el horario si ninguna partida empezó.
+- **Grupo casi vacío por ausencias** (un solo jugador o casi): poder pasar a ese jugador a un grupo de otro horario
+  (más tarde o de otro día), o meter llegadas tarde en su grupo, para que nadie pase sin jugar.
+- **Mover un jugador a otro horario después del sorteo**, mientras no haya jugado ninguna partida normal.
+- Todo con **confirmación** (mostrando qué partidas cambian) y con **auditoría**.
+- **Control de pagos de inscripción:**
+  - cada torneo tiene un **valor de inscripción** (lo define el SUPER_ADMIN; puede ser 0);
+  - cada inscripción registra: estado de pago (**Pagado / Pendiente**), monto pagado, método (efectivo,
+    transferencia, Nequi, Daviplata, otro), fecha y quién lo registró. Por defecto queda "Pagado" con el valor del
+    torneo (normalmente se inscribe después de pagar); "Pendiente" sirve para reservar cupo;
+  - en inscripciones: filtro por estado de pago y un resumen **"Recaudado: $X · Pendientes: N ($Y)"**;
+  - al hacer check-in, avisar si el jugador tiene el pago pendiente;
+  - los pagos son **privados**: solo ADMIN y SUPER_ADMIN los ven, nunca en lo público ni en el perfil del jugador;
+  - montos en pesos colombianos con formato **$50.000**.
+
+## 14. Bloque D – Navegación de gestión
+
+La gestión del torneo desde el super admin es tediosa (hay que saltar entre panel, inscripciones, partidas,
+gestión…). Proponer un rediseño: **una vista por torneo con todo en un solo lugar** (resumen, horarios,
+inscripciones, check-in, grupos, partidas, cuadro, estado), cómoda también en celular. **Primero propuesta, luego
+código.**
+
+## 15. Bloque E – Diseño
+
+Rediseñar la **página de inicio** y la **experiencia en celular** para que se vea mucho más moderna y profesional. La
+página de inicio usa datos **reales** (torneos en curso y próximos, números reales), no "datos de ejemplo".
+**Primero propuesta visual, luego código.**

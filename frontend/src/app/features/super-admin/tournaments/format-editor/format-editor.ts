@@ -169,6 +169,11 @@ export class FormatEditor {
     return this.validation()?.summary.phases[index - 1]?.qualifiers ?? null;
   }
 
+  /** Problemas que dependen de la cantidad de jugadores (advertencias al crear o editar). */
+  protected deferredWarnings(v: ConfigValidation) {
+    return v.warnings.filter((w) => w.deferred);
+  }
+
   protected issuesFor(index: number): string[] {
     const prefix = `phases[${index}]`;
     return (this.validation()?.errors ?? []).filter((e) => e.path.startsWith(prefix)).map((e) => e.message);

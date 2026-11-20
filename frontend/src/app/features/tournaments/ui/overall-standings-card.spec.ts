@@ -14,12 +14,11 @@ const row = (id: number, name: string, over: Partial<OverallStandingRow> = {}): 
   ...over,
 });
 
-function renderCard(rows: OverallStandingRow[], criteria = 'Puntos › Promedio general', showDiff = false) {
+function renderCard(rows: OverallStandingRow[], criteria = 'Puntos › Promedio general') {
   TestBed.configureTestingModule({ providers: [provideRouter([])] });
   const fixture = TestBed.createComponent(OverallStandingsCard);
   fixture.componentRef.setInput('rows', rows);
   fixture.componentRef.setInput('criteria', criteria);
-  fixture.componentRef.setInput('showDiff', showDiff);
   fixture.detectChanges();
   return fixture.nativeElement as HTMLElement;
 }
@@ -31,7 +30,8 @@ describe('OverallStandingsCard (tabla general)', () => {
       row(2, 'Martín', { position: 2, points: 2, groupName: 'Grupo B', groupPosition: 2, qualification: 'DIRECTO' }),
       row(3, 'Andrés', { position: 3, groupPosition: 3 }),
     ]);
-    expect(el.querySelector('.overall__subtitle')?.textContent).toContain('Orden: Puntos › Promedio general');
+    expect(el.querySelector('.overall__subtitle')?.textContent).toContain('Primero los clasificados');
+    expect(el.querySelector('.overall__subtitle')?.textContent).toContain('Criterios: Puntos › Promedio general');
     const rows = [...el.querySelectorAll('tbody tr')];
     expect(rows.map((r) => r.className)).toEqual(['q-ok', 'q-maybe', 'out']);
     // En celular el grupo va debajo del nombre (la columna Grupo se oculta)
@@ -40,16 +40,21 @@ describe('OverallStandingsCard (tabla general)', () => {
     expect(rows[0].textContent).toContain('0,750');
   });
 
-  it('mismas columnas que la tabla del grupo, con Ent. serie y Prom. part.; Dif. solo si se pide', () => {
-    const el = renderCard([row(1, 'José', { highRunInning: 3, bestMatchAverage: 1.25, caromDiff: 8 })]);
+  it('mismas columnas que la tabla del grupo, con Ent. serie y Prom. part.; nunca Dif.', () => {
+    const el = renderCard([row(1, 'José', { highRunInning: 3, bestMatchAverage: 1.25, caromDiff: 8 })], 'Puntos › Diferencia de carambolas');
     const heads = [...el.querySelectorAll('thead th')].map((th) => th.textContent?.trim());
     expect(heads).toEqual(['#', 'Jugador', 'Grupo', 'PJ', 'PG', 'PE', 'PP', 'Serie', 'Ent. serie', 'Car.', 'Ent.', 'Prom. part.', 'Prom. gral', 'Pts']);
     const cells = [...el.querySelectorAll('tbody td')].map((td) => td.textContent?.trim());
     expect(cells.slice(7)).toEqual(['5', '3', '30', '40', '1,250', '0,750', '0']);
-    TestBed.resetTestingModule();
-    const withDiff = renderCard([row(1, 'José', { caromDiff: 8 })], 'Puntos › Diferencia', true);
-    expect([...withDiff.querySelectorAll('thead th')].at(-2)?.textContent?.trim()).toBe('Dif.');
-    expect([...withDiff.querySelectorAll('tbody td')].at(-2)?.textContent?.trim()).toBe('+8');
+  });
+
+  it('la franja de clasificados es continua: muestra las filas en el orden del backend (clasificados primero)', () => {
+    const el = renderCard([
+      row(1, 'José', { position: 1, seed: 1, qualification: 'DIRECTO', qualificationConfirmed: true }),
+      row(2, 'Martín', { position: 2, seed: 2, groupPosition: 2, qualification: 'DIRECTO', qualificationConfirmed: true, points: 0 }),
+      row(3, 'Andrés', { position: 3, groupPosition: 3, points: 4 }),
+    ]);
+    expect([...el.querySelectorAll('tbody tr')].map((r) => r.className)).toEqual(['q-ok', 'q-ok', 'out']);
   });
 
   it('sin cuadro RANKED no hay siembra ni nota de siembra', () => {
@@ -113,12 +118,12 @@ describe('PhaseView: Por grupos / Tabla general', () => {
     toggle.click();
     fixture.detectChanges();
     expect(el.querySelector('app-group-card')).toBeNull();
-    expect(el.querySelector('.overall__subtitle')?.textContent).toContain('Orden: Puntos › Mayor serie');
+    expect(el.querySelector('.overall__subtitle')?.textContent).toContain('Criterios: Puntos › Mayor serie');
     expect(el.querySelector('.overall__subtitle')?.textContent).not.toContain('Enfrentamiento');
-    expect(el.textContent).not.toContain('Dif.'); // sin CAROM_DIFFERENCE no hay columna Dif.
+    expect(el.textContent).not.toContain('Dif.');
   });
 
-  it('con CAROM_DIFFERENCE en el formato, las tablas de los grupos muestran Dif.', () => {
+  it('aunque el formato desempate por diferencia de carambolas, no hay columna Dif.', () => {
     TestBed.configureTestingModule({ providers: [provideRouter([])] });
     const fixture = TestBed.createComponent(PhaseView);
     const p = phase();
@@ -126,6 +131,6 @@ describe('PhaseView: Por grupos / Tabla general', () => {
     fixture.componentRef.setInput('phase', p);
     fixture.detectChanges();
     const el = fixture.nativeElement as HTMLElement;
-    expect([...el.querySelectorAll('app-group-card thead th')].filter((th) => th.textContent?.trim() === 'Dif.')).toHaveLength(2);
+    expect(el.textContent).not.toContain('Dif.');
   });
 });

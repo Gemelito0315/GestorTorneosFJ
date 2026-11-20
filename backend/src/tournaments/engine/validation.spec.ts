@@ -1,5 +1,5 @@
 import type { PhaseConfig, TournamentConfig } from './config.types.js';
-import { validateTournamentConfig } from './config-validator.js';
+import { validateConfigForEditing, validateTournamentConfig } from './config-validator.js';
 import { DEFAULT_RULES, TOURNAMENT_TEMPLATES } from './templates.js';
 import { checkAction, checkTransition } from './tournament-policy.js';
 
@@ -95,6 +95,47 @@ describe('validateTournamentConfig', () => {
     const c = config(knockout(null, 'SEEDED'));
     c.rules.tiebreakers = ['POINTS', 'POINTS'];
     expect(errorsOf(c).join()).toContain('no se pueden repetir');
+  });
+
+  it('las plantillas no traen la diferencia de carambolas como desempate por defecto', () => {
+    expect(DEFAULT_RULES.tiebreakers).not.toContain('CAROM_DIFFERENCE');
+    for (const t of TOURNAMENT_TEMPLATES) expect(t.config.rules.tiebreakers).not.toContain('CAROM_DIFFERENCE');
+  });
+});
+
+describe('validateConfigForEditing (crear y editar sin exigir inscritos)', () => {
+  it('lo que depende de la cantidad de jugadores es advertencia, no error', () => {
+    // 4 grupos con 10 jugadores → grupos de 2: con validateTournamentConfig es error
+    const c = config(groups(4), knockout(8, 'GROUP_CROSS'));
+    expect(errorsOf(c, 10)).not.toEqual([]);
+    const v = validateConfigForEditing(c, 10);
+    expect(v.valid).toBe(true);
+    expect(v.errors).toEqual([]);
+    expect(v.warnings.filter((w) => w.deferred).map((w) => w.message).join()).toContain('Cada grupo necesita al menos 3');
+    expect(v.summary.playerCount).toBe(10);
+  });
+
+  it('con 0 inscritos o sin cantidad también es válido', () => {
+    const c = config(groups(4), knockout(8, 'GROUP_CROSS'));
+    expect(validateConfigForEditing(c, null).valid).toBe(true);
+    expect(validateConfigForEditing(c, 0).valid).toBe(true);
+    expect(validateConfigForEditing(config(knockout(null, 'SEEDED', { thirdPlaceMatch: true } as Partial<PhaseConfig>)), 3).valid).toBe(true);
+  });
+
+  it('lo que está mal en el formato en sí sigue bloqueando (con o sin jugadores)', () => {
+    const c = config(groups(4), knockout(16, 'RANKED'));
+    for (const players of [null, 16, 2]) {
+      const v = validateConfigForEditing(c, players);
+      expect(v.valid).toBe(false);
+      expect(v.errors.map((e) => e.message).join()).toContain('Deben coincidir');
+      expect(v.errors.every((e) => !e.deferred)).toBe(true);
+    }
+  });
+
+  it('más de 256 jugadores: advertencia al editar (bloquea al generar)', () => {
+    const v = validateConfigForEditing(config(knockout(null, 'SEEDED')), 300);
+    expect(v.valid).toBe(true);
+    expect(v.warnings.some((w) => w.deferred && w.path === 'players')).toBe(true);
   });
 });
 

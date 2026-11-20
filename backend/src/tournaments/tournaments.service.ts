@@ -22,7 +22,7 @@ import {
   groupSizeProblem,
 } from './engine/build-fixture.js';
 import { AUTO_ENTRANTS, type TournamentConfig } from './engine/config.types.js';
-import { type ConfigIssue, validateTournamentConfig } from './engine/config-validator.js';
+import { type ConfigIssue, validateConfigForEditing, validateTournamentConfig } from './engine/config-validator.js';
 import { shiftFormatProblem, shiftLabel } from './engine/shifts.js';
 import type { Rng } from './engine/random.js';
 import { TOURNAMENT_TEMPLATES } from './engine/templates.js';
@@ -85,8 +85,9 @@ export class TournamentsService {
     return TOURNAMENT_TEMPLATES;
   }
 
+  /** Lo usa el editor de formato (asistente y gestión): lo que depende de los jugadores es advertencia. */
   validateConfig({ config, playerCount }: ValidateConfigDto) {
-    return validateTournamentConfig(config as TournamentConfig, playerCount ?? null);
+    return validateConfigForEditing(config as TournamentConfig, playerCount ?? null);
   }
 
   // ─────────────── Público ───────────────

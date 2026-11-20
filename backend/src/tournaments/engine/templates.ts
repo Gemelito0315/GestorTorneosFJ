@@ -13,7 +13,8 @@ export const DEFAULT_RULES: Rules = {
   inningsLimit: 50,
   allowDraws: true,
   points: { win: 2, draw: 1, loss: 0 },
-  tiebreakers: ['POINTS', 'HEAD_TO_HEAD', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'],
+  // Sin CAROM_DIFFERENCE (decidido por el dueño: no se usa en ningún torneo; sigue disponible en el editor)
+  tiebreakers: ['POINTS', 'HEAD_TO_HEAD', 'GENERAL_AVERAGE', 'HIGH_RUN'],
   handicap: false,
 };
 

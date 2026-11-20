@@ -15,6 +15,11 @@ export interface ConfigIssue {
   /** Dónde está el problema, p. ej. "phases[1].entrants". */
   path: string;
   message: string;
+  /**
+   * Problema que depende de la cantidad de jugadores, rebajado a advertencia al crear o editar el
+   * formato (`validateConfigForEditing`). Bloquea recién al generar el fixture o sortear.
+   */
+  deferred?: true;
 }
 
 export interface PhaseSummary {
@@ -148,6 +153,28 @@ export function validateTournamentConfig(
     errors,
     warnings,
     summary: { playerCount, phases, totalMatches },
+  };
+}
+
+/**
+ * Validación para CREAR o EDITAR el formato (decidido por el dueño): un torneo se puede crear sin
+ * inscritos y sin saber cuántos llegarán. Solo bloquea lo que está mal en el formato en sí (lo que se
+ * detecta sin cantidad de jugadores); lo que falla únicamente con `playerCount` jugadores pasa a
+ * advertencia (`deferred: true`). Generar el fixture y sortear un turno siguen bloqueando.
+ * El resumen se calcula con `playerCount` (la cantidad de prueba o los inscritos).
+ */
+export function validateConfigForEditing(config: TournamentConfig, playerCount: number | null = null): ConfigValidation {
+  const structural = validateTournamentConfig(config);
+  if (playerCount === null) return structural;
+  const full = validateTournamentConfig(config, playerCount);
+  const key = (i: ConfigIssue) => `${i.path}\u0000${i.message}`;
+  const structuralKeys = new Set(structural.errors.map(key));
+  const deferred = full.errors.filter((e) => !structuralKeys.has(key(e))).map((e) => ({ ...e, deferred: true as const }));
+  return {
+    valid: structural.valid,
+    errors: structural.errors,
+    warnings: [...deferred, ...full.warnings],
+    summary: full.summary,
   };
 }
 

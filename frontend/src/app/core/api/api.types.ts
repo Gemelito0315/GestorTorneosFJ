@@ -157,6 +157,8 @@ export interface TournamentTemplate {
 export interface ConfigIssue {
   path: string;
   message: string;
+  /** Depende de la cantidad de jugadores: no impide crear ni guardar; bloquea al generar el fixture o sortear. */
+  deferred?: boolean;
 }
 
 export interface PhaseSummary {

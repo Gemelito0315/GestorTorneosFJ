@@ -59,6 +59,11 @@ describe('Torneos (e2e)', () => {
     expect(ok.body.valid).toBe(true);
     expect(ok.body.summary.totalMatches).toBe(31);
 
+    // Con pocos jugadores el formato sigue siendo válido (se puede crear sin inscritos): solo advierte
+    const few = await auth(http().post('/api/tournaments/validate-config')).send({ config, playerCount: 2 }).expect(200);
+    expect(few.body.valid).toBe(true);
+    expect(few.body.warnings.some((w: { deferred?: boolean }) => w.deferred)).toBe(true);
+
     const bad = await auth(http().post('/api/tournaments/validate-config'))
       .send({ config: { ...config, phases: [config.phases[0], { ...config.phases[1], entrants: 16 }] } })
       .expect(200);

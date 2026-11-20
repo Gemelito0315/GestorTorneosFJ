@@ -213,7 +213,7 @@ Ejemplo "4 grupos de 4, clasifican 2, cuartos, semifinal y final":
   "version": 1,
   "rules": { "distance": 30, "inningsLimit": 50, "allowDraws": true,
              "points": { "win": 2, "draw": 1, "loss": 0 },
-             "tiebreakers": ["POINTS", "HEAD_TO_HEAD", "GENERAL_AVERAGE", "HIGH_RUN", "CAROM_DIFFERENCE"],
+             "tiebreakers": ["POINTS", "HEAD_TO_HEAD", "GENERAL_AVERAGE", "HIGH_RUN"],
              "handicap": false },
   "phases": [
     { "type": "GRUPOS", "name": "Fase de grupos", "groups": { "mode": "GROUP_COUNT", "value": 4 },

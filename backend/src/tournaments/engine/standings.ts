@@ -364,11 +364,23 @@ export interface QualifierEntry {
   kind: 'DIRECTO' | 'MEJOR_POSICION';
 }
 
+/** Orden PROVISIONAL de los clasificados (sin ocultar "por definir"): lo usa la tabla general. */
+export interface QualifierOrderEntry {
+  playerId: number;
+  level: number;
+  /** Clasificó sin ninguna partida con números (solo W.O./retiros): va al final del ranking. */
+  withoutPlaying: boolean;
+  /** Empatado en todos los criterios con otro de su misma posición y sin orden manual. */
+  tieUnresolved: boolean;
+}
+
 export interface PhaseQualification {
   /** Todas las partidas de la fase terminadas. */
   complete: boolean;
   /** Ranking de clasificados ("Clasificado nº k" = ranking[k-1]). */
   ranking: QualifierEntry[];
+  /** Mismo orden que `ranking`, con el jugador aunque su lugar todavía sea "por definir". */
+  order: QualifierOrderEntry[];
   /** Jugadores clasificados (también provisional mientras no termina la fase). */
   qualified: Map<number, 'DIRECTO' | 'MEJOR_POSICION'>;
   /** Empates entre jugadores de distintos grupos que afectan el ranking. */
@@ -394,7 +406,11 @@ export interface PhaseQualificationInput {
  *    reales, p. ej. el Nacional de Bandas);
  *  - un empate que sobrevive a todos los criterios y afecta quién clasifica (corte de los mejores
  *    terceros) o el orden "Clasificado nº k" deja esos lugares "por definir" hasta el orden manual.
- *    Nunca se desempata por siembra ni por nombre.
+ *    Nunca se desempata por siembra ni por nombre;
+ *  - CLASIFICADO SIN HABER JUGADO (decidido por el dueño): quien no tiene ninguna partida con números
+ *    (todas sus victorias por W.O. o retiro, sin promedio) es el ÚLTIMO de los clasificados, sin
+ *    importar su posición en el grupo ni sus puntos. Si son varios, entre ellos por posición en el
+ *    grupo y luego por los criterios. En el corte de los mejores N-ésimos va detrás de los que jugaron.
  */
 export function computePhaseQualification(input: PhaseQualificationInput): PhaseQualification {
   const { groups, qualifiersPerGroup: q, bestRanked } = input;
@@ -403,8 +419,12 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
   const criteria = crossGroupCriteria(input.tiebreakers);
 
   const ranking: QualifierEntry[] = [];
+  const order: QualifierOrderEntry[] = [];
   const qualified = new Map<number, 'DIRECTO' | 'MEJOR_POSICION'>();
   const ties: TieCluster[] = [];
+  // Clasificados sin haber jugado: se agregan al final del ranking (empates con posiciones relativas)
+  const deferred: { entry: QualifierEntry; order: QualifierOrderEntry }[] = [];
+  const deferredTies: TieCluster[] = [];
 
   const levels = Array.from({ length: q }, (_, i) => i + 1);
   if (bestRanked) levels.push(bestRanked.position);
@@ -422,7 +442,15 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
       const m = g.members.find((x) => x.playerId === row.playerId)!;
       return { playerId: row.playerId, name: m.name, seed: m.seed, stats: row };
     });
-    const { ranked, ties: levelTies } = rankItems(items, criteria, { headToHead: null, manual });
+    // Primero los que jugaron alguna partida con números; detrás, los que solo ganaron por W.O./retiro
+    const played = rankItems(items.filter((i) => !withoutPlaying(i.stats)), criteria, { headToHead: null, manual });
+    const unplayed = rankItems(items.filter((i) => withoutPlaying(i.stats)), criteria, { headToHead: null, manual });
+    const playedCount = played.ranked.length;
+    const ranked = [...played.ranked, ...unplayed.ranked];
+    const levelTies = [
+      ...played.ties,
+      ...unplayed.ties.map((t) => ({ ...t, from: t.from + playedCount, to: t.to + playedCount })),
+    ];
     const selected = ranked.slice(0, take);
     for (const r of selected) qualified.set(r.item.playerId, kind);
 
@@ -432,26 +460,53 @@ export function computePhaseQualification(input: PhaseQualificationInput): Phase
     const cutoffSplitsTie = levelTies.some((t) => !t.manual && t.from <= take && t.to > take);
     const groupOf = (playerId: number) => rows.find((x) => x.row.playerId === playerId)!.g.groupId;
 
-    for (const r of selected) {
+    const levelStart = ranking.length;
+    const deferredStart = deferred.length;
+    selected.forEach((r, i) => {
       const unresolved = r.tieUnresolved && (input.rankingNeeded || cutoffSplitsTie);
-      ranking.push({
+      const entry: QualifierEntry = {
         playerId: levelUndetermined || unresolved ? null : r.item.playerId,
         groupId: groupOf(r.item.playerId),
         level,
         kind,
-      });
-    }
+      };
+      const late = i >= playedCount;
+      const orderEntry = { playerId: r.item.playerId, level, withoutPlaying: late, tieUnresolved: r.tieUnresolved };
+      if (late) {
+        deferred.push({ entry, order: orderEntry });
+      } else {
+        ranking.push(entry);
+        order.push(orderEntry);
+      }
+    });
 
     if (complete && !rows.some(({ row }) => row.tieUnresolved)) {
-      const offset = ranking.length - selected.length;
       for (const t of levelTies) {
-        const relevant = input.rankingNeeded || (t.from <= take && t.to > take);
-        if (relevant) ties.push({ ...t, from: t.from + offset, to: t.to + offset });
+        const straddlesCut = t.from <= take && t.to > take;
+        if (t.from <= playedCount) {
+          if (input.rankingNeeded || straddlesCut) ties.push({ ...t, from: t.from + levelStart, to: t.to + levelStart });
+        } else if ((input.rankingNeeded && t.from <= take) || straddlesCut) {
+          const shift = deferredStart - playedCount;
+          deferredTies.push({ ...t, from: t.from + shift, to: t.to + shift });
+        }
       }
     }
   }
 
-  return { complete, ranking, qualified, ties };
+  // Los clasificados sin haber jugado cierran el ranking (en orden de posición en el grupo y criterios)
+  const base = ranking.length;
+  for (const d of deferred) {
+    ranking.push(d.entry);
+    order.push(d.order);
+  }
+  for (const t of deferredTies) ties.push({ ...t, from: t.from + base, to: t.to + base });
+
+  return { complete, ranking, order, qualified, ties };
+}
+
+/** Sin ninguna partida con números (solo W.O. o retiros): no tiene promedio. */
+export function withoutPlaying(s: StandingStats): boolean {
+  return s.playedWithStats === 0;
 }
 
 // ─────────────────────────── Observación (columna OBSERVACIÓN de las tablas) ───────────────────────────
@@ -537,11 +592,14 @@ export interface OverallStandingsInput {
 }
 
 /**
- * Tabla general: TODOS los jugadores de la fase de grupos en una sola tabla, ordenados por los
- * criterios del formato (sin HEAD_TO_HEAD, puntos totales). Es una vista informativa: quién clasifica
- * y con qué siembra lo decide computePhaseQualification (primero la posición en el grupo).
- * Los empates exactos comparten posición (no se desempata por siembra ni por nombre).
- * Los que no pueden clasificar (retirados) van al final.
+ * Tabla general: TODOS los jugadores de la fase de grupos en una sola tabla (decidido por el dueño):
+ *  1. primero los clasificados, en su orden de clasificación (el de computePhaseQualification:
+ *     posición en el grupo, criterios, y los que clasificaron sin jugar al final), así la franja de
+ *     clasificados es continua;
+ *  2. después los eliminados, por posición en el grupo y luego por los criterios del formato (sin
+ *     HEAD_TO_HEAD, puntos totales);
+ *  3. al final los que no pueden clasificar (retirados).
+ * Los empates exactos (sin orden manual) comparten posición; nunca se desempata por siembra ni nombre.
  */
 export function computeOverallStandings(input: OverallStandingsInput): OverallStandingRow[] {
   const criteria = crossGroupCriteria(input.tiebreakers);
@@ -556,12 +614,25 @@ export function computeOverallStandings(input: OverallStandingsInput): OverallSt
     stats: x.row,
   });
 
-  const { ranked } = rankItems(all.filter((x) => x.row.eligible).map(toItem), criteria, {
-    headToHead: null,
-    manual: NO_MANUAL_ORDER,
-  });
-
   const q = input.qualification;
+  const byId = new Map(all.map((x) => [x.row.playerId, x]));
+
+  // 1. Clasificados en su orden; 2. eliminados por posición en el grupo y criterios
+  type Placed = { item: RankItem; tieUnresolved: boolean; tieKey: string };
+  const placed: Placed[] = [];
+  for (const o of q?.order ?? []) {
+    const x = byId.get(o.playerId);
+    if (x?.row.eligible) placed.push({ item: toItem(x), tieUnresolved: o.tieUnresolved, tieKey: `Q${o.level}${o.withoutPlaying ? 'w' : ''}` });
+  }
+  const rest = all.filter((x) => x.row.eligible && !q?.qualified.has(x.row.playerId));
+  for (const level of [...new Set(rest.map((x) => x.row.position))].sort((a, b) => a - b)) {
+    const { ranked } = rankItems(rest.filter((x) => x.row.position === level).map(toItem), criteria, {
+      headToHead: null,
+      manual: NO_MANUAL_ORDER,
+    });
+    for (const r of ranked) placed.push({ item: r.item, tieUnresolved: r.tieUnresolved, tieKey: `E${level}` });
+  }
+
   const seedOf = new Map<number, number>();
   if (q && input.showSeed) {
     q.ranking.forEach((entry, i) => {
@@ -569,7 +640,6 @@ export function computeOverallStandings(input: OverallStandingsInput): OverallSt
     });
   }
 
-  const byId = new Map(all.map((x) => [x.row.playerId, x]));
   const view = (x: Entry, position: number, tieUnresolved: boolean): OverallStandingRow => {
     const mark = x.row.eligible ? (q?.qualified.get(x.row.playerId) ?? null) : null;
     return {
@@ -588,10 +658,11 @@ export function computeOverallStandings(input: OverallStandingsInput): OverallSt
   };
 
   const result: OverallStandingRow[] = [];
-  ranked.forEach((r, i) => {
-    // Empatado en todo con el anterior → comparte su posición
-    const prev = ranked[i - 1];
-    const shared = i > 0 && r.tieUnresolved && prev.tieUnresolved && sameStats(prev.item.stats, r.item.stats, criteria);
+  placed.forEach((r, i) => {
+    // Empatado en todo con el anterior (mismo bloque) → comparte su posición
+    const prev = placed[i - 1];
+    const shared =
+      i > 0 && r.tieUnresolved && prev.tieUnresolved && prev.tieKey === r.tieKey && sameStats(prev.item.stats, r.item.stats, criteria);
     result.push(view(byId.get(r.item.playerId)!, shared ? result[i - 1].position : i + 1, r.tieUnresolved));
   });
   const ineligible = all

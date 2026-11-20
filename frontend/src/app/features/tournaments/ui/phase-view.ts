@@ -44,7 +44,7 @@ import { OverallStandingsCard } from './overall-standings-card';
       }
 
       @if (viewMode() === 'overall' && phase().overallStandings?.length) {
-        <app-overall-standings-card [rows]="overallRows()" [complete]="phaseComplete()" [criteria]="criteria()" [showDiff]="showDiff()" />
+        <app-overall-standings-card [rows]="overallRows()" [complete]="phaseComplete()" [criteria]="criteria()" />
       } @else {
         @for (sec of sections(); track sec.key) {
           @if (sec.title) {
@@ -56,7 +56,7 @@ import { OverallStandingsCard } from './overall-standings-card';
           @if (sec.groups.length) {
             <div class="grid groups" [style.--grid-cols]="phase().groups.length > 1 ? 2 : 1">
               @for (g of sec.groups; track g.id) {
-                <app-group-card [group]="g" [showDiff]="showDiff()" />
+                <app-group-card [group]="g" />
               }
             </div>
           }
@@ -180,9 +180,6 @@ export class PhaseView {
     const names = [...new Set(this.phase().matches.map((m) => m.roundName).filter((n) => !!n))];
     return (names[1] ?? 'la segunda ronda').toLocaleLowerCase('es');
   });
-
-  /** Columna Dif. en las tablas solo si el formato desempata por diferencia de carambolas. */
-  protected readonly showDiff = computed(() => (this.phase().settings.rules?.tiebreakers ?? []).includes('CAROM_DIFFERENCE'));
 
   /** Jornadas (con turnos, cada turno tiene las suyas: "jue, 20 nov, 2:00 p. m. · Jornada 1"). */
   protected readonly visibleRounds = computed(() => {

@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { RouterLink } from '@angular/router';
 import type { OverallStandingRow } from '../../../core/api/api.types';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
-import { formatDecimal, signedNumber } from '../../matches/match-format';
+import { formatDecimal } from '../../matches/match-format';
 import { ObservationTag } from './observation-tag';
 
 /**
- * Tabla general de la fase de grupos: todos los jugadores en una sola tabla, ordenados por los
- * criterios de desempate del formato (sin enfrentamiento directo, con puntos totales). Es
- * informativa: quién clasifica y con qué siembra lo decide primero la posición en el grupo.
+ * Tabla general de la fase de grupos: todos los jugadores en una sola tabla, en el orden que calcula
+ * el backend: primero los clasificados en su orden de clasificación (#1, #2…), después los
+ * eliminados (posición en el grupo y criterios) y al final los retirados. Así la franja de
+ * clasificados es continua.
  * Celular (< 768 px): # · Jugador · Prom. gral · Pts con table-layout fijo (sin scroll; el nombre se
  * recorta con "…"; Serie y el resto de columnas quedan en las tablas de grupo y en pantallas anchas).
  * La siembra (#k) solo se muestra cuando la fase siguiente es un cuadro por ranking (RANKED).
@@ -25,7 +26,8 @@ import { ObservationTag } from './observation-tag';
         <div class="overall__titles">
           <h3>Tabla general de clasificación</h3>
           <p class="text-muted overall__subtitle">
-            {{ rows().length }} jugadores · Orden: {{ criteria() }}
+            {{ rows().length }} jugadores · Primero los clasificados en su orden, luego el resto por posición en el grupo ·
+            Criterios: {{ criteria() }}
           </p>
         </div>
         <span class="badge" [class.badge--success]="complete()" [class.badge--neutral]="!complete()">
@@ -51,9 +53,6 @@ import { ObservationTag } from './observation-tag';
               <th scope="col" class="numeric md" title="Entradas">Ent.</th>
               <th scope="col" class="numeric md" title="Promedio particular: el mejor de una sola partida">Prom. part.</th>
               <th scope="col" class="numeric col-prom" title="Promedio general (carambolas ÷ entradas)">Prom. gral</th>
-              @if (showDiff()) {
-                <th scope="col" class="numeric md" title="Diferencia de carambolas (a favor − en contra)">Dif.</th>
-              }
               <th scope="col" class="numeric col-pts" title="Puntos">Pts</th>
               @if (hasObservations()) {
                 <th scope="col" class="md" title="Qué le toca en la eliminación">Observación</th>
@@ -96,9 +95,6 @@ import { ObservationTag } from './observation-tag';
                 <td class="numeric md">{{ r.innings }}</td>
                 <td class="numeric md">{{ r.innings ? dec(r.bestMatchAverage) : '–' }}</td>
                 <td class="numeric strong-prom">{{ r.innings ? dec(r.average) : '–' }}</td>
-                @if (showDiff()) {
-                  <td class="numeric md">{{ signed(r.caromDiff) }}</td>
-                }
                 <td class="numeric strong">{{ r.points }}</td>
                 @if (hasObservations()) {
                   <td class="md">@if (r.observation) {<app-observation-tag [text]="r.observation" />}</td>
@@ -169,14 +165,11 @@ export class OverallStandingsCard {
   readonly complete = input(false);
   /** Criterios del formato, ya en texto ("Puntos › Promedio general › …"). */
   readonly criteria = input('');
-  /** El formato desempata por diferencia de carambolas: se muestra la columna Dif. */
-  readonly showDiff = input(false);
 
   protected readonly hasSeeds = computed(() => this.rows().some((r) => r.seed !== null));
   protected readonly hasObservations = computed(() => this.rows().some((r) => r.observation));
 
   protected readonly dec = formatDecimal;
-  protected readonly signed = signedNumber;
 
   protected rowClass(r: OverallStandingRow): string {
     if (!r.eligible) return 'out';

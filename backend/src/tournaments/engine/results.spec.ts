@@ -546,7 +546,7 @@ describe('avance: grupos → cuartos (cruce 1A-2B)', () => {
 describe('mejores terceros y ranking de clasificados (RANKED)', () => {
   const config = (): TournamentConfig => ({
     version: 1,
-    rules: { ...template('grupos-eliminacion').rules },
+    rules: { ...template('grupos-eliminacion').rules, tiebreakers: ['POINTS', 'HEAD_TO_HEAD', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'] },
     phases: [
       {
         type: 'GRUPOS', name: 'Grupos', groups: { mode: 'GROUP_COUNT', value: 3 }, legs: 1,
@@ -676,7 +676,7 @@ describe('retiros', () => {
   it('retiro antes de la eliminación con mejores terceros: se recalculan los terceros que clasifican', () => {
     const config: TournamentConfig = {
       version: 1,
-      rules: { ...template('grupos-eliminacion').rules },
+      rules: { ...template('grupos-eliminacion').rules, tiebreakers: ['POINTS', 'HEAD_TO_HEAD', 'GENERAL_AVERAGE', 'HIGH_RUN', 'CAROM_DIFFERENCE'] },
       phases: [
         { type: 'GRUPOS', name: 'Grupos', groups: { mode: 'GROUP_COUNT', value: 3 }, legs: 1, qualifiersPerGroup: 2, bestRanked: { position: 3, count: 2 } },
         { type: 'ELIMINACION', name: 'Final', entrants: 8, pairing: 'RANKED', thirdPlaceMatch: false },

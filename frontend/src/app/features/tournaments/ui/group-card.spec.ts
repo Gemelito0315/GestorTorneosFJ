@@ -4,11 +4,10 @@ import type { TournamentGroup } from '../../../core/api/api.types';
 import { standing } from '../../matches/testing';
 import { GroupCard } from './group-card';
 
-function render(group: Partial<TournamentGroup>, showDiff = false) {
+function render(group: Partial<TournamentGroup>) {
   TestBed.configureTestingModule({ providers: [provideRouter([])] });
   const fixture = TestBed.createComponent(GroupCard);
   fixture.componentRef.setInput('group', { id: 1, name: 'Grupo A', complete: false, players: [], standings: [], ...group });
-  fixture.componentRef.setInput('showDiff', showDiff);
   fixture.detectChanges();
   return fixture.nativeElement as HTMLElement;
 }
@@ -49,15 +48,11 @@ describe('GroupCard (tabla de posiciones)', () => {
     expect(visible).toEqual(['#', 'Jugador', 'Serie', 'Prom. gral', 'Pts']);
   });
 
-  it('columna Dif. (con signo) solo si el formato desempata por diferencia de carambolas', () => {
-    const rows = [standing(1, 'José', { caromDiff: 15 }), standing(2, 'Martín', { caromDiff: -15 }), standing(3, 'Andrés')];
-    expect(render({ standings: rows }).textContent).not.toContain('Dif.');
-    TestBed.resetTestingModule();
-    const el = render({ standings: rows }, true);
-    const heads = [...el.querySelectorAll('thead th')].map((th) => th.textContent?.trim());
-    expect(heads.slice(-2)).toEqual(['Dif.', 'Pts']);
-    const diffs = [...el.querySelectorAll('tbody tr')].map((tr) => [...tr.querySelectorAll('td')].at(-2)?.textContent?.trim());
-    expect(diffs).toEqual(['+15', '−15', '0']);
+  it('nunca muestra la columna Dif. (la diferencia de carambolas no se usa)', () => {
+    const rows = [standing(1, 'José', { caromDiff: 15 }), standing(2, 'Martín', { caromDiff: -15 })];
+    const el = render({ standings: rows });
+    expect(el.textContent).not.toContain('Dif.');
+    expect(el.textContent).not.toContain('+15');
   });
 
   it('marca empates sin resolver, mejores terceros y retirados', () => {

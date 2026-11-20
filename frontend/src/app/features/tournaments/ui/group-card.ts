@@ -2,7 +2,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { RouterLink } from '@angular/router';
 import type { StandingRow, TournamentGroup } from '../../../core/api/api.types';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
-import { formatDecimal, signedNumber } from '../../matches/match-format';
+import { formatDecimal } from '../../matches/match-format';
 import { ObservationTag } from './observation-tag';
 
 /**
@@ -11,8 +11,8 @@ import { ObservationTag } from './observation-tag';
  * Prom. general y Pts (la posición es la primera columna). Celular: #, Jugador, Serie, Prom. gral y
  * Pts. Las columnas dependen del ancho de la TARJETA (container queries), no de la ventana: con
  * dos grupos por fila la tarjeta es angosta aunque la pantalla sea ancha. Desde 480 px de tarjeta:
- * PJ, Ent. serie, Car., Ent., Prom. part. y Dif. (si el formato desempata por diferencia de
- * carambolas); desde 620 px también PG/PE/PP.
+ * PJ, Ent. serie, Car., Ent. y Prom. part.; desde 620 px también PG/PE/PP. Sin columna "Dif."
+ * (decidido por el dueño: la diferencia de carambolas no se usa en ningún torneo).
  * Clasificados: franja de color (sólida = confirmado; rayada = provisional).
  * OBSERVACIÓN (directo / ronda de ajuste / eliminado, cuando la fase de grupos terminó): columna
  * desde 620 px de tarjeta; más angosta, debajo del nombre.
@@ -52,9 +52,6 @@ import { ObservationTag } from './observation-tag';
               <th scope="col" class="numeric md" title="Entradas">Ent.</th>
               <th scope="col" class="numeric md" title="Promedio particular: el mejor de una sola partida">Prom. part.</th>
               <th scope="col" class="numeric" title="Promedio general (carambolas ÷ entradas)">Prom. gral</th>
-              @if (showDiff()) {
-                <th scope="col" class="numeric md" title="Diferencia de carambolas (a favor − en contra)">Dif.</th>
-              }
               <th scope="col" class="numeric" title="Puntos">Pts</th>
               @if (hasObservations()) {
                 <th scope="col" class="md wide" title="Qué le toca en la eliminación">Observación</th>
@@ -97,9 +94,6 @@ import { ObservationTag } from './observation-tag';
                 <td class="numeric md">{{ r.innings }}</td>
                 <td class="numeric md">{{ r.innings ? dec(r.bestMatchAverage) : '–' }}</td>
                 <td class="numeric">{{ r.innings ? dec(r.average) : '–' }}</td>
-                @if (showDiff()) {
-                  <td class="numeric md">{{ signed(r.caromDiff) }}</td>
-                }
                 <td class="numeric strong">{{ r.points }}</td>
                 @if (hasObservations()) {
                   <td class="md wide">@if (r.observation) {<app-observation-tag [text]="r.observation" />}</td>
@@ -150,10 +144,7 @@ import { ObservationTag } from './observation-tag';
 })
 export class GroupCard {
   readonly group = input.required<TournamentGroup>();
-  /** El formato desempata por diferencia de carambolas: se muestra la columna Dif. */
-  readonly showDiff = input(false);
   protected readonly dec = formatDecimal;
-  protected readonly signed = signedNumber;
   protected readonly rows = computed(() => this.group().standings ?? []);
   protected readonly hasQualifiers = computed(() => this.rows().some((r) => r.qualification));
   protected readonly hasObservations = computed(() => this.rows().some((r) => r.observation));

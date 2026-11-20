@@ -194,6 +194,7 @@ describe('Nacional de Bandas 2026: 41 grupos → 123 clasificados → ronda de a
     const q: PhaseQualification = {
       complete: true,
       ranking: [1, 2, 3, 4].map((playerId) => ({ playerId, groupId: 1, level: 1, kind: 'DIRECTO' as const })),
+      order: [],
       qualified: new Map([1, 2, 3, 4].map((id) => [id, 'DIRECTO' as const])),
       ties: [],
     };
@@ -211,6 +212,7 @@ describe('Nacional de Bandas 2026: 41 grupos → 123 clasificados → ronda de a
     const base: PhaseQualification = {
       complete: true,
       ranking: [entry(null, 1), entry(null, 2), entry(3, 3), entry(4, 1), entry(5, 2), entry(6, 3)],
+      order: [],
       qualified: new Map([1, 2, 3, 4, 5, 6].map((id) => [id, 'DIRECTO' as const])),
       ties: [{ playerIds: [1, 2], from: 1, to: 2, manual: false }],
     };

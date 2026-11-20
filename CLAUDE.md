@@ -19,6 +19,8 @@ Roles:
 - `PLAYER` accounts are created by an admin with a temporary password (`mustChangePassword = true`) and can view their own performance.
 - Anonymous visitors can browse tournaments, search players by name/city, and view stats and history.
 
+**General rule (decided by the owner): players NEVER enroll themselves in a tournament.** Only an ADMIN or SUPER_ADMIN enrolls, because the player has to pay first. No endpoint or screen may let a `PLAYER` enroll: the enrollment endpoints (`POST/PATCH/DELETE /tournaments/:id/players…`) carry `@Roles(Role.ADMIN)`, and `PLAYER` routes (`/me`) are read-only. `enrollment-roles.spec.ts` enforces both.
+
 ## Commands
 
 Repo root (`package.json` only holds `concurrently` and orchestration scripts):
@@ -132,7 +134,8 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - `tournament-policy.ts`: which action is allowed in which status, plus state transitions.
   - `templates.ts`.
 - **Persistence:** `fixture-writer.ts` turns a plan into rows inside a transaction (Phase, Group, GroupPlayer, Match, MatchSlot). `TournamentsService` and `prisma/seed-tournaments.ts` both use it.
-- **Validation layers:** `TournamentConfigDto` checks the **shape** (it uses a class-transformer discriminator on `phases[].type`). `validateTournamentConfig(config, playerCount?)` checks **coherence** and returns `{ valid, errors, warnings, summary }`. It runs on create/update without `playerCount`, and with it in `validate-config` and when generating the fixture.
+- **Validation layers:** `TournamentConfigDto` checks the **shape** (it uses a class-transformer discriminator on `phases[].type`). `validateTournamentConfig(config, playerCount?)` checks **coherence** and returns `{ valid, errors, warnings, summary }`. It runs on create/update without `playerCount`, and with it when generating the fixture.
+  - **Tournaments can be created without enrollments** (decided by the owner). `validate-config` (format editor in the wizard and the manage page) uses `validateConfigForEditing(config, playerCount)`: only errors found without a player count block; errors that appear only with `playerCount` become warnings with `deferred: true` (shown in a yellow box "No impide guardar…"). Generating the fixture and drawing a shift still block.
 - **Venues** (`Tournament.venues`, Json `[{ id, name, city?, address?, tableCount, tables? }]`):
   - `VenueDto` validates at most 20 venues, tables 1–99 and an `id` length limit. The service rejects repeated names (case-insensitive) or repeated ids, because matches store the venue **name** (`Match.venueName`).
   - `Tournament.venue` (free text) is kept as a summary; if it is empty, it gets the venue names.
@@ -162,7 +165,7 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - Enrollments: `TournamentPlayer.shiftId` (required when the tournament has shifts, 400 `SHIFT_REQUIRED`). Policy `enrollInShift` (BORRADOR/PROGRAMADO/EN_CURSO) replaces `enroll`, and `allowedActions.enroll` mirrors it. Changes only touch **undrawn** shifts (409 `SHIFT_DRAWN`), run under `lockTournament()` and never discard the fixture.
   - "Generar fixture" with shifts writes `buildPhaseShells(config)` (phases with no groups/matches). `deleteFixture`/`writeFixture` reset `groupsDrawnAt`.
   - **Draw** (`POST …/shifts/:shiftId/draw`, ADMIN+, policy `drawShift`, `{ keepGroupCount? }`):
-    - `buildShiftGroups()` uses the shift's non-withdrawn enrollments (part 5 will use only PRESENTE), groups keyed by their global number.
+    - `buildShiftGroups()` uses the shift's non-withdrawn enrollments (block C of the plan will use only PRESENTE), groups keyed by their global number.
     - `assignTables()` gives one table per group, round-robin over the shift tables. Extra groups share a table and play after the earlier one; the response carries `tableWarning` (`tableWarning()` text).
     - Matches get `scheduledAt = startsAt` plus the group's venue/table. P-numbers of the group phase are renumbered by shift time → round → group number (`renumberMatches`, raw SQL).
     - Rejected when the shift has started (409 `SHIFT_STARTED`).
@@ -232,11 +235,11 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - **Across groups (qualifiers, best-ranked, "Clasificado nº k" seeding)**, decided by the owner:
     - **always first by position in the group**: all 1st places, then all 2nd places…, then the best-ranked (e.g. best thirds);
     - within each position, by the **format's tiebreakers** (`crossGroupCriteria()` = the configured order without `HEAD_TO_HEAD`);
-    - with **total points even when groups differ in size**, never points per match played. This is how real tournaments do it, e.g. the Nacional de Bandas.
+    - with **total points even when groups differ in size**, never points per match played. This is how real tournaments do it, e.g. the Nacional de Bandas;
+    - **a qualifier who never played** (no match with numbers: `withoutPlaying()` = `playedWithStats === 0`, i.e. only W.O./withdrawal wins) is the **last of the qualifiers**, whatever their group position or points. Several of them: by group position, then the criteria. In a best-ranked cut they also go behind those who played. `computePhaseQualification` ranks each level in two partitions and appends these at the end; `PhaseQualification.order` holds the provisional order (players even where the ranking says "por definir").
   - Only ties **at that position** matter. A tie that splits the best-ranked cut, or that decides the "Clasificado nº k" order, leaves those places "por definir" and is reported. A tie between positions that do not qualify (3rd and 4th without best thirds) blocks nothing.
   - **Overall table** (`phases[].overallStandings`, `computeOverallStandings()`): every player of a group phase in one table.
-    - It is ordered by the format's criteria (without `HEAD_TO_HEAD`, total points) and exact ties share a position.
-    - It is informational: who qualifies and the seeding come from `computePhaseQualification()`.
+    - Order (decided by the owner): **first every qualifier in qualification order** (`q.order`, the same as the seeding #1, #2…), **then the eliminated** by group position and then the format's criteria (without `HEAD_TO_HEAD`, total points), then the withdrawn. The qualified band is therefore continuous. Exact unresolved ties inside the same block share a position.
     - `seed` (#k) is only filled when a RANKED bracket takes qualifiers from that phase.
   - **The knockout fed by a group phase is blocked by the engine.** A "Clasificado nº k" / "1º Grupo A" slot has no player until its source is decided: the phase is finished and no relevant tie is pending. So `assertPlayersKnown` returns 409 `MATCH_NOT_READY`, and no separate "phase complete" check exists. The panel only shows an informational progress notice.
 - **Unresolved ties:** no seed/name fallback.
@@ -356,7 +359,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - Set the title, description and Open Graph tags with `SeoService.set()`.
   - For a missing entity, set `inject(RESPONSE_INIT, { optional: true }).status = 404` so the server returns a real 404.
 - **Tournament media and venues UI** (`features/tournaments/ui/`): `CoverPicker` (cover, validated with `validateImageFile()`) and `VenuesEditor` (venues; warns about repeated names). Both the wizard and the manage page use them. Do not copy their markup or styles again.
-- **Standings columns (as in the tournament sheets):** `GroupCard` and `OverallStandingsCard` show # · Jugador · PJ PG PE PP · Serie · Ent. serie · Car. · Ent. · Prom. part. · Prom. gral · [Dif.] · Pts. Carom-against (CC) is **not** in the tables, only in the profile. "Dif." appears only when the phase's tiebreakers include `CAROM_DIFFERENCE` (`showDiff` input, computed in `PhaseView`). On phones only #, Jugador, Serie, Prom. gral and Pts remain.
+- **Standings columns (as in the tournament sheets):** `GroupCard` and `OverallStandingsCard` show # · Jugador · PJ PG PE PP · Serie · Ent. serie · Car. · Ent. · Prom. part. · Prom. gral · Pts. Carom-against (CC) is **not** in the tables, only in the profile. There is **no "Dif." column** (decided by the owner: carom difference is not used in any tournament; `CAROM_DIFFERENCE` stays selectable as a tiebreaker but is not in the templates' defaults). On phones only #, Jugador, Serie, Prom. gral and Pts remain.
   - **Observación** (`ObservationTag`, `ui/observation-tag.ts`): last column in `GroupCard` from 620 px of card and in `OverallStandingsCard` from md; narrower, it goes under the name (with the "Retirado"/"Mejor Nº" tags in `.group__tags`) or next to the group on phones.
   - `GroupCard` decides its columns by **its own width** (`container-type: inline-size` + `@container`), not the viewport, because at ≥1280 px two groups share a row: `.md` from 480 px of card, `.wide` (PG/PE/PP) from 620 px.
 - **Overall table UI:** `OverallStandingsCard`, shown by `PhaseView` through the "Por grupos / Tabla general" switch. On phones (< 768 px) only #, Jugador, Prom. gral and Pts remain, with `table-layout: fixed` and fixed widths for the number columns, so the name is truncated and the table never scrolls; the group (and the observation) go under the name.
@@ -398,7 +401,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
 
 ## Plan in progress
 
-**[docs/plan-torneos-grandes.md](docs/plan-torneos-grandes.md)** is the plan currently being implemented (approved by the owner): shifts (turnos) with check-in, global group numbering, variable qualification with an automatic adjustment round, white/yellow ball with optional equalizing inning (contrasalida), per-player innings and high-run inning, all with handicap. It is split into parts (partes), each one committed directly on `main`. Read it before touching results, standings, fixtures or enrollments. For each part: show the owner a short summary and wait for their OK before coding; when done, run tests, lint, both production builds and a browser check at 390 and 1280 px, commit without pushing, and explain what changed and how to test it. Only after "listo, sube": push and mark the part as complete in that file.
+**[docs/plan-torneos-grandes.md](docs/plan-torneos-grandes.md)** is the plan currently being implemented (approved by the owner): shifts (turnos) with check-in, global group numbering, variable qualification with an automatic adjustment round, white/yellow ball with optional equalizing inning (contrasalida), per-player innings and high-run inning, all with handicap. It is split into parts (partes 1–4, then blocks A–E added after the owner tested everything; block C "inscripciones flexibles" replaces the old part 5 "check-in"), each one committed directly on `main`. Read it before touching results, standings, fixtures or enrollments. For each part: show the owner a short summary and wait for their OK before coding; when done, run tests, lint, both production builds and a browser check at 390 and 1280 px, commit without pushing, and explain what changed and how to test it. Only after "listo, sube": push and mark the part as complete in that file.
 
 ## Future improvements (agreed with the owner)
 

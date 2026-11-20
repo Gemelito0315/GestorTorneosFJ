@@ -145,15 +145,108 @@ describe('tabla general de la fase de grupos', () => {
     expect(rows[1]).toMatchObject({ groupName: 'Grupo 2', groupPosition: 1 });
   });
 
-  it('con cuadro RANKED muestra la siembra; los empatados en todo comparten posición', () => {
-    const twin = [
+  it('con cuadro RANKED muestra la siembra; los empatados en todo comparten posición hasta el orden manual', () => {
+    const twin = () => [
       group(1, [1, 2], [m(1, 2, 1, 20, 10)]),
       group(2, [4, 5], [m(4, 5, 4, 20, 10)]),
     ];
-    const qualification = computePhaseQualification({ groups: twin, qualifiersPerGroup: 1, bestRanked: null, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], rankingNeeded: true, manual: manualOrderLookup([[4, 1]]) });
-    const rows = computeOverallStandings({ groups: twin, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], qualification, showSeed: true });
-    expect(rows.slice(0, 2).map((r) => r.position)).toEqual([1, 1]);
-    expect(rows.slice(0, 2).every((r) => r.tieUnresolved)).toBe(true);
-    expect(Object.fromEntries(rows.slice(0, 2).map((r) => [r.playerId, r.seed]))).toEqual({ 4: 1, 1: 2 });
+    const open = computePhaseQualification({ groups: twin(), qualifiersPerGroup: 1, bestRanked: null, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], rankingNeeded: true });
+    const tied = computeOverallStandings({ groups: twin(), tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], qualification: open, showSeed: true });
+    expect(tied.slice(0, 2).map((r) => r.position)).toEqual([1, 1]);
+    expect(tied.slice(0, 2).every((r) => r.tieUnresolved)).toBe(true);
+    expect(tied.slice(0, 2).every((r) => r.seed === null)).toBe(true); // "por definir"
+
+    // Con el orden manual del ADMIN la tabla general sigue el orden de clasificación
+    const resolved = computePhaseQualification({ groups: twin(), qualifiersPerGroup: 1, bestRanked: null, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], rankingNeeded: true, manual: manualOrderLookup([[4, 1]]) });
+    const rows = computeOverallStandings({ groups: twin(), tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], qualification: resolved, showSeed: true });
+    // (los 2º, eliminados, siguen empatados en todo: comparten el 3er puesto)
+    expect(rows.map((r) => [r.playerId, r.position, r.seed])).toEqual([[4, 1, 1], [1, 2, 2], [2, 3, null], [5, 3, null]]);
+    expect(rows.slice(0, 2).some((r) => r.tieUnresolved)).toBe(false);
+  });
+
+  it('primero TODOS los clasificados en su orden y después los eliminados (aunque un eliminado tenga más puntos)', () => {
+    // Grupo 1 de 5: J1 8 pts, J2 6, J3 4 (3º, eliminado), J4 2, J5 0. Grupo 2 de 3: J6 4, J7 2 (2º, clasifica), J8 0.
+    const rr = (ids: number[]) => ids.flatMap((a, i) => ids.slice(i + 1).map((b) => m(a, b, a, 20, 10)));
+    const g = [group(1, [1, 2, 3, 4, 5], rr([1, 2, 3, 4, 5])), group(2, [6, 7, 8], rr([6, 7, 8]))];
+    const qualification = computePhaseQualification({ groups: g, qualifiersPerGroup: 2, bestRanked: null, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], rankingNeeded: true });
+    const rows = computeOverallStandings({ groups: g, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], qualification, showSeed: true });
+    expect(rows.find((r) => r.playerId === 3)!.points).toBeGreaterThan(rows.find((r) => r.playerId === 7)!.points);
+    // Clasificados (1º de grupo, luego 2º) · eliminados por posición en el grupo (3º, 4º, 5º)
+    expect(rows.map((r) => r.playerId)).toEqual([1, 6, 2, 7, 3, 8, 4, 5]);
+    expect(rows.map((r) => r.position)).toEqual([1, 2, 3, 4, 5, 6, 7, 8]);
+    expect(rows.map((r) => r.seed)).toEqual([1, 2, 3, 4, null, null, null, null]);
+    // La franja de clasificados es continua: ningún eliminado entre dos clasificados
+    const marks = rows.map((r) => r.qualification !== null);
+    expect(marks).toEqual([true, true, true, true, false, false, false, false]);
+  });
+
+  it('sin cuadro RANKED también pone primero a los clasificados', () => {
+    const rr = (ids: number[]) => ids.flatMap((a, i) => ids.slice(i + 1).map((b) => m(a, b, a, 20, 10)));
+    const g = [group(1, [1, 2, 3, 4, 5], rr([1, 2, 3, 4, 5])), group(2, [6, 7, 8], rr([6, 7, 8]))];
+    const qualification = computePhaseQualification({ groups: g, qualifiersPerGroup: 2, bestRanked: null, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], rankingNeeded: false });
+    const rows = computeOverallStandings({ groups: g, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], qualification, showSeed: false });
+    expect(rows.slice(0, 4).every((r) => r.qualification === 'DIRECTO')).toBe(true);
+    expect(rows.slice(4).map((r) => r.playerId)).toEqual([3, 8, 4, 5]);
+  });
+});
+
+describe('clasificado sin haber jugado (todas sus victorias por W.O.)', () => {
+  /** W.O.: cuenta para puntos, sin números. */
+  const wo = (a: number, b: number, w: number): StandingMatch => ({
+    playerAId: a, playerBId: b, outcome: 'WO', winnerId: w, caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null,
+  });
+
+  it('queda como el ÚLTIMO de los clasificados aunque sea 1º de su grupo y tenga más puntos', () => {
+    // Grupo 1: J1 gana sus 2 partidas por W.O. (4 pts, sin promedio); J2 gana a J3 jugando.
+    const g1 = group(1, [1, 2, 3], [wo(1, 2, 1), wo(1, 3, 1), m(2, 3, 2, 20, 10)]);
+    // Grupo 2 normal: J4 4 pts, J5 2 pts, J6 0
+    const g2 = group(2, [4, 5, 6], [m(4, 5, 4, 20, 10), m(4, 6, 4, 20, 10), m(5, 6, 5, 20, 10)]);
+    expect(g1.standings.rows[0]).toMatchObject({ playerId: 1, points: 4, playedWithStats: 0 });
+    const q = computePhaseQualification({ groups: [g1, g2], qualifiersPerGroup: 2, bestRanked: null, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], rankingNeeded: true });
+    expect(q.ranking.map((r) => r.playerId)).toEqual([4, 2, 5, 1]);
+    expect(q.ranking.at(-1)).toMatchObject({ playerId: 1, level: 1, kind: 'DIRECTO' });
+    expect(q.qualified.get(1)).toBe('DIRECTO');
+    expect(q.ties).toEqual([]);
+
+    // La tabla general lo muestra último de los clasificados (#4), antes de los eliminados
+    const rows = computeOverallStandings({ groups: [g1, g2], tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], qualification: q, showSeed: true });
+    expect(rows.map((r) => [r.playerId, r.seed])).toEqual([[4, 1], [2, 2], [5, 3], [1, 4], [3, null], [6, null]]);
+  });
+
+  it('si hay varios, entre ellos por posición en el grupo', () => {
+    const g1 = group(1, [1, 2, 3], [wo(1, 2, 1), wo(1, 3, 1), m(2, 3, 2, 20, 10)]); // J1: 1º sin jugar
+    // Grupo 2: J5 es 2º con un W.O. ganado y uno perdido (sin números); J4 1º jugando
+    const g2 = group(2, [4, 5, 6], [wo(4, 5, 4), m(4, 6, 4, 20, 10), wo(5, 6, 5)]);
+    expect(g2.standings.rows[1]).toMatchObject({ playerId: 5, playedWithStats: 0 });
+    const q = computePhaseQualification({ groups: [g1, g2], qualifiersPerGroup: 2, bestRanked: null, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], rankingNeeded: true });
+    expect(q.ranking.map((r) => r.playerId)).toEqual([4, 2, 1, 5]);
+    expect(q.order.map((o) => o.withoutPlaying)).toEqual([false, false, true, true]);
+  });
+
+  it('el cuadro siembra al que no jugó como el último clasificado (Clasificado nº 8 contra el nº 1)', () => {
+    const config: TournamentConfig = {
+      version: 1,
+      rules: { distance: 15, handicap: false, allowDraws: true, tiebreakers: ['POINTS', 'GENERAL_AVERAGE'], inningsLimit: 15, points: POINTS },
+      phases: [
+        { type: 'GRUPOS', name: 'Fase de grupos', groups: { mode: 'PLAYERS_PER_GROUP', value: 3 }, qualifiersPerGroup: 2, legs: 1, bestRanked: null },
+        { type: 'ELIMINACION', name: 'Fase final', entrants: 8, pairing: 'RANKED', thirdPlaceMatch: false },
+      ],
+    };
+    const s = planToState(buildFixture(config, entrants(12), seededRng(1)));
+    const group1 = s.phases[0].groups[0];
+    const lucky = Math.min(...group1.playerIds); // gana todo su grupo... por W.O.
+    for (const x of s.matches.filter((y) => y.phaseId === 1)) {
+      const w = Math.min(x.playerAId!, x.playerBId!);
+      if (x.playerAId === lucky || x.playerBId === lucky) {
+        Object.assign(x, { status: 'FINALIZADA', outcome: 'WO', isAutomatic: false, winnerId: lucky, playedAt: new Date(), startedAt: null });
+      } else {
+        play(x, w, { innings: 15 });
+      }
+    }
+    const { computed } = sync(s);
+    const q = computed.qualification.get(1)!;
+    expect(q.ranking.at(-1)!.playerId).toBe(lucky);
+    const p1 = koMatches(s).find((x) => x.round === 1 && x.order === 1)!;
+    expect([p1.playerAId, p1.playerBId]).toEqual([q.ranking[0].playerId, lucky]);
   });
 });

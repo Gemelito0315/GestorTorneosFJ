@@ -294,8 +294,19 @@
       @for (e of v.errors; track $index) {
         @if (!e.path.startsWith('phases[')) { <p class="form-error">{{ e.message }}</p> }
       }
+      @if (deferredWarnings(v).length) {
+        <div class="deferred" role="note">
+          <p class="deferred__title">
+            Con {{ v.summary.playerCount }} jugadores habría que ajustar el formato. No impide guardar: se revisa de
+            nuevo al generar el fixture o sortear.
+          </p>
+          @for (w of deferredWarnings(v); track $index) {
+            <p class="warning">{{ w.message }}</p>
+          }
+        </div>
+      }
       @for (w of v.warnings; track $index) {
-        <p class="warning">{{ w.message }}</p>
+        @if (!w.deferred) { <p class="warning">{{ w.message }}</p> }
       }
     } @else {
       <p class="text-muted">Revisando el formato…</p>
