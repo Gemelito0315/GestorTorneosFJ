@@ -2,21 +2,28 @@
 
 > **Plan en curso.** Aprobado por el dueño del proyecto el 2026-11-19. Caso de referencia: Nacional de Bandas 2026
 > (201 jugadores, 41 grupos, 123 clasificados, 5 directos a ronda de 64 y 118 en ronda de ajuste).
-> Al terminar cada PR se marca aquí como completo.
+> Se trabaja **directo en `main`**, sin ramas ni Pull Requests. Cada parte se marca aquí como completa cuando el
+> dueño la aprueba y se sube (push).
 
-## Estado de los PR
+## Estado de las partes
 
-| # | Rama | Estado |
+| # | Parte | Estado |
 |---|---|---|
-| 1 | `feat/resultados-blanca-contrasalida` | ✅ Completo (PR abierto, pendiente de revisión) |
-| 2 | `feat/tablas-serie-y-entrada` | Pendiente |
-| 3 | `feat/ronda-de-ajuste` | Pendiente |
-| 4 | `feat/turnos` | Pendiente |
-| 5 | `feat/check-in` | Pendiente |
-| 6 | `chore/seed-nacional` (opcional) | Pendiente |
+| 1 | Resultados: blanca, contrasalida y entradas por jugador | ✅ Completa (en `main`) |
+| 2 | Tablas: serie y su entrada | Pendiente |
+| 3 | Ronda de ajuste | Pendiente |
+| 4 | Turnos | Pendiente |
+| 5 | Check-in | Pendiente |
+| 6 | Datos de prueba del Nacional (opcional) | Pendiente |
 
-Orden: 1 → 2 → 3 → 4 → 5 (el 3 no depende de los turnos). Cada PR: tests, lint, `npm run build` en backend **y**
-frontend, revisión en el navegador a 390 y 1280 px, y su parte del CLAUDE.md/README actualizada.
+Orden: 1 → 2 → 3 → 4 → 5 (la 3 no depende de los turnos). Flujo de cada parte:
+
+1. Resumen corto de lo que se va a hacer y OK del dueño antes de programar.
+2. Tests, lint, `npm run build` en backend **y** frontend, revisión en el navegador a 390 y 1280 px, y su parte del
+   CLAUDE.md/README actualizada.
+3. Commit en `main` **sin push**, con la explicación de qué cambió y cómo probarlo.
+4. Cuando el dueño dice "listo, sube": push y la parte se marca como completa aquí. No se empieza la siguiente parte
+   hasta que el dueño lo pida.
 
 ---
 
@@ -62,7 +69,7 @@ frontend, revisión en el navegador a 390 y 1280 px, y su parte del CLAUDE.md/RE
 
 ## 3. Modelo de datos y migraciones
 
-### Migración A — `resultados_por_jugador` (PR 1)
+### Migración A — `resultados_por_jugador` (parte 1)
 
 ```sql
 CREATE TYPE "MatchSide" AS ENUM ('A', 'B');
@@ -82,7 +89,7 @@ ALTER TABLE "matches" DROP COLUMN "innings";
   lee como `true` en grupos/liga y `false` en eliminación.
 - `computeStats()` y `playerMatchRows()` cambian juntos (el `LATERAL` usa las entradas de cada lado).
 
-### Migración B — `turnos_y_check_in` (PR 4 y PR 5; todo nullable o con valor por defecto)
+### Migración B — `turnos_y_check_in` (partes 4 y 5; todo nullable o con valor por defecto)
 
 ```sql
 CREATE TYPE "CheckInStatus" AS ENUM ('PENDIENTE', 'PRESENTE', 'AUSENTE');
@@ -106,7 +113,7 @@ ALTER TABLE "groups"
 ```
 
 - Torneos sin turnos: siguen igual que hoy (un turno implícito; fixture completo de una vez, grupos con letra).
-- `KnockoutPhase.entrants` acepta `'AUTO'` = "los que clasifiquen" (PR 3).
+- `KnockoutPhase.entrants` acepta `'AUTO'` = "los que clasifiquen" (parte 3).
 
 ## 4. Ronda de ajuste = el cuadro con byes que ya existe
 
@@ -119,12 +126,12 @@ B = la potencia de 2 ≥ Q. Directos (byes) = B − Q; juegan el ajuste 2Q − B
 | 123 | 128 | 1–5 | 118 (6‑123 … 64‑65) | Ronda de 64 |
 | 60 | 64 | 1–4 | 56 (5‑60 … 32‑33) | Ronda de 32 |
 
-Cambios (PR 3): la primera ronda se llama **"Ronda de ajuste"** cuando hay byes; `entrants: 'AUTO'`; botón
+Cambios (parte 3): la primera ronda se llama **"Ronda de ajuste"** cuando hay byes; `entrants: 'AUTO'`; botón
 **"Generar cuadro"** cuando todos los turnos tienen grupos (regenerable mientras no se haya jugado ninguna partida de
 eliminación; si después alguien se retira, su lugar queda vacante y el rival gana por W.O., como ya funciona); columna
 OBSERVACIÓN en las tablas. Q = Σ por grupo de `min(clasificados por grupo, elegibles del grupo)`.
 
-## 5. Numeración global de grupos (PR 4)
+## 5. Numeración global de grupos (parte 4)
 
 - `Group.number` se guarda; el nombre es `Grupo N`. Orden: turnos por `startsAt` (y `id` si coinciden), y dentro del
   turno el orden del sorteo. Numeración consecutiva desde 1.
@@ -165,7 +172,7 @@ OBSERVACIÓN en las tablas. Q = Σ por grupo de `min(clasificados por grupo, ele
 10. **Ronda de ajuste y eliminación**, con la OBSERVACIÓN en las tablas: "Directo a ronda de 64", "Ronda de ajuste",
     "Eliminado", "No se presentó".
 
-## 7. Reglas de `evaluateResult()` (PR 1)
+## 7. Reglas de `evaluateResult()` (parte 1)
 
 "Llegar" = llegar a **la distancia propia** (con hándicap el puntaje es carambolas + ventaja; sin hándicap la ventaja
 es 0). W = la blanca (`breakSide`), Y = la amarilla.
@@ -195,18 +202,18 @@ es 0). W = la blanca (`breakSide`), Y = la amarilla.
    cuando la blanca no llegó → error.
 6. Entrada de la mayor serie mayor que las entradas propias → error.
 
-## 8. Los PR
+## 8. Las partes
 
-| # | Rama | Contenido |
+| # | Parte | Contenido |
 |---|---|---|
-| 1 | `feat/resultados-blanca-contrasalida` | Migración A, `equalizingInning` (editor de formato), nuevo `evaluateResult`, DTO, stats SQL y TS, formulario + `result-rules.ts`, tests de contrasalida y hándicap, seeds |
-| 2 | `feat/tablas-serie-y-entrada` | Columnas como en el PDF: Serie, Ent. serie, Car., Ent., Prom. particular, Prom. general, Pts, Puesto; perfil y ranking |
-| 3 | `feat/ronda-de-ajuste` | `entrants: 'AUTO'`, `adjustmentRound()`, nombre de la ronda, "Generar cuadro", observación, **test del PDF** |
-| 4 | `feat/turnos` | Migración B (turnos), "Horarios de grupos" (SUPER_ADMIN), turno en la inscripción, sorteo por turno, numeración global (§5), mesa por grupo, secciones por turno en las vistas |
-| 5 | `feat/check-in` | Check-in, W.O. automático por ausencia, compactar, posición "No se presentó", reglas de cuándo se permite cada acción |
-| 6 | `chore/seed-nacional` | Datos de prueba con 201 jugadores en 4 turnos, para probar escala y vistas en celular |
+| 1 | Resultados: blanca, contrasalida y entradas por jugador | Migración A, `equalizingInning` (editor de formato), nuevo `evaluateResult`, DTO, stats SQL y TS, formulario + `result-rules.ts`, tests de contrasalida y hándicap, seeds |
+| 2 | Tablas: serie y su entrada | Columnas como en el PDF: Serie, Ent. serie, Car., Ent., Prom. particular, Prom. general, Pts, Puesto; perfil y ranking |
+| 3 | Ronda de ajuste | `entrants: 'AUTO'`, `adjustmentRound()`, nombre de la ronda, "Generar cuadro", observación, **test del PDF** |
+| 4 | Turnos | Migración B (turnos), "Horarios de grupos" (SUPER_ADMIN), turno en la inscripción, sorteo por turno, numeración global (§5), mesa por grupo, secciones por turno en las vistas |
+| 5 | Check-in | Check-in, W.O. automático por ausencia, compactar, posición "No se presentó", reglas de cuándo se permite cada acción |
+| 6 | Datos de prueba del Nacional (opcional) | Datos de prueba con 201 jugadores en 4 turnos, para probar escala y vistas en celular |
 
-## 9. Test del caso del PDF (PR 3)
+## 9. Test del caso del PDF (parte 3)
 
 Lo marcado `NUEVO` no existe todavía. El núcleo (41 grupos = 37 de 5 + 4 de 4; 123 clasificados ordenados por nivel
 sin empates con la semilla 2; directos = siembras 1–5; 59 partidas cuyas siembras suman siempre 129) se ejecutó contra
@@ -337,5 +344,5 @@ describe('Nacional de Bandas 2026: 41 grupos → 123 clasificados → ronda de a
 - WILLIAM CASTELLANOS figura con 90 entradas en 4 partidas con límite de 20 (máximo 80): imposible; validando partida
   por partida no se puede cargar.
 - Puntajes impares (7, 5, 3, 1): hay empates de 1 punto, es decir, contrasalidas igualadas.
-- PROMEDIO INDIVIDUAL = mejor promedio de una sola partida (se agrega a las tablas en el PR 2).
+- PROMEDIO INDIVIDUAL = mejor promedio de una sola partida (se agrega a las tablas en la parte 2).
 - 201 jugadores, 5 por grupo → `groupLayout` da exactamente 37 grupos de 5 y 4 de 4.

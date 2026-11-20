@@ -4,12 +4,14 @@ Guía corta para quienes trabajan en este repositorio, sean personas o agentes d
 
 ## Flujo de trabajo
 
-1. Crea una rama desde `main` con un nombre descriptivo (`feat/...`, `fix/...`, `docs/...`). **Nunca subas cambios directo a `main`.**
-2. Haz commits pequeños y separados por tema, con el mensaje en español (`feat(backend): ...`, `fix(frontend): ...`).
-3. Antes de abrir el Pull Request, pasa la lista de verificación de abajo.
-4. Abre el PR contra `main`, explica qué cambia y cómo probarlo, y espera la revisión.
+El proyecto lo trabaja una sola persona, **directo en la rama `main`**: no se crean ramas ni Pull Requests.
 
-## Antes de cada Pull Request (obligatorio)
+1. Trabaja en `main`. Haz commits pequeños y separados por tema, con el mensaje en español (`feat(backend): ...`, `fix(frontend): ...`).
+2. Antes de cada commit, pasa la lista de verificación de abajo.
+3. Haz el commit en `main`, pero **no hagas push** hasta que el dueño del proyecto lo revise y lo apruebe.
+4. Con la aprobación, haz `git push origin main`.
+
+## Antes de cada commit (obligatorio)
 
 - [ ] **El build de producción pasa**, en los dos proyectos:
   ```bash
