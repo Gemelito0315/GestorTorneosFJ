@@ -164,13 +164,18 @@
 </section>
 
 @if (groupsPhase(); as gp) {
-@if (t.allowedActions.moveGroupPlayers) {
+@if (t.allowedActions.moveGroupPlayers && adjustableGroups().length) {
 <section class="card block">
   <h2>Ajustar grupos</h2>
+  @if (hasShifts()) {
+  <p class="text-muted hint">Mueve un jugador a otro grupo de su mismo turno o intercámbialo con alguien de ese turno. Solo se
+    rehacen las partidas de los grupos que cambian. Los turnos que ya empezaron no aparecen.</p>
+  } @else {
   <p class="text-muted hint">Mueve un jugador a otro grupo o intercámbialo con alguien de otro grupo. Las partidas de
     grupos se vuelven a generar.</p>
+  }
   <div class="groups-edit">
-    @for (g of gp.groups; track g.id) {
+    @for (g of adjustableGroups(); track g.id) {
     <div class="solid gcard">
       <h3>{{ g.name }} <span class="text-muted numeric">({{ g.players.length }})</span></h3>
       <ul>

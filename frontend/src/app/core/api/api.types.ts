@@ -390,6 +390,8 @@ export interface TournamentShift {
   groupRange: { first: number; last: number } | null;
   /** Más grupos que mesas: "10 grupos y 8 mesas: 2 grupos comparten mesa…". */
   tableWarning: string | null;
+  /** Alguna partida del turno empezó: ya no se re-sortea ni se mueven jugadores. */
+  started: boolean;
 }
 
 export interface TournamentDetail {

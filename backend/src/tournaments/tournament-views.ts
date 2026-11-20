@@ -388,8 +388,8 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
       const nextSettings = t.phases.find((p) => p.order === phase.order + 1)?.settings as PhaseSettings | undefined;
       const bracket = phase.type === 'GRUPOS' && nextSettings?.bracket?.pairing === 'RANKED' ? nextSettings.bracket : null;
       const adj = bracket && bracket.entrants >= 2 ? adjustmentRound(bracket.entrants) : null;
-      const observation = (playerId: number) =>
-        qualification && adj ? observationFor(playerId, qualification, adj, { groupPhaseComplete: qualification.complete }) : null;
+      const observation = (playerId: number, groupId: number) =>
+        qualification && adj ? observationFor(playerId, qualification, adj, { groupPhaseComplete: qualification.complete, groupId }) : null;
       const leagueQualifiers = phase.type === 'TODOS_CONTRA_TODOS' ? (settings.qualification?.qualifiers ?? 0) : 0;
       const overallStandings: OverallStandingView[] =
         phase.type === 'GRUPOS'
@@ -414,7 +414,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
             ),
           }).map((row) => ({
             ...row,
-            observation: observation(row.playerId),
+            observation: observation(row.playerId, row.groupId),
             player: playerViews.get(row.playerId) ?? {
               id: row.playerId,
               name: nameOf.get(row.playerId) ?? '',
@@ -467,7 +467,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
                 player: playerViews.get(row.playerId) ?? { id: row.playerId, name: nameOf.get(row.playerId) ?? '', city: '', photoUrl: null },
                 qualification: mark,
                 qualificationConfirmed: confirmed,
-                observation: observation(row.playerId),
+                observation: observation(row.playerId, g.id),
               };
             }),
           };
@@ -516,15 +516,27 @@ export interface ShiftView {
   groupRange: { first: number; last: number } | null;
   /** Hay más grupos que mesas: "10 grupos y 8 mesas: 2 grupos comparten mesa…". */
   tableWarning: string | null;
+  /** Alguna partida del turno EN_JUEGO o terminada a mano: ya no se re-sortea ni se mueven jugadores. */
+  started: boolean;
 }
 
 type ShiftSource = Pick<TournamentDetailRow, 'shifts' | 'players' | 'venues'> & {
-  phases: { order: number; groups: { shiftId: number | null; number: number | null }[] }[];
+  phases: {
+    order: number;
+    groups: { id: number; shiftId: number | null; number: number | null }[];
+    matches: { groupId: number | null; status: string; isAutomatic: boolean }[];
+  }[];
 };
 
 export function shiftViews(t: ShiftSource): ShiftView[] {
   const venues = (Array.isArray(t.venues) ? t.venues : []) as unknown as { id: string; name: string }[];
-  const groups = t.phases.find((p) => p.order === 1)?.groups ?? [];
+  const first = t.phases.find((p) => p.order === 1);
+  const groups = first?.groups ?? [];
+  const startedGroups = new Set(
+    (first?.matches ?? [])
+      .filter((m) => m.status === 'EN_JUEGO' || (m.status === 'FINALIZADA' && !m.isAutomatic))
+      .map((m) => m.groupId),
+  );
   return [...t.shifts].sort(compareShifts).map((s) => {
     const raw = (Array.isArray(s.tables) ? s.tables : []) as unknown as { venueId: string; tables: number[] }[];
     const tableCount = shiftTables(raw, venues).length;
@@ -539,6 +551,7 @@ export function shiftViews(t: ShiftSource): ShiftView[] {
       groupCount: own.length,
       groupRange: own.length ? { first: Math.min(...own), last: Math.max(...own) } : null,
       tableWarning: tableWarning(own.length, tableCount),
+      started: groups.some((g) => g.shiftId === s.id && startedGroups.has(g.id)),
     };
   });
 }
@@ -589,7 +602,8 @@ export function allowedActions(
   if (ctx.shifts?.count) {
     // Con turnos se inscribe en turnos sin sortear (también PROGRAMADO/EN_CURSO) y los grupos salen del sorteo
     result.enroll = result.enrollInShift;
-    result.moveGroupPlayers = false;
+    // Mover jugadores: entre grupos del mismo turno mientras el turno no empezó (lo revisa el servicio)
+    result.moveGroupPlayers = result.drawShift && ctx.hasFixture;
     if (!ctx.hasFixture) result.drawShift = false;
     if (ctx.shifts.pendingShifts || ctx.shifts.unassigned) result.generateBracket = false;
   } else {

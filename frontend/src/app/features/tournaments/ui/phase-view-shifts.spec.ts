@@ -18,6 +18,7 @@ const shift = (id: number, startsAt: string, extra: Partial<TournamentShift> = {
   groupCount: 2,
   groupRange: null,
   tableWarning: null,
+  started: false,
   ...extra,
 });
 

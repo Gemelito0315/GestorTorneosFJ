@@ -278,9 +278,18 @@ export class TournamentManage {
     });
   }
 
+  /** Con turnos: solo grupos del mismo turno (entre turnos no se puede mover a nadie). */
   protected otherGroups(group: TournamentGroup): TournamentGroup[] {
-    return this.groupsPhase()?.groups.filter((g) => g.id !== group.id) ?? [];
+    return this.groupsPhase()?.groups.filter((g) => g.id !== group.id && (g.shiftId ?? null) === (group.shiftId ?? null)) ?? [];
   }
+
+  /** Grupos que se pueden ajustar: sin turnos, todos; con turnos, los de turnos que no empezaron. */
+  protected readonly adjustableGroups = computed(() => {
+    const groups = this.groupsPhase()?.groups ?? [];
+    const shifts = this.t()?.shifts ?? [];
+    if (!shifts.length) return groups;
+    return groups.filter((g) => shifts.some((s) => s.id === g.shiftId && !s.started));
+  });
 
   protected async moveTo(enrollmentId: number, event: Event) {
     const select = event.target as HTMLSelectElement;

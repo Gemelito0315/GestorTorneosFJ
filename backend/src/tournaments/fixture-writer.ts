@@ -131,6 +131,37 @@ function slotData(matchId: number, side: 'A' | 'B', slot: SlotPlan, maps: IdMaps
   }
 }
 
+/** Turnos empezados: con alguna partida EN_JUEGO o terminada a mano (como el inicio de una fase). */
+export async function startedShifts(
+  tx: Tx,
+  phaseId: number,
+  groups: readonly { id: number; shiftId: number | null }[],
+): Promise<Set<number>> {
+  const played = await tx.match.findMany({
+    where: { phaseId, OR: [{ status: 'EN_JUEGO' }, { status: 'FINALIZADA', isAutomatic: false }] },
+    select: { groupId: true },
+  });
+  const shiftOfGroup = new Map(groups.map((g) => [g.id, g.shiftId]));
+  return new Set(played.map((m) => shiftOfGroup.get(m.groupId ?? -1)).filter((s): s is number => s !== null && s !== undefined));
+}
+
+/** P1, P2… de la fase de grupos (la primera fase): por turno (hora), jornada y número de grupo. */
+export async function renumberGroupPhaseMatches(tx: Tx, tournamentId: number): Promise<void> {
+  await tx.$executeRaw`
+    UPDATE matches m SET "order" = r.rn
+    FROM (
+      SELECT m2.id, ROW_NUMBER() OVER (
+        ORDER BY s."startsAt" NULLS LAST, s.id, m2.round, g.number, m2."order", m2.id
+      ) AS rn
+      FROM matches m2
+      JOIN phases p ON p.id = m2."phaseId"
+      JOIN groups g ON g.id = m2."groupId"
+      LEFT JOIN tournament_shifts s ON s.id = g."shiftId"
+      WHERE p."tournamentId" = ${tournamentId} AND p."order" = 1
+    ) r
+    WHERE m.id = r.id`;
+}
+
 /**
  * Rehace SOLO las partidas de una fase (p. ej. "Generar cuadro" de una eliminación con los que
  * clasifiquen): borra sus partidas (en cascada: slots y registros) y crea las del plan nuevo.

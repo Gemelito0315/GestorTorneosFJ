@@ -44,7 +44,14 @@ import type {
   UpdateTournamentDto,
   ValidateConfigDto,
 } from './dto/tournament.dto.js';
-import { createMatches, deleteFixture, replacePhaseMatches, writeFixture } from './fixture-writer.js';
+import {
+  createMatches,
+  deleteFixture,
+  renumberGroupPhaseMatches,
+  replacePhaseMatches,
+  startedShifts,
+  writeFixture,
+} from './fixture-writer.js';
 import { conflictMessage, lockTournament, syncTournament } from './tournament-sync.js';
 import {
   type AutoBracketPhase,
@@ -557,70 +564,106 @@ export class TournamentsService {
   }
 
   /**
-   * Aplica un cambio de grupos y regenera las partidas de la fase de grupos.
-   * El cuadro posterior no cambia: sus lugares apuntan a "1º Grupo A", etc.
+   * Aplica un cambio de grupos y regenera las partidas.
+   * Sin turnos: toda la fase de grupos, antes de la primera partida; el cuadro no cambia (sus lugares
+   * apuntan a "1º Grupo A", etc.).
+   * Con turnos: solo entre grupos del MISMO turno, mientras ninguna partida de ese turno haya empezado;
+   * se rehacen solo las partidas de los grupos que cambiaron (con la hora del turno y la mesa del grupo).
    */
   private async rearrangeGroups(id: number, change: (groups: (GroupPlan & { id: number })[]) => void) {
     const t = await this.getOrThrow(id);
-    if (await this.hasShifts(id)) {
-      throw this.badGroups('Este torneo tiene turnos: para cambiar los grupos de un turno, vuelve a sortearlo.');
-    }
-    this.assertPolicy('moveGroupPlayers', t.status, (await this.matchCounts(id)).playedMatches);
+    const withShifts = await this.hasShifts(id);
+    this.assertPolicy(withShifts ? 'drawShift' : 'moveGroupPlayers', t.status, withShifts ? 0 : (await this.matchCounts(id)).playedMatches);
 
-    const phase = await this.prisma.phase.findFirst({
-      where: { tournamentId: id, type: 'GRUPOS' },
-      include: {
-        groups: {
+    await this.prisma.$transaction(
+      async (tx) => {
+        await lockTournament(tx, id);
+        const phase = await tx.phase.findFirst({ where: { tournamentId: id, type: 'GRUPOS' }, orderBy: { order: 'asc' } });
+        if (!phase) throw this.badGroups('Este torneo no tiene fase de grupos (o aún no se generó el fixture).');
+        const rows = await tx.group.findMany({
+          where: { phaseId: phase.id },
           orderBy: GROUP_ORDER,
           include: {
             players: {
               include: { tournamentPlayer: { select: { id: true, playerId: true, seed: true, player: { select: { name: true } } } } },
             },
           },
-        },
+        });
+        const groups = rows.map((g) => ({
+          id: g.id,
+          key: g.number !== null ? String(g.number) : g.name.replace(/^Grupo /, ''),
+          name: g.name,
+          members: g.players.map(({ tournamentPlayer: tp }) => ({
+            tournamentPlayerId: tp.id,
+            playerId: tp.playerId,
+            seed: tp.seed,
+            name: tp.player.name,
+          })),
+        }));
+        const before = new Map(groups.map((g) => [g.id, g.members.map((m) => m.tournamentPlayerId).sort((a, b) => a - b).join(',')]));
+        change(groups);
+        const changed = groups.filter((g) => before.get(g.id) !== g.members.map((m) => m.tournamentPlayerId).sort((a, b) => a - b).join(','));
+
+        const settings = phase.settings as { legs?: 1 | 2; qualification?: { qualifiersPerGroup?: number; bestRanked?: { position: number } | null } };
+        const scope = withShifts ? groups.filter((g) => rows.find((r) => r.id === g.id)!.shiftId === rows.find((r) => r.id === changed[0]?.id)?.shiftId) : groups;
+        if (withShifts) {
+          const shiftIds = new Set(changed.map((g) => rows.find((r) => r.id === g.id)!.shiftId));
+          if (shiftIds.size > 1) throw this.badGroups('Solo se puede mover o intercambiar jugadores entre grupos del mismo turno.');
+          const shiftId = [...shiftIds][0] ?? null;
+          if (shiftId !== null && (await startedShifts(tx, phase.id, rows)).has(shiftId)) {
+            throw new ConflictException({
+              code: ErrorCode.SHIFT_STARTED,
+              message: 'Ese turno ya empezó (tiene partidas en juego o jugadas): sus grupos ya no se pueden cambiar.',
+            });
+          }
+        }
+        const problem = groupSizeProblem(
+          scope.map((g) => g.members.length),
+          settings.qualification?.qualifiersPerGroup ?? 0,
+          settings.qualification?.bestRanked?.position ?? null,
+        );
+        if (problem) throw this.badGroups(problem);
+
+        // Orden dentro del grupo: por siembra y nombre (partidas reproducibles)
+        for (const g of groups) {
+          g.members.sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.name.localeCompare(b.name, 'es'));
+        }
+        const rebuild = withShifts ? changed : groups;
+        const phaseIndex = phase.order - 1;
+        for (const g of rebuild) {
+          await tx.groupPlayer.deleteMany({ where: { groupId: g.id } });
+          await tx.groupPlayer.createMany({ data: g.members.map((m) => ({ groupId: g.id, tournamentPlayerId: m.tournamentPlayerId })) });
+        }
+        if (withShifts) {
+          await tx.match.deleteMany({ where: { groupId: { in: rebuild.map((g) => g.id) } } });
+        } else {
+          await tx.match.deleteMany({ where: { phaseId: phase.id } });
+        }
+        await createMatches(tx, phase.id, phaseIndex, groupMatches(phaseIndex, rebuild, settings.legs ?? 1), {
+          phaseIds: new Map([[phaseIndex, phase.id]]),
+          groupIds: new Map(rebuild.map((g) => [`${phaseIndex}:${g.key}`, g.id])),
+          matchIds: new Map(),
+        });
+        if (withShifts) {
+          // Las partidas nuevas toman la hora del turno y la mesa de su grupo; P1, P2… siguen el orden de los turnos
+          for (const g of rebuild) {
+            const row = rows.find((r) => r.id === g.id)!;
+            const shift = row.shiftId ? await tx.tournamentShift.findUnique({ where: { id: row.shiftId }, select: { startsAt: true } }) : null;
+            await tx.match.updateMany({
+              where: { groupId: g.id },
+              data: { scheduledAt: shift?.startsAt ?? null, venueName: row.venueName, tableNumber: row.tableNumber },
+            });
+          }
+          await renumberGroupPhaseMatches(tx, id);
+          const { conflicts } = await syncTournament(tx, id);
+          if (conflicts.length) {
+            const { message, details } = conflictMessage(conflicts);
+            throw new ConflictException({ code: ErrorCode.RESULT_LOCKED, message, details });
+          }
+        }
       },
-    });
-    if (!phase) throw this.badGroups('Este torneo no tiene fase de grupos (o aún no se generó el fixture).');
-
-    const groups = phase.groups.map((g) => ({
-      id: g.id,
-      key: g.name.replace(/^Grupo /, ''),
-      name: g.name,
-      members: g.players.map(({ tournamentPlayer: tp }) => ({
-        tournamentPlayerId: tp.id,
-        playerId: tp.playerId,
-        seed: tp.seed,
-        name: tp.player.name,
-      })),
-    }));
-    change(groups);
-
-    const settings = phase.settings as { legs?: 1 | 2; qualification?: { qualifiersPerGroup?: number; bestRanked?: { position: number } | null } };
-    const problem = groupSizeProblem(
-      groups.map((g) => g.members.length),
-      settings.qualification?.qualifiersPerGroup ?? 0,
-      settings.qualification?.bestRanked?.position ?? null,
+      { timeout: 30_000 },
     );
-    if (problem) throw this.badGroups(problem);
-
-    // Orden dentro del grupo: por siembra y nombre (partidas reproducibles)
-    for (const g of groups) {
-      g.members.sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.name.localeCompare(b.name, 'es'));
-    }
-
-    await this.prisma.$transaction(async (tx) => {
-      for (const g of groups) {
-        await tx.groupPlayer.deleteMany({ where: { groupId: g.id } });
-        await tx.groupPlayer.createMany({ data: g.members.map((m) => ({ groupId: g.id, tournamentPlayerId: m.tournamentPlayerId })) });
-      }
-      await tx.match.deleteMany({ where: { phaseId: phase.id } });
-      const phaseIndex = phase.order - 1;
-      await createMatches(tx, phase.id, phaseIndex, groupMatches(phaseIndex, groups, settings.legs ?? 1), {
-        phaseIds: new Map([[phaseIndex, phase.id]]),
-        groupIds: new Map(groups.map((g) => [`${phaseIndex}:${g.key}`, g.id])),
-        matchIds: new Map(),
-      });
-    });
     return this.findAdmin(id);
   }
 

@@ -44,6 +44,8 @@ npm run db:seed             # idempotent SUPER_ADMIN seed (never overwrites an e
 npm run db:seed:demo        # 6 demo players (3 with accounts, temp passwords printed once); refuses NODE_ENV=production
 npm run db:seed:tournaments # 16 demo players + 2 demo tournaments (groups+KO EN_CURSO, 6-player KO PROGRAMADO); idempotent
 npm run db:seed:results     # Copa Demo: all group results + quarters, semifinal P5 EN_JUEGO (same operations as the API); idempotent
+npm run db:seed:demo-grande  # DEV ONLY: deletes its previous data, creates 125 players + 3 tournaments (A: 113 players / 3 shifts / adjustment round half played; B: handicap; C: BORRADOR shifts to draw) and verifies them (~800 asserts, exit 1 on failure)
+npm run db:verify:demo-grande  # only the verification part
 npm run db:backfill-placements  # runs syncTournament on every tournament with a fixture to fill TournamentPlayer.placement; idempotent, safe in production
 npm run db:deploy           # prisma migrate deploy
 npm run db:studio
@@ -148,7 +150,9 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - `adjustmentRound(Q)` in `bracket.ts`: bracket B = next power of 2, direct = B − Q, adjustment players = 2Q − B. It is just `buildSeededBracket` with byes.
   - `countQualifiers(eligiblePerGroup, q, bestRanked)` = Σ min(q, eligible) + best-ranked of the groups that have that position. `buildFixture` uses the group sizes; **"Generar cuadro"** (`TournamentsService.generateBracket`, `POST /admin/tournaments/:id/knockout`, ADMIN+) uses non-withdrawn members (`autoBracketInfo()` in `tournament-views.ts`, shared by `findAdmin` and the service). It rebuilds only the knockout with `buildKnockoutPlan()` + `replacePhaseMatches()` + `syncTournament()`, inside `lockTournament()`.
   - Policy action `generateBracket` (BORRADOR/PROGRAMADO/EN_CURSO) uses `REQUIRES_NO_PLAYED_MATCHES` with **knockout** matches only (EN_JUEGO or manually finished; automatic W.O. don't count). `findAdmin` returns `autoBracket` (`qualifiers`, `entrants`, `upToDate`, `adjustment`, `playedMatches`).
-  - **Observation column:** `observationFor()` in `standings.ts` → "Directo a <ronda>", "Ronda de ajuste", "Clasificado a <ronda>" (no byes) or "Eliminado"; null until the group phase is complete and the place is known. It uses the stored bracket `entrants`, and the detail adds `observation` to group and overall rows when the next phase is a RANKED bracket.
+  - **Observation column:** `observationFor()` in `standings.ts` → "Directo a <ronda>", "Ronda de ajuste", "Clasificado a <ronda>" (no byes) or "Eliminado"; null until the group phase is complete. It uses the stored bracket `entrants`, and the detail adds `observation` to group and overall rows when the next phase is a RANKED bracket.
+    - An unresolved tie only blanks what it decides. A cross-group tie (`q.ties`, not `manual`) still gets its label when every position it can take gives the same one; the other non-qualified players are "Eliminado". A "por definir" place that no cross-group tie explains (a tie inside a group) blanks only that group, which is why `opts.groupId` is passed.
+    - Ties between groups that only change the "Clasificado nº k" order appear **after** "Generar cuadro" (before it, the order does not matter). Resolve them then.
   - `nacional-bandas.spec.ts` reproduces the PDF (201 → 41 groups → 123 → 5 direct + 59 adjustment matches) with one draw and with 4 shifts (50/50/50/51, Grupo 1…41).
   - **Format summary with real sizes:** `validateTournamentConfig(config, playerCount, { autoKnockoutEntrants })` uses the stored bracket `entrants` of an AUTO knockout; `formatSummary(config, playerCount, phases)` passes them (detail and tournament list), so "Entran los que clasifiquen (N)" always equals the bracket.
   - Engine tests: `appendPhasePlan()` in `state-testing.ts` replaces a phase's matches like `replacePhaseMatches()`.
@@ -164,7 +168,13 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
     - Rejected when the shift has started (409 `SHIFT_STARTED`).
   - **Global numbering:** `Group.number` + name `Grupo N`, via `planGroupNumbers()` (chronological by `startsAt`, then id). A started shift (any EN_JUEGO or manually finished match) can never change numbers. Draw and time edits return 409 `GROUP_NUMBERS_LOCKED`, naming the shift, when they would; otherwise `applyNumbers()` renames in two steps (temporary names first, because of the unique `[phaseId, name]`). Changing the time also moves the shift's pending matches that still had the old time.
   - Groups are ordered by `GROUP_ORDER` (number, then name) everywhere, never by name alone ("Grupo 10" < "Grupo 2").
-  - `generateBracket` needs every shift with active enrollments drawn and nobody without a shift (409 `SHIFTS_PENDING`). Moving or swapping group players is disabled with shifts: redraw the shift instead.
+  - `generateBracket` needs every shift with active enrollments drawn and nobody without a shift (409 `SHIFTS_PENDING`).
+  - **Moving / swapping group players with shifts** (`rearrangeGroups`, policy `drawShift`):
+    - only between groups of the **same shift** (400 `INVALID_GROUPS` otherwise);
+    - only while that shift has not started (409 `SHIFT_STARTED`);
+    - only the changed groups' matches are rebuilt, with the shift time and the group table, then `renumberGroupPhaseMatches()` + sync.
+
+    `allowedActions.moveGroupPlayers` = `drawShift` when there are shifts. Each `ShiftView` has `started`, and the manage page only offers groups of unstarted shifts. `startedShifts()` and `renumberGroupPhaseMatches()` live in `fixture-writer.ts`, shared with `ShiftsService`.
   - Views: the detail (public and panel) has `shifts` (`shiftViews()`: playerCount, groupRange, tableCount, tableWarning), and each group has `shiftId`, `number` and `table` (`{ venueName, tableNumber, turn, after }`). The panel adds `shiftStatus` (`count`, `pendingShifts`, `unassigned`).
   - Frontend: `ShiftsEditor` (manage page → Fixture tab), `ShiftDrawPanel` (enrollments page), the shift column/filter/select on the enrollments page, and `PhaseView [shifts]` (one section per shift titled with `formatShiftTitle()`, rounds prefixed with the shift, shift filter). `GroupCard` shows "Mesa N · Sede" and "Después del Grupo X".
 - **Chaining phases (future, e.g. groups → second group round → knockout):** the engine passes entrants between phases as `SlotSource` refs, so the design already allows it. Steps:
@@ -280,6 +290,18 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - Knockout: losing a round of N players gives rank N/2 + 1. A league or single group as the last phase: 1º–3º are podium, the rest `POSICION`. Several groups as the last phase: position inside the group, no global rank.
 - **Engine test helpers:** `engine/state-testing.ts` (`planToState`, `play`, `playPhase`, `sync`…), shared by `results.spec.ts` and `placement.spec.ts`.
 - **Indexes:** the per-player queries use `matches_playerAId_idx`/`matches_playerBId_idx` (BitmapOr). No extra index was needed.
+
+### Big demo data (`src/dev/seed-demo-grande.ts`)
+
+- It runs the real Nest services in-process (`NestFactory.createApplicationContext`), so every result goes through the same validation, sync and audit as the API. Results are generated per scenario and checked with `evaluateResult` before saving.
+- It lives in `src/` and is compiled with `tsc -p tsconfig.seed.json` into `dist-seed/` (gitignored). Two reasons:
+  - tsx emits no decorator metadata, and importing `dist/` from a tsx script loads a second `@nestjs/core`, so DI fails;
+  - `nest build` deletes `dist/` and can leave a running `start:dev` without its app: `nest --watch` stays alive but stops serving. The owner then has to restart `npm run dev`.
+- The verification step recomputes group tables by hand from the matches and compares them with:
+  - the standings;
+  - the player profile stats;
+  - the real caroms under handicap;
+  - group numbers per shift, tables per shift, qualifiers, direct places, adjustment matches and observations.
 
 ## Data model (`backend/prisma/schema.prisma`)
 
@@ -404,3 +426,4 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
 - Line endings are normalized to LF via `.gitattributes`.
 - The shell is Windows PowerShell 5.1. Its `Get-Content`/`Set-Content` default to ANSI, so they corrupt UTF-8 Spanish text (á → Ã¡). Edit files with the Edit/Write tools, never with PowerShell text replacement.
 - The login limit (5/min/IP) also applies to local automated browser/e2e runs; wait 60 s between runs that log in several times.
+- **Authorized by the owner (development only):** for browser and API checks you may log in with the `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` account from `.env` against the local development database. Never change that account's password or data, never use it outside local development, and never create extra privileged accounts directly in the DB.

@@ -203,4 +203,29 @@ describe('Nacional de Bandas 2026: 41 grupos → 123 clasificados → ronda de a
     const pending = { ...q, ranking: [...q.ranking.slice(0, 3), { ...q.ranking[3], playerId: null }] };
     expect(observationFor(9, pending, adjustmentRound(4), { groupPhaseComplete: true })).toBeNull();
   });
+
+  it('observación con un empate sin resolver: solo queda en blanco lo que el empate decide', () => {
+    // 6 clasificados → cuadro de 8: 2 directos y 4 en la ronda de ajuste
+    const adj = adjustmentRound(6);
+    const entry = (playerId: number | null, groupId: number) => ({ playerId, groupId, level: 1, kind: 'DIRECTO' as const });
+    const base: PhaseQualification = {
+      complete: true,
+      ranking: [entry(null, 1), entry(null, 2), entry(3, 3), entry(4, 1), entry(5, 2), entry(6, 3)],
+      qualified: new Map([1, 2, 3, 4, 5, 6].map((id) => [id, 'DIRECTO' as const])),
+      ties: [{ playerIds: [1, 2], from: 1, to: 2, manual: false }],
+    };
+    const obs = (id: number, q: PhaseQualification, groupId?: number) => observationFor(id, q, adj, { groupPhaseComplete: true, groupId });
+    // Empatados en los puestos 1-2: los dos pasan directo de todas formas
+    expect(obs(1, base)).toBe('Directo a semifinal');
+    // Los demás no clasificados SÍ están eliminados (antes quedaban en blanco)
+    expect(obs(9, base, 1)).toBe('Eliminado');
+    // Empate entre el 2.º y el 3.º: uno va directo y el otro a la ronda de ajuste → no se sabe
+    const split = { ...base, ranking: [entry(1, 1), entry(null, 2), entry(null, 3), entry(4, 1), entry(5, 2), entry(6, 3)], ties: [{ playerIds: [2, 3], from: 2, to: 3, manual: false }] };
+    expect(obs(2, split)).toBeNull();
+    expect(obs(9, split, 2)).toBe('Eliminado');
+    // Lugar por definir por un empate DENTRO del grupo 2: en blanco solo para los de ese grupo
+    const inner = { ...base, ranking: [entry(1, 1), entry(2, 2), entry(3, 3), entry(4, 1), entry(null, 2), entry(6, 3)], ties: [] };
+    expect(obs(9, inner, 2)).toBeNull();
+    expect(obs(10, inner, 1)).toBe('Eliminado');
+  });
 });

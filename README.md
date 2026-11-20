@@ -278,6 +278,14 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
 - **Tablas de posiciones**: se calculan al vuelo con los criterios de desempate del formato, en orden. Si un empate sobrevive a todos los criterios, el panel lo avisa y un ADMIN fija el orden (sorteo o partida extra) con una nota. Mientras tanto, los lugares que dependen de ese orden quedan "por definir".
 - Al terminar un grupo o una partida, los lugares "por definir" (`1º Grupo A`, `Ganador P3`, mejores terceros…) se completan solos.
 
+**Datos de prueba grandes** (solo desarrollo): `npm --prefix backend run db:seed:demo-grande` borra los datos de una corrida anterior y crea:
+- 125 jugadores de prueba (12 con cuenta PLAYER; las contraseñas temporales se muestran en la consola);
+- **"Abierto de Prueba – Turnos"**: 113 jugadores en 3 turnos y todos los grupos jugados (con empates, un W.O. y un retiro). Cuadro generado y ronda de ajuste a medio jugar, con una partida en juego;
+- **"Copa Hándicap"**: partidas que decide la ventaja;
+- **"Torneo de Prueba – Sorteo"**: en borrador, con turnos sin sortear.
+
+Al final verifica unas 800 condiciones: tablas, estadísticas, hándicap, numeración de grupos y ronda de ajuste. `db:verify:demo-grande` solo verifica. Tarda ~1 minuto y no toca el `dist/` del servidor de desarrollo.
+
 **Resultados de demostración**: `npm --prefix backend run db:seed:results` carga en la Copa Demo:
 
 - los 24 partidos de grupos (con un empate y un W.O.);

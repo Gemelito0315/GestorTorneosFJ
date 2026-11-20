@@ -462,27 +462,46 @@ const lowerFirst = (text: string) => text.charAt(0).toLocaleLowerCase('es') + te
  * Qué le toca a un jugador de una fase de grupos en la eliminación siguiente (cruce por ranking),
  * como en la columna OBSERVACIÓN de las planillas: "Directo a ronda de 64", "Ronda de ajuste" o
  * "Eliminado". Sin byes, los clasificados dicen "Clasificado a <primera ronda>".
- * null = todavía no se sabe (la fase no terminó o hay un empate sin resolver que lo afecta).
+ * null = todavía no se sabe (la fase no terminó o un empate sin resolver decide lo que le toca).
+ * Un empate sin resolver solo deja en blanco a quien afecta:
+ *  - empate entre grupos ("Clasificado nº 48 o 49"): si todos los puestos posibles dicen lo mismo
+ *    (p. ej. los dos pasan directo), se muestra; si no (o si el empate decide quién clasifica), null;
+ *  - un lugar "por definir" de un grupo (empate interno sin resolver): null para los de ese grupo;
+ *  - los demás no clasificados son "Eliminado".
  * `adj` es el del cuadro realmente generado (sus `entrants`), no el de la configuración.
+ * `groupId`: grupo del jugador (para saber si su grupo tiene un lugar por definir).
  */
 export function observationFor(
   playerId: number,
   q: PhaseQualification,
   adj: AdjustmentRound,
-  opts: { groupPhaseComplete: boolean },
+  opts: { groupPhaseComplete: boolean; groupId?: number | null },
 ): string | null {
   if (!opts.groupPhaseComplete || !q.complete) return null;
-  const index = q.ranking.findIndex((r) => r.playerId === playerId);
-  if (index >= 0) {
-    const seed = index + 1;
-    const entrants = adj.direct + adj.adjustmentPlayers;
+  const entrants = adj.direct + adj.adjustmentPlayers;
+  const labelAt = (seed: number): string | null => {
     if (seed > entrants) return null; // el cuadro es más chico que el ranking: no se afirma nada
     if (adj.adjustmentPlayers === 0) return `Clasificado a ${lowerFirst(knockoutRoundName(adj.bracketSize))}`;
     return seed <= adj.direct ? `Directo a ${lowerFirst(knockoutRoundName(adj.nextRound))}` : 'Ronda de ajuste';
+  };
+  const index = q.ranking.findIndex((r) => r.playerId === playerId);
+  if (index >= 0) return labelAt(index + 1);
+
+  const openTies = q.ties.filter((t) => !t.manual);
+  const tie = openTies.find((t) => t.playerIds.includes(playerId));
+  if (tie) {
+    // Todos los puestos que puede ocupar dicen lo mismo y todos clasifican: se sabe qué le toca
+    if (tie.to > q.ranking.length) return null;
+    const labels = new Set(Array.from({ length: tie.to - tie.from + 1 }, (_, i) => labelAt(tie.from + i)));
+    return labels.size === 1 ? [...labels][0] : null;
   }
-  // No está entre los clasificados: eliminado, salvo que un empate sin resolver deje lugares abiertos
-  if (q.qualified.has(playerId) || q.ranking.some((r) => r.playerId === null)) return null;
-  return 'Eliminado';
+  if (q.qualified.has(playerId)) return null;
+  // Lugares "por definir" que no explica un empate entre grupos: empate interno de ese grupo
+  const inCrossTie = (seed: number) => openTies.some((t) => seed >= t.from && seed <= t.to);
+  const openInGroup = q.ranking.some(
+    (r, i) => r.playerId === null && !inCrossTie(i + 1) && (opts.groupId === undefined || r.groupId === opts.groupId),
+  );
+  return openInGroup ? null : 'Eliminado';
 }
 
 /** Criterios para comparar jugadores de grupos distintos: los del formato sin HEAD_TO_HEAD. */

@@ -14,6 +14,7 @@ pnpm-debug.log*
 
 # --- Builds ---
 dist/
+dist-seed/
 build/
 out-tsc/
 tmp/

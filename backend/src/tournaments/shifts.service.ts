@@ -19,7 +19,7 @@ import {
 } from './engine/shifts.js';
 import { type TournamentAction, type TournamentStatus, checkAction } from './engine/tournament-policy.js';
 import type { CreateShiftDto, DrawShiftDto, ShiftTablesDto, UpdateShiftDto } from './dto/shift.dto.js';
-import { createGroup, createMatches, deleteFixture } from './fixture-writer.js';
+import { createGroup, createMatches, deleteFixture, renumberGroupPhaseMatches, startedShifts } from './fixture-writer.js';
 import { conflictMessage, lockTournament, syncTournament } from './tournament-sync.js';
 import { TournamentsService } from './tournaments.service.js';
 
@@ -107,7 +107,7 @@ export class ShiftsService {
         });
       }
       await tx.tournamentShift.update({ where: { id: shiftId }, data });
-      if (data.startsAt) await this.renumberMatches(tx, id);
+      if (data.startsAt) await renumberGroupPhaseMatches(tx, id);
     });
     return this.tournaments.findAdmin(id);
   }
@@ -210,7 +210,7 @@ export class ShiftsService {
             data: { scheduledAt: shift.startsAt, venueName: table?.venueName ?? null, tableNumber: table?.tableNumber ?? null },
           });
         }
-        await this.renumberMatches(tx, id);
+        await renumberGroupPhaseMatches(tx, id);
         await tx.tournamentShift.update({ where: { id: shiftId }, data: { groupsDrawnAt: new Date() } });
 
         const { conflicts } = await syncTournament(tx, id);
@@ -265,14 +265,8 @@ export class ShiftsService {
     return tx.group.findMany({ where: { phaseId }, select: { id: true, shiftId: true, number: true } });
   }
 
-  /** Turnos empezados: con alguna partida EN_JUEGO o terminada a mano (como el inicio de una fase). */
-  private async startedShifts(tx: Tx, phaseId: number, groups: GroupRow[]): Promise<Set<number>> {
-    const played = await tx.match.findMany({
-      where: { phaseId, OR: [{ status: 'EN_JUEGO' }, { status: 'FINALIZADA', isAutomatic: false }] },
-      select: { groupId: true },
-    });
-    const shiftOfGroup = new Map(groups.map((g) => [g.id, g.shiftId]));
-    return new Set(played.map((m) => shiftOfGroup.get(m.groupId ?? -1)).filter((s): s is number => s !== null && s !== undefined));
+  private startedShifts(tx: Tx, phaseId: number, groups: GroupRow[]): Promise<Set<number>> {
+    return startedShifts(tx, phaseId, groups);
   }
 
   /** Numeración nueva con un turno re-sorteado (`drawn`) o con otra hora (`startsAt`). */
@@ -336,23 +330,6 @@ export class ShiftsService {
     }
     for (const c of changes) await tx.group.update({ where: { id: c.id }, data: { name: `~${c.id}`, number: -c.id } });
     for (const c of changes) await tx.group.update({ where: { id: c.id }, data: { name: `Grupo ${c.number}`, number: c.number } });
-  }
-
-  /** P1, P2… de la fase de grupos (la primera fase): por turno (hora), jornada y número de grupo. */
-  private async renumberMatches(tx: Tx, tournamentId: number) {
-    await tx.$executeRaw`
-      UPDATE matches m SET "order" = r.rn
-      FROM (
-        SELECT m2.id, ROW_NUMBER() OVER (
-          ORDER BY s."startsAt" NULLS LAST, s.id, m2.round, g.number, m2."order", m2.id
-        ) AS rn
-        FROM matches m2
-        JOIN phases p ON p.id = m2."phaseId"
-        JOIN groups g ON g.id = m2."groupId"
-        LEFT JOIN tournament_shifts s ON s.id = g."shiftId"
-        WHERE p."tournamentId" = ${tournamentId} AND p."order" = 1
-      ) r
-      WHERE m.id = r.id`;
   }
 
   /** Las mesas deben existir en las sedes del torneo (sin sedes, el turno va sin mesas). */

@@ -162,16 +162,37 @@ describe('Turnos (e2e)', () => {
     await prisma.match.update({ where: { id: match.id }, data: { status: 'PENDIENTE', startedAt: null } });
   });
 
-  it('turnos con inscritos no se eliminan, mover jugadores no aplica y "Generar cuadro" ya se puede', async () => {
+  it('turnos con inscritos no se eliminan, mover jugadores solo dentro del turno y "Generar cuadro" ya se puede', async () => {
     const del = await auth(http().delete(`/api/admin/tournaments/${id}/shifts/${early}`)).expect(409);
     expect(del.body.code).toBe('SHIFT_HAS_PLAYERS');
     const extra = await auth(http().post(`/api/admin/tournaments/${id}/shifts`)).send({ startsAt: '2026-12-05T00:00:00.000Z', tables: [] }).expect(201);
     const extraId = extra.body.shifts.at(-1).id;
     await auth(http().delete(`/api/admin/tournaments/${id}/shifts/${extraId}`)).expect(200);
 
-    const [a, b] = await prisma.tournamentPlayer.findMany({ where: { tournamentId: id, shiftId: early }, take: 2 });
-    const swap = await auth(http().post(`/api/tournaments/${id}/groups/swap`)).send({ enrollmentIdA: a.id, enrollmentIdB: b.id }).expect(400);
-    expect(swap.body.message).toContain('vuelve a sortearlo');
+    // Mover / intercambiar: solo dentro del mismo turno y mientras el turno no empezó
+    const memberOf = async (groupNumber: number, shiftId: number) =>
+      (await prisma.group.findFirstOrThrow({ where: { shiftId, number: groupNumber }, include: { players: true } })).players[0].tournamentPlayerId;
+    const g1 = await prisma.group.findFirstOrThrow({ where: { shiftId: early, number: 1 } });
+    const g3 = await prisma.group.findFirstOrThrow({ where: { shiftId: early, number: 3 } });
+    const untouched = (await prisma.match.findMany({ where: { groupId: g3.id }, select: { id: true } })).map((m) => m.id).sort((a, b) => a - b);
+    const [inG1, inG2] = [await memberOf(1, early), await memberOf(2, early)];
+    const swapped = await auth(http().post(`/api/tournaments/${id}/groups/swap`)).send({ enrollmentIdA: inG1, enrollmentIdB: inG2 }).expect(200);
+    const swappedG1 = swapped.body.phases[0].groups.find((g: { id: number }) => g.id === g1.id);
+    expect(swappedG1.players.map((p: { enrollmentId: number }) => p.enrollmentId)).toContain(inG2);
+    // Solo se rehacen las partidas de los grupos que cambiaron, con la hora del turno y su mesa
+    expect((await prisma.match.findMany({ where: { groupId: g3.id }, select: { id: true } })).map((m) => m.id).sort((a, b) => a - b)).toEqual(untouched);
+    const g1Matches = await prisma.match.findMany({ where: { groupId: g1.id } });
+    expect(g1Matches.every((m) => m.scheduledAt?.toISOString() === T14 && m.tableNumber === g1.tableNumber)).toBe(true);
+
+    const cross = await auth(http().post(`/api/tournaments/${id}/groups/swap`)).send({ enrollmentIdA: inG1, enrollmentIdB: await memberOf(4, late) }).expect(400);
+    expect(cross.body.message).toContain('mismo turno');
+
+    const lateMatch = await prisma.match.findFirstOrThrow({ where: { group: { shiftId: late } } });
+    await prisma.match.update({ where: { id: lateMatch.id }, data: { status: 'EN_JUEGO', startedAt: new Date() } });
+    const started = await auth(http().post(`/api/tournaments/${id}/groups/swap`)).send({ enrollmentIdA: await memberOf(4, late), enrollmentIdB: await memberOf(5, late) }).expect(409);
+    expect(started.body.code).toBe('SHIFT_STARTED');
+    expect((await admin()).body.shifts.map((s: { started: boolean }) => s.started)).toEqual([false, true]);
+    await prisma.match.update({ where: { id: lateMatch.id }, data: { status: 'PENDIENTE', startedAt: null } });
 
     const ko = await auth(http().post(`/api/admin/tournaments/${id}/knockout`)).expect(200);
     expect(ko.body.autoBracket).toMatchObject({ qualifiers: 10, entrants: 10, upToDate: true });

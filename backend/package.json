@@ -29,6 +29,8 @@
     "db:seed:demo": "tsx prisma/seed-demo.ts",
     "db:seed:tournaments": "tsx prisma/seed-tournaments.ts",
     "db:seed:results": "tsx prisma/seed-results.ts",
+    "db:seed:demo-grande": "tsc -p tsconfig.seed.json && node dist-seed/dev/seed-demo-grande.js",
+    "db:verify:demo-grande": "tsc -p tsconfig.seed.json && node dist-seed/dev/seed-demo-grande.js --solo-verificar",
     "db:backfill-placements": "tsx prisma/backfill-placements.ts"
   },
   "dependencies": {
