@@ -15,7 +15,7 @@
 | 4 | Turnos | ✅ Completa (en `main`) |
 | A | Arreglos rápidos (§11) | ✅ Completa (en `main`) |
 | B | Categorías y hándicap (§12) | ✅ Completa (en `main`) |
-| C | Inscripciones flexibles: check-in, llegadas tarde y pagos (§13, reemplaza la antigua parte 5) | En curso: C1 hecha (commit sin push), faltan C2 y C3 |
+| C | Inscripciones flexibles: check-in, llegadas tarde y pagos (§13, reemplaza la antigua parte 5) | En curso: C1 ✅ completa (en `main`), faltan C2 y C3 |
 | D | Navegación de gestión (§14) | Pendiente (primero propuesta) |
 | E | Diseño: inicio y celular (§15) | Pendiente (primero propuesta) |
 | 6 | Datos de prueba del Nacional (opcional) | Pendiente |
