@@ -10,7 +10,7 @@
 | # | Parte | Estado |
 |---|---|---|
 | 1 | Resultados: blanca, contrasalida y entradas por jugador | ✅ Completa (en `main`) |
-| 2 | Tablas: serie y su entrada | Pendiente |
+| 2 | Tablas: serie y su entrada | ✅ Completa (en `main`) |
 | 3 | Ronda de ajuste | Pendiente |
 | 4 | Turnos | Pendiente |
 | 5 | Check-in | Pendiente |
