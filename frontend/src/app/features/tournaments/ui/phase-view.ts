@@ -38,11 +38,11 @@ import { OverallStandingsCard } from './overall-standings-card';
       }
 
       @if (viewMode() === 'overall' && phase().overallStandings?.length) {
-        <app-overall-standings-card [rows]="overallRows()" [complete]="phaseComplete()" [criteria]="criteria()" />
+        <app-overall-standings-card [rows]="overallRows()" [complete]="phaseComplete()" [criteria]="criteria()" [showDiff]="showDiff()" />
       } @else {
         <div class="grid groups" [style.--grid-cols]="phase().groups.length > 1 ? 2 : 1">
           @for (g of phase().groups; track g.id) {
-            <app-group-card [group]="g" />
+            <app-group-card [group]="g" [showDiff]="showDiff()" />
           }
         </div>
       }
@@ -118,6 +118,9 @@ export class PhaseView {
     const ordered: Tiebreaker[] = list.includes('POINTS') ? [...list] : ['POINTS', ...list];
     return ordered.filter((t) => t !== 'HEAD_TO_HEAD').map((t) => TIEBREAKER_LABELS[t]).join(' › ');
   });
+
+  /** Columna Dif. en las tablas solo si el formato desempata por diferencia de carambolas. */
+  protected readonly showDiff = computed(() => (this.phase().settings.rules?.tiebreakers ?? []).includes('CAROM_DIFFERENCE'));
 
   protected readonly visibleRounds = computed(() => {
     const filter = this.groupFilter();

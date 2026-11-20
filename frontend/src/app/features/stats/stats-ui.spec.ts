@@ -24,6 +24,7 @@ const item = (over: Partial<HistoryItem> = {}): HistoryItem => ({
   innings: 25,
   average: 1.2,
   highRun: 6,
+  highRunInning: 4,
   advantageFor: 0,
   advantageAgainst: 0,
   tiebreakFor: null,
@@ -66,7 +67,7 @@ describe('MatchHistoryList', () => {
     const el = render(MatchHistoryList, { items: [item({ caromsFor: 12, caromsAgainst: 16, advantageFor: 5, result: 'G' })] });
     expect(text(el.querySelector('.item__score')!)).toContain('12 (+5) = 17 – 16');
     const nums = [...el.querySelectorAll('.item__nums dd')].map((d) => d.textContent?.trim());
-    expect(nums).toEqual(['25', '1,200', '6']); // entradas, promedio, serie
+    expect(nums).toEqual(['25', '1,200', '6 (ent. 4)']); // entradas, promedio, serie con su entrada
     expect(el.querySelector('.item__rival')?.getAttribute('href')).toBe('/jugadores/10');
     expect(el.querySelector('.badge')?.textContent).toContain('Ganó');
   });
@@ -87,11 +88,16 @@ describe('MatchHistoryList', () => {
     expect(text(retiro)).toContain('Sin números');
     expect(text(tie)).toContain('Desempate 2–1');
   });
+
+  it('resultado viejo sin la entrada de la serie: solo la serie', () => {
+    const el = render(MatchHistoryList, { items: [item({ highRunInning: null })] });
+    expect([...el.querySelectorAll('.item__nums dd')].map((d) => text(d).trim())[2]).toBe('6');
+  });
 });
 
 describe('TournamentResults', () => {
   it('muestra la posición final con trofeo en el podio y el torneo enlazado', () => {
-    const stats = { played: 4, won: 4, drawn: 0, lost: 0, winRate: 100, playedWithStats: 4, caroms: 120, caromsAgainst: 80, innings: 100, average: 1.2, highRun: 8 };
+    const stats = { played: 4, won: 4, drawn: 0, lost: 0, winRate: 100, playedWithStats: 4, caroms: 120, caromsAgainst: 80, innings: 100, average: 1.2, highRun: 8, highRunInning: 3, bestMatchAverage: 1.5 };
     const el = render(TournamentResults, {
       tournaments: [
         { id: 6, name: 'Copa Demo', status: 'FINALIZADO', startDate: '2026-11-15', endDate: null, stats, phases: [], bestMatch: null, highRunMatch: null,
@@ -104,6 +110,8 @@ describe('TournamentResults', () => {
     expect(first.querySelector('app-icon')).not.toBeNull();
     expect(text(first)).toContain('Campeón');
     expect(text(first)).toContain('1,200');
+    expect(text(first)).toContain('Prom. part.1,500');
+    expect(text(first)).toContain('Serie8 (ent. 3)');
     expect(first.querySelector('a')?.getAttribute('href')).toBe('/torneos/6');
     expect(text(second)).toContain('Por jugar');
     expect(second.querySelector('dl')).toBeNull();

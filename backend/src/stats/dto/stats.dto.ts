@@ -79,6 +79,9 @@ export class StatLineDto {
   @ApiProperty() innings: number;
   @ApiProperty({ description: 'Carambolas ÷ entradas (3 decimales)' }) average: number;
   @ApiProperty() highRun: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'Entrada de la mayor serie, la primera vez que la hizo (null sin serie o sin el dato)' })
+  highRunInning: number | null;
+  @ApiProperty({ description: 'Mejor promedio en una sola partida (promedio particular, 3 decimales)' }) bestMatchAverage: number;
 }
 
 export class TournamentRefDto {
@@ -92,6 +95,7 @@ export class MatchMarkDto {
   @ApiProperty() caroms: number;
   @ApiProperty() innings: number;
   @ApiProperty() highRun: number;
+  @ApiProperty({ type: Number, nullable: true, description: 'Entrada de la mayor serie en esa partida' }) highRunInning: number | null;
   @ApiProperty({ type: String, nullable: true }) playedAt: Date | null;
   @ApiProperty({ type: TournamentRefDto }) tournament: TournamentRefDto;
   @ApiProperty() phaseName: string;
@@ -168,6 +172,7 @@ export class HistoryItemDto {
   @ApiProperty({ type: Number, nullable: true }) innings: number | null;
   @ApiProperty({ type: Number, nullable: true, description: 'Promedio de la partida (null en W.O./retiro)' }) average: number | null;
   @ApiProperty({ type: Number, nullable: true }) highRun: number | null;
+  @ApiProperty({ type: Number, nullable: true, description: 'Entrada de la mayor serie (null sin serie o sin el dato)' }) highRunInning: number | null;
   @ApiProperty({ description: 'Ventaja de hándicap propia (0 sin hándicap). NO cuenta para estadísticas' }) advantageFor: number;
   @ApiProperty() advantageAgainst: number;
   @ApiProperty({ type: Number, nullable: true }) tiebreakFor: number | null;

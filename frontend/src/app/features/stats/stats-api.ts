@@ -23,6 +23,10 @@ export interface StatLine {
   innings: number;
   average: number;
   highRun: number;
+  /** Entrada de la mayor serie, la primera vez que la hizo (null sin serie o sin el dato). */
+  highRunInning: number | null;
+  /** Mejor promedio en una sola partida (promedio particular). */
+  bestMatchAverage: number;
 }
 
 export interface MatchMark {
@@ -31,6 +35,7 @@ export interface MatchMark {
   caroms: number;
   innings: number;
   highRun: number;
+  highRunInning: number | null;
   playedAt: string | null;
   tournament: { id: number; name: string };
   phaseName: string;
@@ -110,6 +115,7 @@ export interface HistoryItem {
   innings: number | null;
   average: number | null;
   highRun: number | null;
+  highRunInning: number | null;
   advantageFor: number;
   advantageAgainst: number;
   tiebreakFor: number | null;

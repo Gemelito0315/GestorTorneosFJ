@@ -33,8 +33,12 @@ const PODIUM = new Set(['CAMPEON', 'SUBCAMPEON', 'TERCERO']);
             <dl class="t__nums numeric">
               <div><dt>PJ</dt><dd>{{ t.stats.played }}</dd></div>
               <div><dt>G-E-P</dt><dd>{{ t.stats.won }}-{{ t.stats.drawn }}-{{ t.stats.lost }}</dd></div>
-              <div><dt>Promedio</dt><dd>{{ t.stats.innings ? fmt(t.stats.average) : '–' }}</dd></div>
-              <div><dt>Serie</dt><dd>{{ t.stats.highRun || '–' }}</dd></div>
+              <div><dt>Prom. gral</dt><dd>{{ t.stats.innings ? fmt(t.stats.average) : '–' }}</dd></div>
+              <div><dt>Prom. part.</dt><dd>{{ t.stats.innings ? fmt(t.stats.bestMatchAverage) : '–' }}</dd></div>
+              <div>
+                <dt>Serie</dt>
+                <dd>{{ t.stats.highRun || '–' }}@if (t.stats.highRun && t.stats.highRunInning) {<small class="ent"> (ent. {{ t.stats.highRunInning }})</small>}</dd>
+              </div>
             </dl>
           }
         </li>
@@ -65,6 +69,7 @@ const PODIUM = new Set(['CAMPEON', 'SUBCAMPEON', 'TERCERO']);
       font-size: var(--fs-sm);
       dt { color: var(--color-muted); font-size: var(--fs-xs); }
       dd { margin: 0; font-weight: var(--fw-semibold); }
+      .ent { font-weight: var(--fw-regular); color: var(--color-muted); }
     }
   `,
 })

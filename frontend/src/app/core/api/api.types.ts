@@ -285,8 +285,13 @@ export interface StandingRow {
   caromsAgainst: number;
   caromDiff: number;
   innings: number;
+  /** Promedio general: carambolas ÷ entradas de la fase. */
   average: number;
   highRun: number;
+  /** Entrada de la mayor serie (la primera vez que la hizo); null sin serie o sin el dato. */
+  highRunInning: number | null;
+  /** Mejor promedio en una sola partida (promedio particular). */
+  bestMatchAverage: number;
   /** false = se retiró: va al final y no clasifica. */
   eligible: boolean;
   withdrawn: boolean;

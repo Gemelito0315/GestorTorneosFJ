@@ -29,6 +29,12 @@ export interface StandingMatch {
   inningsB: number | null;
   highRunA: number | null;
   highRunB: number | null;
+  /** Entrada de la mayor serie de cada jugador (null en resultados viejos o con serie 0). */
+  highRunInningA?: number | null;
+  highRunInningB?: number | null;
+  /** Para elegir la PRIMERA vez que hizo su mayor serie: cuándo se jugó y el id (desempate estable). */
+  playedAt?: Date | null;
+  matchId?: number;
 }
 
 export interface StandingMember {
@@ -58,6 +64,13 @@ export interface StandingStats {
   /** Carambolas ÷ entradas (redondeado a 3 decimales; 0 sin entradas). */
   average: number;
   highRun: number;
+  /**
+   * Entrada de la mayor serie (ENT. SERIE). Si la repitió en varias partidas, la de la PRIMERA vez
+   * que la hizo. null = sin serie o resultado cargado antes de que existiera el dato.
+   */
+  highRunInning: number | null;
+  /** Mejor promedio en una sola partida (PROM. PARTICULAR), 3 decimales; 0 sin partidas con números. */
+  bestMatchAverage: number;
 }
 
 export interface StandingRow extends StandingStats {
@@ -114,12 +127,16 @@ export function emptyStats(): StandingStats {
   return {
     played: 0, won: 0, drawn: 0, lost: 0, points: 0,
     caromsFor: 0, caromsAgainst: 0, caromDiff: 0, innings: 0,
-    playedWithStats: 0, average: 0, highRun: 0,
+    playedWithStats: 0, average: 0, highRun: 0, highRunInning: null, bestMatchAverage: 0,
   };
 }
 
 export function computeStats(playerId: number, matches: readonly StandingMatch[], points: Points): StandingStats {
   const s = emptyStats();
+  /** Partida donde hizo la mayor serie por primera vez (fecha, luego id). */
+  let firstHighRun: { at: number; id: number } | null = null;
+  /** Mejor promedio particular como fracción exacta (se redondea al final). */
+  let best: Frac | null = null;
   for (const m of matches) {
     const isA = m.playerAId === playerId;
     if (!isA && m.playerBId !== playerId) continue;
@@ -141,11 +158,23 @@ export function computeStats(playerId: number, matches: readonly StandingMatch[]
       s.caromsFor += isA ? m.caromsA : m.caromsB;
       s.caromsAgainst += isA ? m.caromsB : m.caromsA;
       s.innings += ownInnings;
-      s.highRun = Math.max(s.highRun, (isA ? m.highRunA : m.highRunB) ?? 0);
+      const caroms = isA ? m.caromsA : m.caromsB;
+      if (!best || cmpFrac({ n: caroms, d: ownInnings }, best) > 0) best = { n: caroms, d: ownInnings };
+      const run = (isA ? m.highRunA : m.highRunB) ?? 0;
+      if (run > 0) {
+        const here = { at: m.playedAt ? m.playedAt.getTime() : Infinity, id: m.matchId ?? Infinity };
+        const earlier = !firstHighRun || here.at < firstHighRun.at || (here.at === firstHighRun.at && here.id < firstHighRun.id);
+        if (run > s.highRun || (run === s.highRun && earlier)) {
+          s.highRun = run;
+          s.highRunInning = (isA ? m.highRunInningA : m.highRunInningB) ?? null;
+          firstHighRun = here;
+        }
+      }
     }
   }
   s.caromDiff = s.caromsFor - s.caromsAgainst;
   s.average = s.innings > 0 ? Math.round((s.caromsFor / s.innings) * 1000) / 1000 : 0;
+  s.bestMatchAverage = best ? Math.round((best.n / best.d) * 1000) / 1000 : 0;
   return s;
 }
 

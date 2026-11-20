@@ -5,7 +5,8 @@ import type { MatchMark, StatLine } from '../stats-api';
 
 /**
  * Tarjetas con los números principales de un jugador (2 columnas en celular, 4 desde md) y sus
- * dos mejores marcas: mejor promedio particular y mayor serie (con rival y torneo).
+ * dos mejores marcas: mejor promedio particular y mayor serie (la primera vez que la hizo, con su
+ * entrada, rival y torneo). Las carambolas en contra solo se muestran acá (no en las tablas).
  */
 @Component({
   selector: 'app-stat-tiles',
@@ -44,6 +45,9 @@ import type { MatchMark, StatLine } from '../stats-api';
             <h3 class="stat__label">Mayor serie</h3>
             <p class="stat__value numeric">{{ m.highRun }}</p>
             <p class="mark__detail">
+              @if (m.highRunInning) {
+                <span class="numeric">En la entrada {{ m.highRunInning }}</span>
+              }
               vs <a [routerLink]="['/jugadores', m.opponent.id]">{{ m.opponent.name }}</a>
             </p>
             <p class="mark__where text-muted">
@@ -92,8 +96,13 @@ export class StatTiles {
       { label: 'Promedio general', value: formatDecimal(s.average), hint: `${s.caroms} car. / ${s.innings} ent.` },
       { label: 'Partidas jugadas', value: String(s.played), hint: `${s.won} G · ${s.drawn} E · ${s.lost} P` },
       { label: '% de victorias', value: `${s.winRate.toLocaleString('es-CO')} %` },
-      { label: 'Mayor serie', value: String(s.highRun) },
-      { label: 'Carambolas', value: s.caroms.toLocaleString('es-CO') },
+      { label: 'Mayor serie', value: String(s.highRun), hint: s.highRunInning ? `Entrada ${s.highRunInning}` : undefined },
+      {
+        label: 'Promedio particular',
+        value: s.playedWithStats ? formatDecimal(s.bestMatchAverage) : '–',
+        hint: s.playedWithStats ? 'Mejor de una partida' : undefined,
+      },
+      { label: 'Carambolas', value: s.caroms.toLocaleString('es-CO'), hint: `${s.caromsAgainst.toLocaleString('es-CO')} en contra` },
       { label: 'Entradas', value: s.innings.toLocaleString('es-CO') },
     ];
     const titles = this.titles();

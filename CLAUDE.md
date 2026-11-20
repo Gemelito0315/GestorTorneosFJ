@@ -8,8 +8,8 @@ Web app to manage three-cushion billiards (tres bandas) tournaments of any forma
 
 **Team rules (also in `CONTRIBUTING.md`):**
 - Never commit `frontend/src/environments/environment.development.ts` with your own ports or IPs. It must point to `http://localhost:3000/api`, the port in `.env.example`. If you need another port, change your own `.env`.
-- The production build (`npm run build` in `backend/` **and** in `frontend/`) must pass before every PR, with no style-budget errors. `ng test` does not check budgets, only the build does.
-- Work on a branch and open a PR. Do not push straight to `main`.
+- The production build (`npm run build` in `backend/` **and** in `frontend/`) must pass before every commit, with no style-budget errors. `ng test` does not check budgets, only the build does.
+- **The owner works alone, directly on `main`: no branches and no Pull Requests.** Commit on `main` when a part is finished and verified, but **never push until the owner says so** ("listo, sube"). Do not start the next part of the plan until the owner asks for it.
 
 The project owner supervises in Spanish: explain steps and write docs/README/commit messages in Spanish, but keep code identifiers (models, fields, classes) in English. Enum *values* follow the domain in Spanish (`BORRADOR`, `EN_CURSO`, `PENDIENTE`, …).
 
@@ -241,7 +241,8 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 
   If you change what counts, change `playerMatchRows()` and `computeStats()` together. The e2e test `test/stats.e2e-spec.ts` checks that per-phase stats equal the standings rows.
 - **Everything is aggregated in PostgreSQL** (`GROUP BY`, `DISTINCT ON`, `RANK()`), never by loading all matches into memory. `stats-math.ts` only sums a few already-aggregated rows (one per phase played) and rounds the average exactly like the standings (3 decimals).
-- **Best single-match average** order: exact ratio, then more caroms, then most recent (`BEST_MATCH_ORDER` in SQL = `compareBestMatch()` in TS). **High run:** run, then most recent.
+- **Best single-match average** order: exact ratio, then more caroms, then most recent (`BEST_MATCH_ORDER` in SQL = `compareBestMatch()` in TS). **High run (decided by the owner):** run, then the **first time** it was made (`playedAt` ascending, then match id), everywhere: `HIGH_RUN_ORDER` in SQL = `compareHighRun()` in TS = `computeStats()` in the standings.
+- **High-run inning and best single-match average** (`highRunInning`, `bestMatchAverage`) are part of the standings rows (`StandingStats`) and of `StatLine`. `highRunInning` is the inning of that first high run (null when the run is 0 or the result predates the field). In SQL they come from `AGGREGATE_COLUMNS` (`array_agg(... ORDER BY HIGH_RUN_ORDER)[1]`); `sumTotals()` combines phases with the internal `highRunAt`/`highRunMatchId`, which `toStatLine()` strips from the API. `StandingMatch` needs `playedAt`/`matchId` to choose the first time.
 - **Ranking:**
   - one row per player with their best mark;
   - `PROMEDIO` requires a minimum of matches **with numbers**: `RANKING_MIN_MATCHES` (default 5), or `RANKING_MIN_MATCHES_TOURNAMENT` (default 3) when filtered by tournament. Both are validated in `env.validation.ts`;
@@ -307,7 +308,9 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - Set the title, description and Open Graph tags with `SeoService.set()`.
   - For a missing entity, set `inject(RESPONSE_INIT, { optional: true }).status = 404` so the server returns a real 404.
 - **Tournament media and venues UI** (`features/tournaments/ui/`): `CoverPicker` (cover, validated with `validateImageFile()`) and `VenuesEditor` (venues; warns about repeated names). Both the wizard and the manage page use them. Do not copy their markup or styles again.
-- **Overall table UI:** `OverallStandingsCard`, shown by `PhaseView` through the "Por grupos / Tabla general" switch. On phones it hides Group and PJ so Pts/Prom/MS fit without scrolling.
+- **Standings columns (as in the tournament sheets):** `GroupCard` and `OverallStandingsCard` show # · Jugador · PJ PG PE PP · Serie · Ent. serie · Car. · Ent. · Prom. part. · Prom. gral · [Dif.] · Pts. Carom-against (CC) is **not** in the tables, only in the profile. "Dif." appears only when the phase's tiebreakers include `CAROM_DIFFERENCE` (`showDiff` input, computed in `PhaseView`). On phones only #, Jugador, Serie, Prom. gral and Pts remain.
+  - `GroupCard` decides its columns by **its own width** (`container-type: inline-size` + `@container`), not the viewport, because at ≥1280 px two groups share a row: `.md` from 480 px of card, `.wide` (PG/PE/PP) from 620 px.
+- **Overall table UI:** `OverallStandingsCard`, shown by `PhaseView` through the "Por grupos / Tabla general" switch. On phones the group goes under the name.
 - **Shared building blocks:** `PlayerAvatar` (photo, or initials on a deterministic color), `ImageCropper` (own drag/zoom/keyboard square cropper; `crop()` returns a JPEG `Blob`), `CredentialModal` (one-time temporary password with copy), `Pagination`. Validate images on the client with `validateImageFile()` before uploading.
 - **Tournaments UI:** `features/tournaments/` holds shared pieces for public and panel pages:
   - `tournaments-api.ts`: mutations. Reads use `httpResource` on `TOURNAMENTS_URL` / `ADMIN_TOURNAMENTS_URL`.
@@ -345,7 +348,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
 
 ## Plan in progress
 
-**[docs/plan-torneos-grandes.md](docs/plan-torneos-grandes.md)** is the plan currently being implemented (approved by the owner): shifts (turnos) with check-in, global group numbering, variable qualification with an automatic adjustment round, white/yellow ball with optional equalizing inning (contrasalida), per-player innings and high-run inning, all with handicap. It is split into PRs; read it before touching results, standings, fixtures or enrollments, and mark each PR as complete in that file when it is finished.
+**[docs/plan-torneos-grandes.md](docs/plan-torneos-grandes.md)** is the plan currently being implemented (approved by the owner): shifts (turnos) with check-in, global group numbering, variable qualification with an automatic adjustment round, white/yellow ball with optional equalizing inning (contrasalida), per-player innings and high-run inning, all with handicap. It is split into parts (partes), each one committed directly on `main`. Read it before touching results, standings, fixtures or enrollments. For each part: show the owner a short summary and wait for their OK before coding; when done, run tests, lint, both production builds and a browser check at 390 and 1280 px, commit without pushing, and explain what changed and how to test it. Only after "listo, sube": push and mark the part as complete in that file.
 
 ## Future improvements (agreed with the owner)
 

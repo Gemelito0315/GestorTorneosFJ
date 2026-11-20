@@ -388,6 +388,39 @@ describe('tabla de posiciones', () => {
     expect(s.rows.find((r) => r.playerId === 2)).toMatchObject({ innings: 29, average: 1, caromsFor: 29 });
   });
 
+  it('ENT. SERIE: la entrada de la mayor serie, la PRIMERA vez que la hizo (por fecha, luego por id)', () => {
+    const at = (min: number) => new Date(Date.UTC(2026, 10, 20, 14, min));
+    // J1 hace serie 7 dos veces: la segunda partida cargada se jugó ANTES → manda su entrada (4)
+    const s = standings(3, [
+      g(1, 2, 'A', { highRunA: 7, highRunInningA: 12, playedAt: at(30), matchId: 1 }),
+      g(1, 3, 'A', { highRunA: 7, highRunInningA: 4, playedAt: at(10), matchId: 2 }),
+      g(2, 3, 'A', { highRunA: 6, highRunInningA: 3, highRunB: 6, highRunInningB: 9, playedAt: at(20), matchId: 3 }),
+    ], ['POINTS']);
+    expect(s.rows.find((r) => r.playerId === 1)).toMatchObject({ highRun: 7, highRunInning: 4 });
+    // Misma hora: decide el id más bajo
+    const same = standings(2, [
+      g(1, 2, 'A', { highRunA: 5, highRunInningA: 8, playedAt: at(0), matchId: 9 }),
+      g(2, 1, 'B', { highRunB: 5, highRunInningB: 2, playedAt: at(0), matchId: 4 }),
+    ], ['POINTS']);
+    expect(same.rows.find((r) => r.playerId === 1)!.highRunInning).toBe(2);
+  });
+
+  it('ENT. SERIE: null sin serie, con resultados viejos y sin contar W.O.', () => {
+    const wo: StandingMatch = { ...g(1, 2, 'A'), outcome: 'WO', caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null };
+    const s = standings(3, [wo, g(1, 3, 'A', { highRunA: 6 }), g(2, 3, 'A', { highRunA: 0, highRunB: 0, caromsA: 0, caromsB: 0, winnerId: null })], ['POINTS']);
+    expect(s.rows.find((r) => r.playerId === 1)).toMatchObject({ highRun: 6, highRunInning: null }); // sin dato (viejo)
+    expect(s.rows.find((r) => r.playerId === 2)).toMatchObject({ highRun: 0, highRunInning: null });
+  });
+
+  it('PROM. PARTICULAR: el mejor promedio de una sola partida (sin W.O. ni la ventaja)', () => {
+    // J1: 30/30 = 1 y 30/20 = 1,5 → 1,5. J2: 20/30 = 0,667 (y un W.O. que no cuenta)
+    const wo: StandingMatch = { ...g(2, 3, 'A'), outcome: 'WO', caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null };
+    const s = standings(3, [g(1, 2, 'A'), g(1, 3, 'A', { inningsA: 20 }), wo], ['POINTS']);
+    expect(s.rows.find((r) => r.playerId === 1)).toMatchObject({ bestMatchAverage: 1.5, average: 1.2 });
+    expect(s.rows.find((r) => r.playerId === 2)).toMatchObject({ bestMatchAverage: 0.667 });
+    expect(standings(2, [], ['POINTS']).rows[0].bestMatchAverage).toBe(0);
+  });
+
   it('la amarilla con 0 entradas no cuenta para los números (pero sí para PJ y puntos)', () => {
     const s = standings(2, [g(1, 2, 'A', { caromsB: 0, inningsA: 1, inningsB: 0, highRunA: 30, highRunB: 0 })], ['POINTS']);
     expect(s.rows.find((r) => r.playerId === 2)).toMatchObject({ played: 1, lost: 1, playedWithStats: 0, innings: 0 });

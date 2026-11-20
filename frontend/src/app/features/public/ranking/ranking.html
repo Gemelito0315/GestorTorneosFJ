@@ -78,7 +78,7 @@
             <span class="value numeric">
               @if (r.type === 'SERIE') {
                 <strong>{{ i.highRun }}</strong>
-                <small class="text-muted">serie</small>
+                <small class="text-muted">{{ i.match?.highRunInning ? 'ent. ' + i.match?.highRunInning : 'serie' }}</small>
               } @else {
                 <strong>{{ fmt(i.average) }}</strong>
                 <small class="text-muted">{{ i.caroms }}/{{ i.innings }}</small>

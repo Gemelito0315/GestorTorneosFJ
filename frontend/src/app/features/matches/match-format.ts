@@ -44,6 +44,13 @@ export function formatDecimal(value: number): string {
   return value.toLocaleString('es-CO', { minimumFractionDigits: 3, maximumFractionDigits: 3 });
 }
 
+/** Diferencia con signo: "+10", "−5" (signo menos tipográfico), "0". */
+export function signedNumber(value: number): string {
+  if (value > 0) return `+${value}`;
+  if (value < 0) return `−${Math.abs(value)}`;
+  return '0';
+}
+
 const dateTimeFormat = new Intl.DateTimeFormat('es-CO', {
   timeZone: APP_TIME_ZONE,
   weekday: 'short',

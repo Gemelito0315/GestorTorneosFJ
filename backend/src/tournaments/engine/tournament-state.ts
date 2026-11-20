@@ -64,6 +64,9 @@ export interface StateMatch {
   inningsB: number | null;
   highRunA: number | null;
   highRunB: number | null;
+  /** Entrada de la mayor serie de cada jugador (para ENT. SERIE en las tablas). */
+  highRunInningA?: number | null;
+  highRunInningB?: number | null;
   slots: StateSlot[];
 }
 
@@ -368,6 +371,8 @@ export function computeTournamentState(input: StateInput): TournamentState {
           : {
               playerAId: m.playerAId, playerBId: m.playerBId, outcome: m.outcome ?? 'NORMAL', winnerId: m.winnerId,
               caromsA: m.caromsA, caromsB: m.caromsB, inningsA: m.inningsA, inningsB: m.inningsB, highRunA: m.highRunA, highRunB: m.highRunB,
+              highRunInningA: m.highRunInningA ?? null, highRunInningB: m.highRunInningB ?? null,
+              playedAt: m.playedAt ?? null, matchId: m.id,
             },
       );
     }

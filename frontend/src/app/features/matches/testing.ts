@@ -47,7 +47,7 @@ export function standing(playerId: number, name: string, over: Partial<StandingR
     player: { id: playerId, name, city: 'Bogotá', photoUrl: null },
     position: 1,
     played: 0, won: 0, drawn: 0, lost: 0, points: 0,
-    caromsFor: 0, caromsAgainst: 0, caromDiff: 0, innings: 0, average: 0, highRun: 0,
+    caromsFor: 0, caromsAgainst: 0, caromDiff: 0, innings: 0, average: 0, highRun: 0, highRunInning: null, bestMatchAverage: 0,
     eligible: true, withdrawn: false, tieUnresolved: false, tieResolvedManually: false,
     qualification: null, qualificationConfirmed: false,
     ...over,

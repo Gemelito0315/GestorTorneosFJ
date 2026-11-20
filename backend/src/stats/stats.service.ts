@@ -63,6 +63,7 @@ interface MarkRow {
   caroms: number;
   innings: number;
   highRun: number;
+  highRunInning: number | null;
   playedAt: Date | null;
   roundName: string | null;
   phaseName: string;
@@ -74,7 +75,7 @@ interface MarkRow {
 }
 
 const MARK_SELECT = Prisma.sql`
-  pm."matchId", pm."tournamentId", pm."playerId", pm."caromsFor" AS caroms, pm.innings, pm."highRun",
+  pm."matchId", pm."tournamentId", pm."playerId", pm."caromsFor" AS caroms, pm.innings, pm."highRun", pm."highRunInning",
   pm."playedAt", pm."roundName", ph.name AS "phaseName", t.name AS "tournamentName",
   o.id AS "oppId", o.name AS "oppName", o.city AS "oppCity", o."photoKey" AS "oppPhotoKey"
 `;
@@ -197,6 +198,7 @@ export class StatsService {
       caromsAgainst: number | null;
       innings: number | null;
       highRun: number | null;
+      highRunInning: number | null;
       tiebreakFor: number | null;
       tiebreakAgainst: number | null;
       ownTarget: number | null;
@@ -214,7 +216,7 @@ export class StatsService {
         SELECT pm."matchId", pm."tournamentId", t.name AS "tournamentName", pm."playedAt",
           ph.name AS "phaseName", ph.settings, pm."roundName", g.name AS "groupName",
           pm.outcome, pm."outcomeNote", pm.result, pm."withStats",
-          pm."caromsFor", pm."caromsAgainst", pm.innings, pm."highRun", pm."tiebreakFor", pm."tiebreakAgainst",
+          pm."caromsFor", pm."caromsAgainst", pm.innings, pm."highRun", pm."highRunInning", pm."tiebreakFor", pm."tiebreakAgainst",
           own."targetPoints" AS "ownTarget", opp."targetPoints" AS "oppTarget",
           o.id AS "oppId", o.name AS "oppName", o.city AS "oppCity", o."photoKey" AS "oppPhotoKey"
         FROM pm
@@ -250,6 +252,7 @@ export class StatsService {
           innings: r.withStats ? r.innings : null,
           average: r.withStats ? average(r.caromsFor!, r.innings!) : null,
           highRun: r.withStats ? r.highRun : null,
+          highRunInning: r.withStats && r.highRun ? r.highRunInning : null,
           // La ventaja se muestra aparte ("12 (+5) = 17"); nunca entra en las estadísticas
           advantageFor: r.withStats ? adv.A : 0,
           advantageAgainst: r.withStats ? adv.B : 0,
@@ -332,7 +335,7 @@ export class StatsService {
         ORDER BY pm."playerId", ${type === 'PARTICULAR' ? BEST_MATCH_ORDER : HIGH_RUN_ORDER}`;
       positionOrder =
         type === 'PARTICULAR' ? Prisma.sql`r.caroms::numeric / r.innings DESC` : Prisma.sql`r."highRun" DESC`;
-      tieOrder = type === 'PARTICULAR' ? Prisma.sql`r.caroms DESC` : Prisma.sql`r."playedAt" DESC NULLS LAST`;
+      tieOrder = type === 'PARTICULAR' ? Prisma.sql`r.caroms DESC` : Prisma.sql`r."playedAt" ASC NULLS LAST`;
     }
 
     const [countRows, list] = await Promise.all([
@@ -389,6 +392,7 @@ export class StatsService {
       caroms: r.caroms,
       innings: r.innings,
       highRun: r.highRun,
+      highRunInning: r.highRun ? r.highRunInning : null,
       playedAt: r.playedAt,
       tournament: { id: r.tournamentId, name: r.tournamentName },
       phaseName: r.phaseName,

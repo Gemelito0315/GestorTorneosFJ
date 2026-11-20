@@ -79,7 +79,23 @@ export function playerMatchRows(f: MatchRowFilter = {}): Prisma.Sql {
   `;
 }
 
-/** Agregados de PJ/PG/PE/PP y números (usar sobre `pm`, la subconsulta de arriba). */
+/** Orden del "mejor promedio particular": promedio exacto, luego más carambolas, luego la más reciente. */
+export const BEST_MATCH_ORDER = Prisma.sql`pm."caromsFor"::numeric / pm.innings DESC, pm."caromsFor" DESC, pm."playedAt" DESC NULLS LAST, pm."matchId" DESC`;
+
+/**
+ * Orden de la "mayor serie": la serie, luego la PRIMERA vez que la hizo (fecha y, si coincide, id).
+ * Es la misma regla que computeStats() de las tablas (ENT. SERIE) y compareHighRun().
+ */
+export const HIGH_RUN_ORDER = Prisma.sql`pm."highRun" DESC, pm."playedAt" ASC NULLS LAST, pm."matchId" ASC`;
+
+/** Un dato (entrada, fecha o id) de la partida donde hizo su mayor serie por primera vez (null si su serie es 0). */
+const HIGH_RUN_FIRST = (column: 'highRunInning' | 'playedAt' | 'matchId') =>
+  Prisma.sql`(array_agg(pm.${Prisma.raw(`"${column}"`)} ORDER BY ${HIGH_RUN_ORDER}) FILTER (WHERE pm."withStats" AND pm."highRun" > 0))[1]`;
+
+/**
+ * Agregados de PJ/PG/PE/PP y números (usar sobre `pm`, la subconsulta de arriba). highRunAt y
+ * highRunMatchId solo sirven para combinar fases en sumTotals() (no salen en la API).
+ */
 export const AGGREGATE_COLUMNS = Prisma.sql`
   count(*)::int AS played,
   (count(*) FILTER (WHERE pm.result = 'G'))::int AS won,
@@ -89,11 +105,9 @@ export const AGGREGATE_COLUMNS = Prisma.sql`
   (coalesce(sum(pm."caromsFor") FILTER (WHERE pm."withStats"), 0))::int AS caroms,
   (coalesce(sum(pm."caromsAgainst") FILTER (WHERE pm."withStats"), 0))::int AS "caromsAgainst",
   (coalesce(sum(pm.innings) FILTER (WHERE pm."withStats"), 0))::int AS innings,
-  (coalesce(max(pm."highRun") FILTER (WHERE pm."withStats"), 0))::int AS "highRun"
+  (coalesce(max(pm."highRun") FILTER (WHERE pm."withStats"), 0))::int AS "highRun",
+  ${HIGH_RUN_FIRST('highRunInning')}::int AS "highRunInning",
+  ${HIGH_RUN_FIRST('playedAt')} AS "highRunAt",
+  ${HIGH_RUN_FIRST('matchId')}::int AS "highRunMatchId",
+  (coalesce(round(max(pm."caromsFor"::numeric / pm.innings) FILTER (WHERE pm."withStats"), 3), 0))::float8 AS "bestMatchAverage"
 `;
-
-/** Orden del "mejor promedio particular": promedio exacto, luego más carambolas, luego la más reciente. */
-export const BEST_MATCH_ORDER = Prisma.sql`pm."caromsFor"::numeric / pm.innings DESC, pm."caromsFor" DESC, pm."playedAt" DESC NULLS LAST, pm."matchId" DESC`;
-
-/** Orden de la "mayor serie": la serie, luego la más reciente. */
-export const HIGH_RUN_ORDER = Prisma.sql`pm."highRun" DESC, pm."playedAt" DESC NULLS LAST, pm."matchId" DESC`;

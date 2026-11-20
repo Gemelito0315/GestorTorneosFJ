@@ -2,11 +2,16 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { RouterLink } from '@angular/router';
 import type { StandingRow, TournamentGroup } from '../../../core/api/api.types';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
-import { formatDecimal } from '../../matches/match-format';
+import { formatDecimal, signedNumber } from '../../matches/match-format';
 
 /**
  * Tabla de posiciones de un grupo (o de la liga). Se calcula en el backend al vuelo.
- * Celular: Pos, Jugador, Pts, PJ, Prom, MS. Desde md: también PG/PE/PP, carambolas y entradas.
+ * Columnas como en las planillas de los torneos: Serie, Ent. serie, Car., Ent., Prom. particular,
+ * Prom. general y Pts (la posición es la primera columna). Celular: #, Jugador, Serie, Prom. gral y
+ * Pts. Las columnas dependen del ancho de la TARJETA (container queries), no de la ventana: con
+ * dos grupos por fila la tarjeta es angosta aunque la pantalla sea ancha. Desde 480 px de tarjeta:
+ * PJ, Ent. serie, Car., Ent., Prom. part. y Dif. (si el formato desempata por diferencia de
+ * carambolas); desde 620 px también PG/PE/PP.
  * Clasificados: franja de color (sólida = confirmado; rayada = provisional).
  */
 @Component({
@@ -26,16 +31,20 @@ import { formatDecimal } from '../../matches/match-format';
             <tr>
               <th scope="col" class="numeric" title="Posición">#</th>
               <th scope="col">Jugador</th>
+              <th scope="col" class="numeric md" title="Partidas jugadas">PJ</th>
+              <th scope="col" class="numeric md wide" title="Ganadas">PG</th>
+              <th scope="col" class="numeric md wide" title="Empatadas">PE</th>
+              <th scope="col" class="numeric md wide" title="Perdidas">PP</th>
+              <th scope="col" class="numeric" title="Mayor serie">Serie</th>
+              <th scope="col" class="numeric md" title="Entrada en que hizo la mayor serie (la primera vez)">Ent. serie</th>
+              <th scope="col" class="numeric md" title="Carambolas">Car.</th>
+              <th scope="col" class="numeric md" title="Entradas">Ent.</th>
+              <th scope="col" class="numeric md" title="Promedio particular: el mejor de una sola partida">Prom. part.</th>
+              <th scope="col" class="numeric" title="Promedio general (carambolas ÷ entradas)">Prom. gral</th>
+              @if (showDiff()) {
+                <th scope="col" class="numeric md" title="Diferencia de carambolas (a favor − en contra)">Dif.</th>
+              }
               <th scope="col" class="numeric" title="Puntos">Pts</th>
-              <th scope="col" class="numeric" title="Partidas jugadas">PJ</th>
-              <th scope="col" class="numeric md" title="Ganadas">PG</th>
-              <th scope="col" class="numeric md" title="Empatadas">PE</th>
-              <th scope="col" class="numeric md" title="Perdidas">PP</th>
-              <th scope="col" class="numeric md" title="Carambolas a favor">CF</th>
-              <th scope="col" class="numeric md" title="Carambolas en contra">CC</th>
-              <th scope="col" class="numeric md" title="Entradas">Ent</th>
-              <th scope="col" class="numeric" title="Promedio general (carambolas ÷ entradas)">Prom</th>
-              <th scope="col" class="numeric" title="Mayor serie">MS</th>
             </tr>
           </thead>
           <tbody>
@@ -55,16 +64,20 @@ import { formatDecimal } from '../../matches/match-format';
                     }
                   </span>
                 </td>
-                <td class="numeric strong">{{ r.points }}</td>
-                <td class="numeric">{{ r.played }}</td>
-                <td class="numeric md">{{ r.won }}</td>
-                <td class="numeric md">{{ r.drawn }}</td>
-                <td class="numeric md">{{ r.lost }}</td>
-                <td class="numeric md">{{ r.caromsFor }}</td>
-                <td class="numeric md">{{ r.caromsAgainst }}</td>
-                <td class="numeric md">{{ r.innings }}</td>
-                <td class="numeric">{{ r.innings ? dec(r.average) : '–' }}</td>
+                <td class="numeric md">{{ r.played }}</td>
+                <td class="numeric md wide">{{ r.won }}</td>
+                <td class="numeric md wide">{{ r.drawn }}</td>
+                <td class="numeric md wide">{{ r.lost }}</td>
                 <td class="numeric">{{ r.highRun || '–' }}</td>
+                <td class="numeric md">{{ r.highRunInning ?? '–' }}</td>
+                <td class="numeric md">{{ r.caromsFor }}</td>
+                <td class="numeric md">{{ r.innings }}</td>
+                <td class="numeric md">{{ r.innings ? dec(r.bestMatchAverage) : '–' }}</td>
+                <td class="numeric">{{ r.innings ? dec(r.average) : '–' }}</td>
+                @if (showDiff()) {
+                  <td class="numeric md">{{ signed(r.caromDiff) }}</td>
+                }
+                <td class="numeric strong">{{ r.points }}</td>
               </tr>
             }
           </tbody>
@@ -79,16 +92,18 @@ import { formatDecimal } from '../../matches/match-format';
     </section>
   `,
   styles: `
-    .group { border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; }
+    .group { border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; container-type: inline-size; }
     .group__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2);
       h3 { margin: 0; font-size: var(--fs-lg); } span { font-size: var(--fs-xs); } }
     .group__scroll { overflow-x: auto; }
     .group__table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm);
-      th { font-size: var(--fs-xs); color: var(--color-muted); text-align: left; font-weight: var(--fw-semibold); padding: var(--space-1) 4px; }
+      th { font-size: var(--fs-xs); color: var(--color-muted); text-align: left; font-weight: var(--fw-semibold); padding: var(--space-1) 4px; line-height: 1.15; vertical-align: bottom; }
+      th.numeric { white-space: normal; }
       td { padding: 6px 4px; border-top: 1px solid var(--color-border); }
       .numeric { text-align: right; white-space: nowrap; }
       .md { display: none; } }
-    @media (min-width: 768px) { .group__table .md { display: table-cell; } }
+    @container (min-width: 480px) { .group__table .md { display: table-cell; } .group__table .wide { display: none; } }
+    @container (min-width: 620px) { .group__table .wide { display: table-cell; } }
     .pos { border-left: 4px solid transparent; }
     .q-ok .pos { border-left-color: var(--color-teal-strong); }
     .q-maybe .pos { border-left: 4px dashed var(--color-teal); }
@@ -106,7 +121,10 @@ import { formatDecimal } from '../../matches/match-format';
 })
 export class GroupCard {
   readonly group = input.required<TournamentGroup>();
+  /** El formato desempata por diferencia de carambolas: se muestra la columna Dif. */
+  readonly showDiff = input(false);
   protected readonly dec = formatDecimal;
+  protected readonly signed = signedNumber;
   protected readonly rows = computed(() => this.group().standings ?? []);
   protected readonly hasQualifiers = computed(() => this.rows().some((r) => r.qualification));
 

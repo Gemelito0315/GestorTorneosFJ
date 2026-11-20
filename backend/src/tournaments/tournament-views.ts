@@ -155,6 +155,8 @@ export interface OverallStandingView {
   innings: number;
   average: number;
   highRun: number;
+  highRunInning: number | null;
+  bestMatchAverage: number;
   eligible: boolean;
   withdrawn: boolean;
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;

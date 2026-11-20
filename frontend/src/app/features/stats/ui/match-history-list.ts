@@ -34,7 +34,10 @@ import { type HistoryItem, RESULT_BADGE, RESULT_LABELS, endingLabel, stageText }
             <dl class="item__nums numeric">
               <div><dt>Entradas</dt><dd>{{ m.innings }}</dd></div>
               <div><dt>Promedio</dt><dd>{{ fmt(m.average!) }}</dd></div>
-              <div><dt>Serie</dt><dd>{{ m.highRun }}</dd></div>
+              <div>
+                <dt>Serie</dt>
+                <dd>{{ m.highRun }}@if (m.highRunInning) {<small class="ent"> (ent. {{ m.highRunInning }})</small>}</dd>
+              </div>
             </dl>
           } @else {
             <p class="item__score text-muted">{{ m.note ?? 'Sin números' }} · no cuenta para promedios</p>
@@ -87,6 +90,7 @@ import { type HistoryItem, RESULT_BADGE, RESULT_LABELS, endingLabel, stageText }
       font-size: var(--fs-sm);
       dt { color: var(--color-muted); font-size: var(--fs-xs); }
       dd { margin: 0; font-weight: var(--fw-semibold); }
+      .ent { font-weight: var(--fw-regular); color: var(--color-muted); }
     }
     .item__where { font-size: var(--fs-xs); a { color: inherit; } }
   `,

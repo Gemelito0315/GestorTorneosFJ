@@ -35,11 +35,12 @@ interface MatchJson {
 interface StatLine {
   played: number; won: number; drawn: number; lost: number; playedWithStats: number;
   caroms: number; caromsAgainst: number; innings: number; average: number; highRun: number;
+  highRunInning: number | null; bestMatchAverage: number;
 }
 interface HistoryItem {
   matchId: number; playedAt: string | null; ending: string; result: string;
   caromsFor: number | null; caromsAgainst: number | null; innings: number | null; highRun: number | null;
-  average: number | null; advantageFor: number; tiebreakFor: number | null; opponent: { id: number };
+  highRunInning: number | null; average: number | null; advantageFor: number; tiebreakFor: number | null; opponent: { id: number };
 }
 
 describe('Estadísticas (e2e)', () => {
@@ -89,7 +90,9 @@ describe('Estadísticas (e2e)', () => {
     return put(m, {
       breakSide: o.whiteWins ? side : other,
       caromsA, caromsB, inningsA, inningsB,
-      highRunA: run(caromsA, inningsA), highRunB: run(caromsB, inningsB), highRunInningA: 3, highRunInningB: 5,
+      highRunA: run(caromsA, inningsA), highRunB: run(caromsB, inningsB),
+      // Distinta en cada partida, para comprobar que ENT. SERIE es la de la primera vez
+      highRunInningA: 1 + (m.id % 20), highRunInningB: 2 + (m.id % 20),
     });
   };
   /** La blanca (A) llega a su distancia y la amarilla iguala en la contrasalida → empate. */
@@ -218,6 +221,8 @@ describe('Estadísticas (e2e)', () => {
         innings: row.innings,
         average: row.average,
         highRun: row.highRun,
+        highRunInning: row.highRunInning,
+        bestMatchAverage: row.bestMatchAverage,
       });
     }
   });
@@ -259,7 +264,7 @@ describe('Estadísticas (e2e)', () => {
       const s = await stats(id);
       const marks = (await history(id)).items
         .filter((i) => i.innings !== null)
-        .map((i) => ({ matchId: i.matchId, caroms: i.caromsFor!, innings: i.innings!, highRun: i.highRun!, playedAt: i.playedAt ? new Date(i.playedAt) : null }));
+        .map((i) => ({ matchId: i.matchId, caroms: i.caromsFor!, innings: i.innings!, highRun: i.highRun!, highRunInning: i.highRunInning, playedAt: i.playedAt ? new Date(i.playedAt) : null }));
       if (!marks.length) {
         expect(s.bestMatch).toBeNull();
         continue;
@@ -268,7 +273,22 @@ describe('Estadísticas (e2e)', () => {
       const bestRun = [...marks].sort(compareHighRun)[0];
       expect(s.bestMatch).toMatchObject({ matchId: bestAvg.matchId, caroms: bestAvg.caroms, innings: bestAvg.innings });
       expect(s.bestMatch.tournament.id).toBe(tournamentId);
-      expect(s.highRunMatch).toMatchObject({ matchId: bestRun.matchId, highRun: bestRun.highRun });
+      expect(s.highRunMatch).toMatchObject({ matchId: bestRun.matchId, highRun: bestRun.highRun, highRunInning: bestRun.highRunInning });
+      // Perfil: la entrada de la mayor serie y el promedio particular salen de esas mismas partidas
+      expect(s.overall.highRunInning).toBe(bestRun.highRunInning);
+      expect(s.overall.bestMatchAverage).toBe(s.bestMatch.average);
+    }
+  });
+
+  it('ranking de serie: la partida es la primera vez que hizo su mayor serie, con su entrada', async () => {
+    const res = await http().get(`/api/stats/ranking?type=SERIE&tournamentId=${tournamentId}`).expect(200);
+    expect(res.body.items.length).toBeGreaterThan(0);
+    for (const item of res.body.items) {
+      const marks = (await history(item.player.id, `&tournamentId=${tournamentId}`)).items
+        .filter((i) => i.innings !== null)
+        .map((i) => ({ matchId: i.matchId, caroms: i.caromsFor!, innings: i.innings!, highRun: i.highRun!, highRunInning: i.highRunInning, playedAt: i.playedAt ? new Date(i.playedAt) : null }));
+      const first = [...marks].sort(compareHighRun)[0];
+      expect(item.match).toMatchObject({ matchId: first.matchId, highRun: first.highRun, highRunInning: first.highRunInning });
     }
   });
 

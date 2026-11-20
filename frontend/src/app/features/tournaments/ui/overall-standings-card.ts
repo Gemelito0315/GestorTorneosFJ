@@ -2,13 +2,14 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 import { RouterLink } from '@angular/router';
 import type { OverallStandingRow } from '../../../core/api/api.types';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
-import { formatDecimal } from '../../matches/match-format';
+import { formatDecimal, signedNumber } from '../../matches/match-format';
 
 /**
  * Tabla general de la fase de grupos: todos los jugadores en una sola tabla, ordenados por los
  * criterios de desempate del formato (sin enfrentamiento directo, con puntos totales). Es
  * informativa: quién clasifica y con qué siembra lo decide primero la posición en el grupo.
  * La siembra (#k) solo se muestra cuando la fase siguiente es un cuadro por ranking (RANKED).
+ * Mismas columnas que GroupCard (las de las planillas), más el grupo.
  */
 @Component({
   selector: 'app-overall-standings-card',
@@ -36,16 +37,20 @@ import { formatDecimal } from '../../matches/match-format';
               <th scope="col" class="numeric" title="Posición general">#</th>
               <th scope="col">Jugador</th>
               <th scope="col" class="md">Grupo</th>
-              <th scope="col" class="numeric" title="Puntos">Pts</th>
               <th scope="col" class="numeric md" title="Partidas jugadas">PJ</th>
               <th scope="col" class="numeric md" title="Ganadas">PG</th>
               <th scope="col" class="numeric md" title="Empatadas">PE</th>
               <th scope="col" class="numeric md" title="Perdidas">PP</th>
-              <th scope="col" class="numeric md" title="Carambolas a favor">CF</th>
-              <th scope="col" class="numeric md" title="Carambolas en contra">CC</th>
-              <th scope="col" class="numeric md" title="Entradas">Ent</th>
-              <th scope="col" class="numeric" title="Promedio general (CF ÷ Ent)">Prom</th>
-              <th scope="col" class="numeric" title="Mayor serie">MS</th>
+              <th scope="col" class="numeric" title="Mayor serie">Serie</th>
+              <th scope="col" class="numeric md" title="Entrada en que hizo la mayor serie (la primera vez)">Ent. serie</th>
+              <th scope="col" class="numeric md" title="Carambolas">Car.</th>
+              <th scope="col" class="numeric md" title="Entradas">Ent.</th>
+              <th scope="col" class="numeric md" title="Promedio particular: el mejor de una sola partida">Prom. part.</th>
+              <th scope="col" class="numeric" title="Promedio general (carambolas ÷ entradas)">Prom. gral</th>
+              @if (showDiff()) {
+                <th scope="col" class="numeric md" title="Diferencia de carambolas (a favor − en contra)">Dif.</th>
+              }
+              <th scope="col" class="numeric" title="Puntos">Pts</th>
             </tr>
           </thead>
           <tbody>
@@ -69,16 +74,20 @@ import { formatDecimal } from '../../matches/match-format';
                 <td class="md">
                   <span class="badge badge--neutral group-tag">{{ r.groupName }} ({{ r.groupPosition }}º)</span>
                 </td>
-                <td class="numeric strong">{{ r.points }}</td>
                 <td class="numeric md">{{ r.played }}</td>
                 <td class="numeric md">{{ r.won }}</td>
                 <td class="numeric md">{{ r.drawn }}</td>
                 <td class="numeric md">{{ r.lost }}</td>
-                <td class="numeric md">{{ r.caromsFor }}</td>
-                <td class="numeric md">{{ r.caromsAgainst }}</td>
-                <td class="numeric md">{{ r.innings }}</td>
-                <td class="numeric strong-prom">{{ r.innings ? dec(r.average) : '–' }}</td>
                 <td class="numeric">{{ r.highRun || '–' }}</td>
+                <td class="numeric md">{{ r.highRunInning ?? '–' }}</td>
+                <td class="numeric md">{{ r.caromsFor }}</td>
+                <td class="numeric md">{{ r.innings }}</td>
+                <td class="numeric md">{{ r.innings ? dec(r.bestMatchAverage) : '–' }}</td>
+                <td class="numeric strong-prom">{{ r.innings ? dec(r.average) : '–' }}</td>
+                @if (showDiff()) {
+                  <td class="numeric md">{{ signed(r.caromDiff) }}</td>
+                }
+                <td class="numeric strong">{{ r.points }}</td>
               </tr>
             }
           </tbody>
@@ -103,7 +112,8 @@ import { formatDecimal } from '../../matches/match-format';
     .overall__subtitle { font-size: var(--fs-xs); margin: var(--space-1) 0 0; }
     .overall__scroll { overflow-x: auto; }
     .overall__table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm);
-      th { font-size: var(--fs-xs); color: var(--color-muted); text-align: left; font-weight: var(--fw-semibold); padding: var(--space-1) 6px; }
+      th { font-size: var(--fs-xs); color: var(--color-muted); text-align: left; font-weight: var(--fw-semibold); padding: var(--space-1) 6px; line-height: 1.15; vertical-align: bottom; }
+      th.numeric { white-space: normal; }
       td { padding: 8px 4px; border-top: 1px solid var(--color-border); }
       .numeric { text-align: right; white-space: nowrap; }
       .md { display: none; } }
@@ -136,10 +146,13 @@ export class OverallStandingsCard {
   readonly complete = input(false);
   /** Criterios del formato, ya en texto ("Puntos › Promedio general › …"). */
   readonly criteria = input('');
+  /** El formato desempata por diferencia de carambolas: se muestra la columna Dif. */
+  readonly showDiff = input(false);
 
   protected readonly hasSeeds = computed(() => this.rows().some((r) => r.seed !== null));
 
   protected readonly dec = formatDecimal;
+  protected readonly signed = signedNumber;
 
   protected rowClass(r: OverallStandingRow): string {
     if (!r.eligible) return 'out';

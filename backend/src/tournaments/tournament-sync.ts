@@ -130,6 +130,8 @@ export function toStateInput(row: StateRow): StateInput {
         inningsB: m.inningsB,
         highRunA: m.highRunA,
         highRunB: m.highRunB,
+        highRunInningA: m.highRunInningA,
+        highRunInningB: m.highRunInningB,
         slots: m.slots.map((s) => ({
           side: s.side,
           sourceType: s.sourceType,
