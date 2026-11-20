@@ -11,6 +11,8 @@ Web app to manage three-cushion billiards (tres bandas) tournaments of any forma
 - The production build (`npm run build` in `backend/` **and** in `frontend/`) must pass before every commit, with no style-budget errors. `ng test` does not check budgets, only the build does.
 - **The owner works alone, directly on `main`: no branches and no Pull Requests.** Commit on `main` when a part is finished and verified, but **never push until the owner says so** ("listo, sube"). Do not start the next part of the plan until the owner asks for it.
 
+**Todas las respuestas y explicaciones al usuario deben ser en español.**
+
 The project owner supervises in Spanish: explain steps and write docs/README/commit messages in Spanish, but keep code identifiers (models, fields, classes) in English. Enum *values* follow the domain in Spanish (`BORRADOR`, `EN_CURSO`, `PENDIENTE`, …).
 
 Roles:
