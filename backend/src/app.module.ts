@@ -1,12 +1,13 @@
 import { Module } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
+import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_FILTER, APP_GUARD } from '@nestjs/core';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { AuthModule } from './auth/auth.module.js';
 import { JwtAuthGuard } from './auth/guards/jwt-auth.guard.js';
 import { RolesGuard } from './auth/guards/roles.guard.js';
 import { AllExceptionsFilter } from './common/filters/all-exceptions.filter.js';
-import { validateEnv } from './config/env.validation.js';
+import { type Env, validateEnv } from './config/env.validation.js';
+import { throttlerOptions } from './config/throttler.config.js';
 import { HealthController } from './health/health.controller.js';
 import { MatchesModule } from './matches/matches.module.js';
 import { PlayersModule } from './players/players.module.js';
@@ -24,8 +25,16 @@ import { UsersModule } from './users/users.module.js';
       envFilePath: ['.env', '../.env'],
       validate: validateEnv,
     }),
-    // Límite general: 100 peticiones por minuto por IP (el login tiene uno más estricto)
-    ThrottlerModule.forRoot([{ name: 'default', ttl: 60_000, limit: 100 }]),
+    // Límite general: 100 peticiones por minuto por IP (el login tiene uno más estricto).
+    // Solo con NODE_ENV=test (suite e2e) se desactiva; ver config/throttler.config.ts
+    ThrottlerModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService<Env, true>) =>
+        throttlerOptions({
+          NODE_ENV: config.get('NODE_ENV', { infer: true }),
+          THROTTLE_IN_TEST: config.get('THROTTLE_IN_TEST', { infer: true }),
+        }),
+    }),
     PrismaModule,
     StorageModule,
     AuthModule,

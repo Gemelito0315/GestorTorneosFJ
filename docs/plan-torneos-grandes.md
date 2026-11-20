@@ -14,7 +14,7 @@
 | 3 | Ronda de ajuste | ✅ Completa (en `main`) |
 | 4 | Turnos | ✅ Completa (en `main`) |
 | A | Arreglos rápidos (§11) | ✅ Completa (en `main`) |
-| B | Categorías y hándicap (§12) | Pendiente |
+| B | Categorías y hándicap (§12) | ✅ Completa (en `main`) |
 | C | Inscripciones flexibles: check-in, llegadas tarde y pagos (§13, reemplaza la antigua parte 5) | Pendiente |
 | D | Navegación de gestión (§14) | Pendiente (primero propuesta) |
 | E | Diseño: inicio y celular (§15) | Pendiente (primero propuesta) |

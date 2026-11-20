@@ -40,7 +40,7 @@ npm run start:dev           # http://localhost:3000/api, GET /api/health checks 
 npm run build               # nest build -> dist/
 npm test                    # Vitest unit tests (*.spec.ts)
 npx vitest run src/auth/auth.service.spec.ts   # single file; add -t "name" for a single test
-npm run test:e2e            # needs docker compose up + db:seed; logs in with SUPER_ADMIN_* from .env (counts toward the 5/min login limit)
+npm run test:e2e            # needs docker compose up + db:seed; logs in with SUPER_ADMIN_* from .env. Runs with NODE_ENV=test, which disables the throttler, so the whole suite can run (twice in a row too)
 npm run lint                # oxlint --type-aware (not ESLint)
 npm run db:migrate -- --name <name>   # prisma migrate dev
 npm run prisma:generate     # MUST run after migrate: Prisma 7 no longer auto-generates
@@ -89,7 +89,7 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
 
   Use `@CurrentUser()` to get the `AuthUser`.
 - **Password changes:** any operation that changes a password must set `passwordChangedAt = new Date()`, which revokes old JWTs. Use `UsersService.issueTemporaryPassword()` for admin-issued temporary passwords. Never select `passwordHash` outside auth code; use the `*_SELECT` constants.
-- **Throttling:** login and change-password are limited to 5/min/IP via `@Throttle`. The throttler store is in memory.
+- **Throttling:** login and change-password are limited to 5/min/IP via `@Throttle`. The throttler store is in memory. Options come from `config/throttler.config.ts` `throttlerOptions()`: always on in development and production; **off only with `NODE_ENV=test`** (set by `vitest.config.e2e.ts`) unless `THROTTLE_IN_TEST=true`, which `test/throttle.e2e-spec.ts` uses to check the real 429. `THROTTLE_IN_TEST` does nothing outside tests.
 - **Errors:** `AllExceptionsFilter` (an `APP_FILTER`) returns `{ statusCode, error, code, message, details?, path, timestamp }`.
   - Throw Nest HTTP exceptions with `{ code: ErrorCode.X, message: '<Spanish>' }`, using codes from `src/common/errors/error-codes.ts`.
   - Prisma errors P2002/P2025/P2003 are mapped to 409/404/409.
@@ -440,5 +440,5 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
 - pgAdmin rejects reserved email domains such as `.local` for `PGADMIN_EMAIL`.
 - Line endings are normalized to LF via `.gitattributes`.
 - The shell is Windows PowerShell 5.1. Its `Get-Content`/`Set-Content` default to ANSI, so they corrupt UTF-8 Spanish text (á → Ã¡). Edit files with the Edit/Write tools, never with PowerShell text replacement.
-- The login limit (5/min/IP) also applies to local automated browser/e2e runs; wait 60 s between runs that log in several times.
+- The login limit (5/min/IP) still applies to local automated **browser** runs against the dev server (log in once per run and reuse the token); the e2e suite is exempt (NODE_ENV=test).
 - **Authorized by the owner (development only):** for browser and API checks you may log in with the `SUPER_ADMIN_EMAIL` / `SUPER_ADMIN_PASSWORD` account from `.env` against the local development database. Never change that account's password or data, never use it outside local development, and never create extra privileged accounts directly in the DB.

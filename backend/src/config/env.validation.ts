@@ -11,6 +11,8 @@ export interface Env {
   CORS_ORIGIN: string;
   SWAGGER_ENABLED?: string;
   TRUST_PROXY?: string;
+  /** Solo con NODE_ENV=test: "true" vuelve a activar el límite de peticiones (desactivado en los tests). */
+  THROTTLE_IN_TEST?: string;
   /** Carpeta donde LocalDiskStorage guarda los archivos (relativa a backend/). */
   UPLOADS_DIR: string;
   /** URL pública con la que se sirven esos archivos. */
@@ -68,6 +70,7 @@ export function validateEnv(raw: Record<string, unknown>): Env {
     CORS_ORIGIN: str('CORS_ORIGIN') ?? 'http://localhost:4200',
     SWAGGER_ENABLED: str('SWAGGER_ENABLED'),
     TRUST_PROXY: str('TRUST_PROXY'),
+    THROTTLE_IN_TEST: str('THROTTLE_IN_TEST'),
     UPLOADS_DIR: str('UPLOADS_DIR') ?? 'uploads',
     PUBLIC_UPLOADS_URL: (str('PUBLIC_UPLOADS_URL') ?? `http://localhost:${port}/uploads`).replace(/\/+$/, ''),
     RANKING_MIN_MATCHES: rankingMin,
