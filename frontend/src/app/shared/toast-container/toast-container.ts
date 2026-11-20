@@ -12,6 +12,9 @@ import { Icon } from '../icon/icon';
         <div class="toast glass--strong" [class]="'toast glass--strong toast--' + toast.kind" role="status">
           <app-icon [name]="toast.kind === 'success' ? 'check' : toast.kind === 'error' ? 'alert' : 'info'" />
           <span>{{ toast.message }}</span>
+          @if (toast.action; as action) {
+            <button type="button" class="btn btn--secondary btn--sm" (click)="action.run()">{{ action.label }}</button>
+          }
           <button type="button" class="btn btn--ghost btn--sm" (click)="toasts.dismiss(toast.id)" aria-label="Cerrar aviso">
             <app-icon name="close" [size]="16" />
           </button>

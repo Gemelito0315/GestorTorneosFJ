@@ -305,6 +305,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
   - `authInterceptor` adds the Bearer only for URLs starting with `apiUrl`.
   - `errorInterceptor`: a 401 (except on `/auth/login`) triggers logout and a redirect to `/login?returnUrl=…&motivo=expired`. A 403 `PASSWORD_CHANGE_REQUIRED` redirects to `/cambiar-contrasena`.
   - Guards: `authGuard` (also enforces the forced password change), `roleGuard(...roles)` (same hierarchy as the backend via `roleSatisfies`), `guestGuard`.
+- **Stale chunks after a deploy** (`core/ui/chunk-reload.ts`, wired with `withNavigationErrorHandler` in `app.config.ts`): when a lazy route's chunk fails to load ("Failed to fetch dynamically imported module"), `ChunkReload` reloads the page **once** to the target route, remembered in `sessionStorage` (`billar.chunk-reload`) and cleared on the next successful `NavigationEnd`. A second failure, or a blocked `sessionStorage`, shows the persistent toast "Hay una nueva versión, recarga la página." with a "Recargar" button instead. Other navigation errors are rethrown. It does nothing on the server. Toasts accept `{ durationMs: null, action }`.
 - **Panel menu:** sections per role live in `core/layout/panel-layout/panel-menu.ts`. Add new module entries there.
 - **Errors in UI:** wrap calls in try/catch and show `toFriendlyError(err)` (maps backend `code` → Spanish text, falls back to the backend `message`). Add new codes to `FRIENDLY_MESSAGES` in `core/api/api-error.ts`.
 - **Forms:** use Reactive Forms (`FormBuilder.nonNullable`).
