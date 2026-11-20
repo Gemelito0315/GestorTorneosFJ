@@ -3,11 +3,11 @@
  * 201 jugadores → 41 grupos (37 de 5 y 4 de 4) → 3 por grupo = 123 clasificados
  * → ronda de ajuste: 5 directos a la ronda de 64 y 118 juegan 59 partidas.
  *
- * En esta versión los grupos se sortean una sola vez. Con turnos (parte 4 del plan) los grupos se
- * sortean dentro de cada turno; el cuadro y la ronda de ajuste no cambian.
+ * Se prueba con un solo sorteo y con 4 turnos (50, 50, 50, 51): con turnos los grupos se sortean
+ * DENTRO de cada turno y se numeran globalmente (Grupo 1…41); el cuadro y la ronda de ajuste no cambian.
  */
 import { ADJUSTMENT_ROUND_NAME, adjustmentRound } from './bracket.js';
-import { buildFixture, buildKnockoutPlan, countQualifiers } from './build-fixture.js';
+import { buildFixture, buildKnockoutPlan, buildPhaseShells, buildShiftGroups, countQualifiers } from './build-fixture.js';
 import type { TournamentConfig } from './config.types.js';
 import { validateTournamentConfig } from './config-validator.js';
 import { type Rng, seededRng } from './random.js';
@@ -137,6 +137,50 @@ describe('Nacional de Bandas 2026: 41 grupos → 123 clasificados → ronda de a
     expect(labels.filter((l) => l === 'Directo a ronda de 64')).toHaveLength(5);
     expect(labels.filter((l) => l === 'Ronda de ajuste')).toHaveLength(118);
     expect(labels.filter((l) => l === 'Eliminado')).toHaveLength(78);
+  });
+
+  it('con 4 turnos: grupos sorteados dentro de cada turno, numerados del 1 al 41', () => {
+    const players = entrants(201).map((e) => ({ ...e, seed: null }));
+    const turnos = [players.slice(0, 50), players.slice(50, 100), players.slice(100, 150), players.slice(150)];
+
+    const plan = buildPhaseShells(config);
+    expect(plan.phases.map((p) => [p.groups.length, p.matches.length])).toEqual([[0, 0], [0, 0]]);
+    let firstNumber = 1;
+    const shiftOf = new Map<number, number>();
+    turnos.forEach((members, i) => {
+      for (const m of members) shiftOf.set(m.playerId, i);
+      const { groups, matches } = buildShiftGroups(config, 0, { firstNumber, entrants: members }, seededRng(i + 1));
+      firstNumber += groups.length;
+      // Nadie se cruza con un jugador de otro turno
+      for (const g of groups) expect(new Set(g.members.map((m) => shiftOf.get(m.playerId)))).toEqual(new Set([i]));
+      plan.phases[0].groups.push(...groups);
+      plan.phases[0].matches.push(...matches);
+    });
+    const sizes = plan.phases[0].groups.map((g) => g.members.length);
+    expect(sizes).toHaveLength(41);
+    expect(sizes.filter((s) => s === 5)).toHaveLength(37);
+    expect(sizes.filter((s) => s === 4)).toHaveLength(4);
+    expect(plan.phases[0].groups.map((g) => g.name)).toEqual(Array.from({ length: 41 }, (_, i) => `Grupo ${i + 1}`));
+
+    const state = planToState(plan);
+    const rng = seededRng(2);
+    for (const m of state.matches) playGroupMatch(m, rng);
+    const { computed } = sync(state);
+    expect(computed.unresolvedTies).toEqual([]);
+    const q = computed.qualification.get(1)!;
+    const seeds = q.ranking.map((r) => r.playerId!);
+    expect(seeds).toHaveLength(123);
+    expect(q.ranking.map((r) => r.level)).toEqual([...Array(41).fill(1), ...Array(41).fill(2), ...Array(41).fill(3)]);
+
+    appendPhasePlan(state, buildKnockoutPlan(config, 1, seeds.length));
+    sync(state);
+    const ko = state.matches.filter((m) => m.phaseId === 2);
+    const ajuste = ko.filter((m) => m.round === 1);
+    expect(ajuste).toHaveLength(59);
+    const seedOf = (id: number | null) => seeds.indexOf(id!) + 1;
+    const direct = ko.filter((m) => m.round === 2).flatMap((m) => [m.playerAId, m.playerBId]).filter((x) => x !== null).map(seedOf);
+    expect(direct.sort((a, b) => a - b)).toEqual([1, 2, 3, 4, 5]);
+    expect(ajuste.every((m) => seedOf(m.playerAId) + seedOf(m.playerBId) === 129)).toBe(true);
   });
 
   it('con menos clasificados el cuadro se rehace: 122 → 6 directos y 58 partidas de ajuste', () => {

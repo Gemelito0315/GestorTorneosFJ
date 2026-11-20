@@ -190,6 +190,13 @@ const targetPointsRules = [
 const apply = (...decorators: PropertyDecorator[]): PropertyDecorator => (target, key) =>
   decorators.forEach((d) => d(target, key));
 
+const shiftIdRules = [
+  IsOptional(),
+  ValidateIf((_: unknown, v: unknown) => v !== null),
+  IsInt({ message: 'El turno debe ser un número entero' }),
+  Min(1, { message: 'El turno no es válido' }),
+];
+
 export class EnrollPlayerDto {
   @ApiProperty() @IsInt({ message: 'playerId debe ser un número entero' }) @Min(1) playerId: number;
 
@@ -200,11 +207,18 @@ export class EnrollPlayerDto {
   @ApiPropertyOptional({ nullable: true, description: 'Hándicap: distancia propia (solo si el torneo usa hándicap)' })
   @apply(...targetPointsRules)
   targetPoints?: number | null;
+
+  @ApiPropertyOptional({ nullable: true, description: 'Turno de grupos (obligatorio si el torneo tiene turnos)' })
+  @apply(...shiftIdRules)
+  shiftId?: number | null;
 }
 
 export class UpdateEnrollmentDto {
   @ApiPropertyOptional({ nullable: true }) @apply(...seedRules) seed?: number | null;
   @ApiPropertyOptional({ nullable: true }) @apply(...targetPointsRules) targetPoints?: number | null;
+  @ApiPropertyOptional({ nullable: true, description: 'Cambiar de turno (solo entre turnos sin sortear)' })
+  @apply(...shiftIdRules)
+  shiftId?: number | null;
 }
 
 // ─────────────── Grupos ───────────────

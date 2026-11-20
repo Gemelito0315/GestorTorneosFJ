@@ -134,15 +134,15 @@ model Player {
 // ─────────────────────────────── Torneos ───────────────────────────────
 
 model Tournament {
-  id          Int              @id @default(autoincrement())
-  name        String
-  description String?
-  venue       String? // sede / club donde se juega
-  venues      Json? // sedes configuradas con sus mesas: [{ id, name, city?, address?, tableCount, tables? }]
+  id            Int              @id @default(autoincrement())
+  name          String
+  description   String?
+  venue         String? // sede / club donde se juega
+  venues        Json? // sedes configuradas con sus mesas: [{ id, name, city?, address?, tableCount, tables? }]
   coverPhotoKey String? // foto de portada / afiche del torneo
-  startDate   DateTime         @db.Date
-  endDate     DateTime?        @db.Date
-  status      TournamentStatus @default(BORRADOR)
+  startDate     DateTime         @db.Date
+  endDate       DateTime?        @db.Date
+  status        TournamentStatus @default(BORRADOR)
 
   /// Formato: { version, rules, phases[] }. Estructura validada por TournamentConfigDto
   /// y coherencia por validateTournamentConfig() (backend/src/tournaments/engine).
@@ -156,6 +156,7 @@ model Tournament {
 
   players TournamentPlayer[]
   phases  Phase[]
+  shifts  TournamentShift[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -185,6 +186,10 @@ model TournamentPlayer {
   /// 1 = campeón, 2 = subcampeón… (null si no aplica). Para ordenar y contar títulos.
   placementRank Int?
 
+  /// Turno de grupos (obligatorio si el torneo tiene turnos; null = torneo sin turnos o aún sin asignar)
+  shiftId Int?
+  shift   TournamentShift? @relation(fields: [shiftId], references: [id], onDelete: Restrict)
+
   tournament Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
   player     Player        @relation(fields: [playerId], references: [id], onDelete: Restrict)
   groups     GroupPlayer[]
@@ -194,6 +199,7 @@ model TournamentPlayer {
 
   @@unique([tournamentId, playerId]) // un jugador solo se inscribe una vez por torneo
   @@index([playerId])
+  @@index([shiftId])
   @@map("tournament_players")
 }
 
@@ -231,7 +237,14 @@ model Group {
   phaseId Int
   name    String
 
+  /// Torneos con turnos: turno en el que se sorteó, número global ("Grupo N") y mesa del grupo.
+  shiftId     Int?
+  number      Int?
+  venueName   String?
+  tableNumber Int?
+
   phase       Phase              @relation(fields: [phaseId], references: [id], onDelete: Cascade)
+  shift       TournamentShift?   @relation(fields: [shiftId], references: [id], onDelete: Cascade)
   players     GroupPlayer[]
   matches     Match[]
   sourceSlots MatchSlot[]
@@ -241,7 +254,30 @@ model Group {
   updatedAt DateTime @updatedAt
 
   @@unique([phaseId, name])
+  @@index([shiftId])
   @@map("groups")
+}
+
+/// Turno de la fase de grupos ("Jueves 20 de noviembre · 2:00 p. m."): día, hora y mesas.
+/// Los grupos se sortean DENTRO de cada turno. Solo el SUPER_ADMIN los crea, edita y elimina.
+model TournamentShift {
+  id            Int       @id @default(autoincrement())
+  tournamentId  Int
+  startsAt      DateTime
+  /// Mesas del turno por sede: [{ venueId, tables: [1, 2, 3] }] (sedes de Tournament.venues)
+  tables        Json
+  /// Cuándo se sortearon sus grupos (null = sin sortear)
+  groupsDrawnAt DateTime?
+
+  tournament Tournament         @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  players    TournamentPlayer[]
+  groups     Group[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([tournamentId])
+  @@map("tournament_shifts")
 }
 
 /// Qué jugadores (inscritos) están en cada grupo
@@ -273,18 +309,18 @@ model Match {
   playerAId Int?
   playerBId Int?
 
-  caromsA  Int? // carambolas del jugador A
-  caromsB  Int? // carambolas del jugador B
+  caromsA        Int? // carambolas del jugador A
+  caromsB        Int? // carambolas del jugador B
   /// Entradas de cada jugador. Sin contrasalida, la amarilla termina con una entrada menos que la blanca.
-  inningsA Int?
-  inningsB Int?
-  highRunA Int? // mayor serie del jugador A
-  highRunB Int? // mayor serie del jugador B
+  inningsA       Int?
+  inningsB       Int?
+  highRunA       Int? // mayor serie del jugador A
+  highRunB       Int? // mayor serie del jugador B
   /// Entrada en la que hizo su mayor serie (null si la serie es 0 o el resultado es anterior a este dato)
   highRunInningA Int?
   highRunInningB Int?
   /// Quién salió con la bola blanca (lo define el arrime). null = resultado cargado antes de registrarlo.
-  breakSide MatchSide?
+  breakSide      MatchSide?
 
   /// Tiros de desempate (solo si terminan igualados y la fase no admite empate). NO cuentan para promedios.
   tiebreakA Int?
@@ -297,12 +333,12 @@ model Match {
   /// true = resultado puesto por el sistema (retiro, lugar vacante): se recalcula solo
   isAutomatic Boolean       @default(false)
 
-  status      MatchStatus @default(PENDIENTE)
-  scheduledAt DateTime? // fecha y hora programada
-  startedAt   DateTime? // cuándo pasó a EN_JUEGO
-  playedAt    DateTime? // fecha y hora en que terminó
-  venueName   String? // nombre de la sede donde se juega
-  tableNumber Int? // mesa donde se juega
+  status        MatchStatus @default(PENDIENTE)
+  scheduledAt   DateTime? // fecha y hora programada
+  startedAt     DateTime? // cuándo pasó a EN_JUEGO
+  playedAt      DateTime? // fecha y hora en que terminó
+  venueName     String? // nombre de la sede donde se juega
+  tableNumber   Int? // mesa donde se juega
   sheetPhotoKey String? // foto de la planilla / acta / marcador de la partida
 
   /// Origen de cada lado (A y B). Para saber a dónde avanza el ganador de esta

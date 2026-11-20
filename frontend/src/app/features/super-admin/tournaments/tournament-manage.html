@@ -128,17 +128,23 @@
 
 <!-- ── Fixture ── -->
 @if (tab() === 'fixture') {
+@if (t.config.phases[0]?.type === 'GRUPOS') {
+<app-shifts-editor [tournament]="t" (changed)="resource.reload()" />
+}
 <section class="card block">
   <h2>Fixture</h2>
   @if (t.hasFixture) {
   <p class="text-muted">Generado el {{ formatDate(t.fixtureGeneratedAt) }} ·{{ t.matchCounts.totalMatches }} partidas.
   </p>
+  } @else if (hasShifts()) {
+  <p class="text-muted">Aún no se ha generado. Con turnos, el fixture crea las fases; los grupos de cada turno se sortean en
+    Inscripciones.</p>
   } @else {
   <p class="text-muted">Aún no se ha generado. Necesitas al menos 2 jugadores inscritos ({{ t.playerCount }} ahora).</p>
   }
   <div class="row">
     @if (t.allowedActions.generateFixture) {
-    <button type="button" class="btn btn--primary" [disabled]="busy() || t.playerCount < 2" (click)="askGenerate()">
+    <button type="button" class="btn btn--primary" [disabled]="busy() || (t.playerCount < 2 && !hasShifts())" (click)="askGenerate()">
       <app-icon name="refresh" [size]="16" /> {{ t.hasFixture ? 'Regenerar fixture' : 'Generar fixture' }}
     </button>
     }
@@ -206,7 +212,7 @@
   }
 </nav>
 @if (t.phases[fixturePhase()]; as phase) {
-<app-phase-view [phase]="phase" />
+<app-phase-view [phase]="phase" [shifts]="t.shifts ?? []" />
 }
 }
 }

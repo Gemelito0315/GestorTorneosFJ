@@ -110,7 +110,7 @@ const LIVE_REFRESH_MS = 60_000;
             }
           </nav>
           @if (activePhase(); as phase) {
-            <app-phase-view [phase]="phase" />
+            <app-phase-view [phase]="phase" [shifts]="t.shifts ?? []" />
           }
         }
       } @else if (notFound()) {

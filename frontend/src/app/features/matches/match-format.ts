@@ -65,6 +65,24 @@ export function formatDateTime(iso: string | null): string {
   return iso ? dateTimeFormat.format(new Date(iso)) : '';
 }
 
+const shiftFormat = new Intl.DateTimeFormat('es-CO', {
+  timeZone: APP_TIME_ZONE,
+  weekday: 'long',
+  day: 'numeric',
+  month: 'long',
+  hour: 'numeric',
+  minute: '2-digit',
+});
+
+/** Título de un turno: "Jueves 20 de noviembre · 2:00 p. m." en la hora del club. */
+export function formatShiftTitle(iso: string): string {
+  const parts = shiftFormat.formatToParts(new Date(iso));
+  const part = (type: Intl.DateTimeFormatPartTypes) => parts.find((p) => p.type === type)?.value ?? '';
+  const weekday = part('weekday');
+  const time = `${part('hour')}:${part('minute')} ${part('dayPeriod')}`.replace(/\u202f|\u00a0/g, ' ').trim();
+  return `${weekday.charAt(0).toLocaleUpperCase('es') + weekday.slice(1)} ${part('day')} de ${part('month')} · ${time}`;
+}
+
 /** Valor para <input type="datetime-local"> en la hora del club (Colombia no tiene horario de verano: UTC−5). */
 export function toLocalInput(iso: string | null): string {
   if (!iso) return '';

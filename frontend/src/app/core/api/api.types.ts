@@ -309,9 +309,21 @@ export interface StandingRow {
   observation?: string | null;
 }
 
+/** Mesa de un grupo de un turno; `turn` > 1 = comparte la mesa y juega después de `after`. */
+export interface GroupTable {
+  venueName: string | null;
+  tableNumber: number;
+  turn: number;
+  after: string | null;
+}
+
 export interface TournamentGroup {
   id: number;
   name: string;
+  /** Torneos con turnos: turno del grupo, número global y mesa. */
+  shiftId?: number | null;
+  number?: number | null;
+  table?: GroupTable | null;
   /** Todas las partidas del grupo terminadas. */
   complete: boolean;
   players: GroupMember[];
@@ -364,6 +376,22 @@ export interface TournamentPhase {
   rounds: MatchRound[];
 }
 
+/** Turno de la fase de grupos ("Horarios de grupos"). */
+export interface TournamentShift {
+  id: number;
+  startsAt: string;
+  tables: { venueId: string; venueName: string | null; tables: number[] }[];
+  tableCount: number;
+  /** null = grupos sin sortear. */
+  groupsDrawnAt: string | null;
+  /** Inscritos del turno (sin los retirados). */
+  playerCount: number;
+  groupCount: number;
+  groupRange: { first: number; last: number } | null;
+  /** Más grupos que mesas: "10 grupos y 8 mesas: 2 grupos comparten mesa…". */
+  tableWarning: string | null;
+}
+
 export interface TournamentDetail {
   id: number;
   name: string;
@@ -380,6 +408,8 @@ export interface TournamentDetail {
   hasFixture: boolean;
   /** Empates que ningún criterio separó: un ADMIN fija el orden. */
   unresolvedTies: UnresolvedTie[];
+  /** Turnos de la fase de grupos, en orden cronológico (vacío = torneo sin turnos). */
+  shifts?: TournamentShift[];
   phases: TournamentPhase[];
 }
 
@@ -387,6 +417,9 @@ export type TournamentAction =
   | 'editInfo'
   | 'editConfig'
   | 'enroll'
+  | 'enrollInShift'
+  | 'manageShifts'
+  | 'drawShift'
   | 'generateFixture'
   | 'discardFixture'
   | 'generateBracket'
@@ -403,6 +436,8 @@ export interface Enrollment {
   createdAt: string;
   withdrawnAt: string | null;
   withdrawReason: string | null;
+  /** Turno de grupos (null = torneo sin turnos o sin asignar). */
+  shiftId: number | null;
   player: PublicPlayer;
 }
 
@@ -439,8 +474,12 @@ export interface AdminTournamentDetail extends TournamentDetail {
     transitions: { to: TournamentStatus; allowed: boolean; reason: string | null }[];
   };
   enrollments: Enrollment[];
+  /** Turnos: cuántos hay, cuántos con inscritos faltan por sortear y cuántos inscritos no tienen turno. */
+  shiftStatus?: { count: number; pendingShifts: number; unassigned: number };
   /** Solo en respuestas de edición: el fixture se descartó por el cambio. */
   fixtureDiscarded?: boolean;
+  /** Solo al sortear un turno: más grupos que mesas. */
+  tableWarning?: string | null;
 }
 
 export interface TournamentInfo {

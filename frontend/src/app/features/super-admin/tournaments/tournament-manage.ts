@@ -27,6 +27,7 @@ import { PhaseView } from '../../tournaments/ui/phase-view';
 import { CoverPicker } from '../../tournaments/ui/cover-picker';
 import { VenuesEditor, namedVenues } from '../../tournaments/ui/venues-editor';
 import { FormatEditor } from './format-editor/format-editor';
+import { ShiftsEditor } from './shifts-editor';
 
 type Tab = 'resumen' | 'datos' | 'formato' | 'fixture';
 
@@ -41,7 +42,7 @@ interface Confirmation {
 /** Gestión de un torneo (SUPER_ADMIN): estado, datos, formato y fixture. */
 @Component({
   selector: 'app-tournament-manage',
-  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PhaseView, FormatEditor, CoverPicker, VenuesEditor],
+  imports: [ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PhaseView, FormatEditor, CoverPicker, VenuesEditor, ShiftsEditor],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './tournament-manage.html',
   styleUrl: './tournament-manage.scss',
@@ -104,6 +105,7 @@ export class TournamentManage {
   // ── Fixture ──
   protected readonly fixturePhase = signal(0);
   protected readonly groupsPhase = computed(() => this.t()?.phases.find((p) => p.type === 'GRUPOS') ?? null);
+  protected readonly hasShifts = computed(() => (this.t()?.shifts?.length ?? 0) > 0);
 
   protected readonly busy = signal(false);
   protected readonly confirmation = signal<Confirmation | null>(null);
@@ -254,7 +256,9 @@ export class TournamentManage {
     if (t.hasFixture) {
       this.confirmation.set({
         title: '¿Regenerar el fixture?',
-        message: 'Se volverán a sortear los grupos (respetando la siembra) y a crear todas las partidas.',
+        message: this.hasShifts()
+          ? 'Se borrarán los grupos sorteados de todos los turnos y sus partidas: habrá que volver a sortear cada turno.'
+          : 'Se volverán a sortear los grupos (respetando la siembra) y a crear todas las partidas.',
         confirmLabel: 'Regenerar',
         danger: false,
         run,

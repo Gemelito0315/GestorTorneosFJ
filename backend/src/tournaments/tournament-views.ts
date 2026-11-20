@@ -6,6 +6,7 @@ import type { Prisma } from '../generated/prisma/client.js';
 import { PUBLIC_PLAYER_SELECT } from '../players/players.service.js';
 import type { StorageService } from '../storage/storage.service.js';
 import { type AdjustmentRound, adjustmentRound } from './engine/bracket.js';
+import { compareShifts, shiftTables, tableWarning } from './engine/shifts.js';
 import { type PhaseSettings, countQualifiers } from './engine/build-fixture.js';
 import { AUTO_ENTRANTS, type TournamentConfig } from './engine/config.types.js';
 import { validateTournamentConfig } from './engine/config-validator.js';
@@ -21,6 +22,9 @@ import {
   checkTransition,
 } from './engine/tournament-policy.js';
 
+/** Grupos por número global (Grupo 2 antes que Grupo 10) y, sin turnos, por nombre (Grupo A, B…). */
+export const GROUP_ORDER = [{ number: { sort: 'asc', nulls: 'last' } }, { name: 'asc' }] as const satisfies Prisma.GroupOrderByWithRelationInput[];
+
 export const TOURNAMENT_DETAIL_INCLUDE = {
   _count: { select: { players: true } },
   players: {
@@ -31,14 +35,16 @@ export const TOURNAMENT_DETAIL_INCLUDE = {
       targetPoints: true,
       withdrawnAt: true,
       withdrawReason: true,
+      shiftId: true,
       player: { select: { name: true } },
     },
   },
+  shifts: { orderBy: [{ startsAt: 'asc' }, { id: 'asc' }] },
   phases: {
     orderBy: { order: 'asc' },
     include: {
       groups: {
-        orderBy: { name: 'asc' },
+        orderBy: GROUP_ORDER,
         include: {
           players: {
             include: {
@@ -372,6 +378,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
       ...tie,
       players: tie.playerIds.map((id) => ({ id, name: nameOf.get(id) ?? `Jugador ${id}` })),
     })),
+    shifts: shiftViews(t),
     phases: t.phases.map((phase) => {
       const settings = phase.settings as unknown as PhaseSettings;
       const ctx: MatchContext = { settings, ownTarget, withdrawn, includePrivate: !!opts.includePrivate };
@@ -428,6 +435,9 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
           return {
             id: g.id,
             name: g.name,
+            shiftId: g.shiftId,
+            number: g.number,
+            table: groupTable(g, phase.groups),
             complete: standings?.complete ?? false,
             players: g.players
               .map((gp) => ({
@@ -469,14 +479,103 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
   };
 }
 
+// ─────────────────────────── Turnos ───────────────────────────
+
+type GroupTableRow = { id: number; shiftId: number | null; number: number | null; venueName: string | null; tableNumber: number | null };
+
+export interface GroupTableView {
+  venueName: string | null;
+  tableNumber: number;
+  /** 1 = primer grupo de la mesa en su turno; 2 = juega después de `after`… */
+  turn: number;
+  /** Grupo que juega antes en la misma mesa (null si es el primero). */
+  after: string | null;
+}
+
+/** Mesa del grupo y, si la comparte con otro grupo del turno, en qué orden juega. */
+function groupTable(g: GroupTableRow & { name: string }, all: readonly (GroupTableRow & { name: string })[]): GroupTableView | null {
+  if (g.tableNumber === null) return null;
+  const sameTable = all
+    .filter((x) => x.shiftId === g.shiftId && x.tableNumber === g.tableNumber && x.venueName === g.venueName)
+    .sort((a, b) => (a.number ?? 0) - (b.number ?? 0) || a.id - b.id);
+  const index = sameTable.findIndex((x) => x.id === g.id);
+  return { venueName: g.venueName, tableNumber: g.tableNumber, turn: index + 1, after: index > 0 ? sameTable[index - 1].name : null };
+}
+
+export interface ShiftView {
+  id: number;
+  startsAt: Date;
+  /** Mesas por sede, con el nombre de la sede. */
+  tables: { venueId: string; venueName: string | null; tables: number[] }[];
+  tableCount: number;
+  groupsDrawnAt: Date | null;
+  /** Inscritos del turno sin retirar. */
+  playerCount: number;
+  groupCount: number;
+  /** Números de grupo del turno (primero y último), null si no está sorteado. */
+  groupRange: { first: number; last: number } | null;
+  /** Hay más grupos que mesas: "10 grupos y 8 mesas: 2 grupos comparten mesa…". */
+  tableWarning: string | null;
+}
+
+type ShiftSource = Pick<TournamentDetailRow, 'shifts' | 'players' | 'venues'> & {
+  phases: { order: number; groups: { shiftId: number | null; number: number | null }[] }[];
+};
+
+export function shiftViews(t: ShiftSource): ShiftView[] {
+  const venues = (Array.isArray(t.venues) ? t.venues : []) as unknown as { id: string; name: string }[];
+  const groups = t.phases.find((p) => p.order === 1)?.groups ?? [];
+  return [...t.shifts].sort(compareShifts).map((s) => {
+    const raw = (Array.isArray(s.tables) ? s.tables : []) as unknown as { venueId: string; tables: number[] }[];
+    const tableCount = shiftTables(raw, venues).length;
+    const own = groups.filter((g) => g.shiftId === s.id && g.number !== null).map((g) => g.number!);
+    return {
+      id: s.id,
+      startsAt: s.startsAt,
+      tables: raw.map((r) => ({ ...r, venueName: venues.find((v) => v.id === r.venueId)?.name ?? null })),
+      tableCount,
+      groupsDrawnAt: s.groupsDrawnAt,
+      playerCount: t.players.filter((p) => p.shiftId === s.id && p.withdrawnAt === null).length,
+      groupCount: own.length,
+      groupRange: own.length ? { first: Math.min(...own), last: Math.max(...own) } : null,
+      tableWarning: tableWarning(own.length, tableCount),
+    };
+  });
+}
+
+/** Turnos del torneo: cuántos hay, cuántos con inscritos faltan por sortear y cuántos inscritos no tienen turno. */
+export interface ShiftStatus {
+  count: number;
+  pendingShifts: number;
+  unassigned: number;
+}
+
+export function shiftStatus(
+  shifts: readonly { id: number; groupsDrawnAt: Date | null }[],
+  players: readonly { shiftId: number | null; withdrawnAt: Date | null }[],
+): ShiftStatus {
+  const active = players.filter((p) => p.withdrawnAt === null);
+  return {
+    count: shifts.length,
+    pendingShifts: shifts.filter((s) => s.groupsDrawnAt === null && active.some((p) => p.shiftId === s.id)).length,
+    unassigned: shifts.length ? active.filter((p) => p.shiftId === null).length : 0,
+  };
+}
+
 /** Qué acciones permite el estado actual (el panel lo usa para mostrar u ocultar botones). */
 export function allowedActions(
   status: TournamentStatus,
-  ctx: { hasFixture: boolean; playedMatches: number; pendingMatches: number; autoBracket?: AutoBracketInfo | null },
+  ctx: {
+    hasFixture: boolean;
+    playedMatches: number;
+    pendingMatches: number;
+    autoBracket?: AutoBracketInfo | null;
+    shifts?: ShiftStatus | null;
+  },
 ) {
   const actions: TournamentAction[] = [
-    'editInfo', 'editConfig', 'enroll', 'generateFixture', 'discardFixture', 'generateBracket', 'moveGroupPlayers', 'delete',
-    'scheduleMatches', 'enterResults', 'retirePlayers',
+    'editInfo', 'editConfig', 'enroll', 'enrollInShift', 'generateFixture', 'discardFixture', 'generateBracket',
+    'moveGroupPlayers', 'delete', 'scheduleMatches', 'enterResults', 'retirePlayers', 'manageShifts', 'drawShift',
   ];
   const result = Object.fromEntries(
     actions.map((a) => [
@@ -487,6 +586,16 @@ export function allowedActions(
   ) as Record<TournamentAction, boolean>;
   if (!ctx.hasFixture) result.discardFixture = false;
   if (!ctx.hasFixture || !ctx.autoBracket || ctx.autoBracket.qualifiers < 2) result.generateBracket = false;
+  if (ctx.shifts?.count) {
+    // Con turnos se inscribe en turnos sin sortear (también PROGRAMADO/EN_CURSO) y los grupos salen del sorteo
+    result.enroll = result.enrollInShift;
+    result.moveGroupPlayers = false;
+    if (!ctx.hasFixture) result.drawShift = false;
+    if (ctx.shifts.pendingShifts || ctx.shifts.unassigned) result.generateBracket = false;
+  } else {
+    result.enrollInShift = false;
+    result.drawShift = false;
+  }
   return {
     ...result,
     transitions: TRANSITIONS[status].map((to) => {

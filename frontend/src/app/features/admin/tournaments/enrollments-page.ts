@@ -19,19 +19,23 @@ import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
 import { Modal } from '../../../shared/modal/modal';
 import { MatchesApi } from '../../matches/matches-api';
+import { formatDateTime } from '../../matches/match-format';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { filtersToParams } from '../../players/players-api';
 import { STATUS_BADGE, STATUS_LABELS, formatDateRange } from '../../tournaments/tournament-labels';
 import { ADMIN_TOURNAMENTS_URL, type EnrollmentChange, TournamentsApi } from '../../tournaments/tournaments-api';
+import { ShiftDrawPanel } from './shift-draw-panel';
 
 /**
  * Inscripciones de un torneo (ADMIN y SUPER_ADMIN): buscar jugadores, inscribir,
  * siembra (cabeza de serie), hándicap y retirar. Solo con el torneo en BORRADOR.
  * Con el torneo EN CURSO: retirar a un jugador (sus partidas pendientes las gana el rival).
+ * Con turnos: cada inscrito tiene su turno, se inscribe también PROGRAMADO/EN CURSO en turnos sin
+ * sortear, y cada turno se sortea aquí (ShiftDrawPanel).
  */
 @Component({
   selector: 'app-enrollments-page',
-  imports: [RouterLink, Alert, Icon, Modal, PlayerAvatar],
+  imports: [RouterLink, Alert, Icon, Modal, PlayerAvatar, ShiftDrawPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './enrollments-page.html',
   styleUrl: './enrollments-page.scss',
@@ -59,6 +63,45 @@ export class EnrollmentsPage {
   protected readonly retireReason = signal('');
   protected readonly handicap = computed(() => this.t()?.config.rules.handicap ?? false);
   protected readonly enrolledIds = computed(() => new Set(this.t()?.enrollments.map((e) => e.player.id) ?? []));
+
+  // ── Turnos ──
+  protected readonly shifts = computed(() => this.t()?.shifts ?? []);
+  protected readonly hasShifts = computed(() => this.shifts().length > 0);
+  /** Turnos sin sortear: los únicos donde se puede inscribir o mover gente. */
+  protected readonly openShifts = computed(() => this.shifts().filter((s) => !s.groupsDrawnAt));
+  protected readonly enrollShiftId = linkedSignal<number | null>(() => this.openShifts()[0]?.id ?? null);
+  /** Filtro de la tabla: un turno, 0 = sin turno, null = todos. */
+  protected readonly shiftFilter = signal<number | null>(null);
+  protected readonly visibleEnrollments = computed(() => {
+    const list = this.t()?.enrollments ?? [];
+    const f = this.shiftFilter();
+    return f === null ? list : list.filter((e) => (e.shiftId ?? 0) === f);
+  });
+  protected readonly shiftShort = formatDateTime;
+
+  protected shiftLabel(id: number | null): string {
+    const s = this.shifts().find((x) => x.id === id);
+    return s ? formatDateTime(s.startsAt) : 'Sin turno';
+  }
+
+  /** Con turnos, solo se tocan inscripciones de turnos sin sortear. */
+  protected editable(e: Enrollment): boolean {
+    if (!this.canEdit()) return false;
+    if (!this.hasShifts() || e.shiftId === null) return true;
+    return this.openShifts().some((s) => s.id === e.shiftId);
+  }
+
+  protected changeShift(e: Enrollment, event: Event) {
+    const select = event.target as HTMLSelectElement;
+    const shiftId = Number(select.value) || null;
+    if (!shiftId || shiftId === e.shiftId) return;
+    void this.mutate(
+      e.player.id,
+      () => this.api.updateEnrollment(this.t()!.id, e.id, { shiftId }),
+      `${e.player.name} pasa al turno del ${this.shiftLabel(shiftId)}.`,
+      () => (select.value = String(e.shiftId ?? '')),
+    );
+  }
 
   // ── Búsqueda de jugadores ──
   protected readonly searchText = signal('');
@@ -88,7 +131,16 @@ export class EnrollmentsPage {
   }
 
   protected enroll(player: AdminPlayer) {
-    return this.mutate(player.id, () => this.api.enroll(this.t()!.id, player.id), `${player.name} inscrito.`);
+    const shiftId = this.hasShifts() ? this.enrollShiftId() : null;
+    if (this.hasShifts() && !shiftId) {
+      this.toast.error('Elige el turno en el que vas a inscribir.');
+      return;
+    }
+    return this.mutate(
+      player.id,
+      () => this.api.enroll(this.t()!.id, player.id, shiftId ? { shiftId } : {}),
+      shiftId ? `${player.name} inscrito en el turno del ${this.shiftLabel(shiftId)}.` : `${player.name} inscrito.`,
+    );
   }
 
   protected withdraw(e: Enrollment) {

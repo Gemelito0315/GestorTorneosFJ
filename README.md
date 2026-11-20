@@ -232,6 +232,9 @@ Ejemplo "4 grupos de 4, clasifican 2, cuartos, semifinal y final":
 | Editar datos generales | ✅ | ✅ | ✅ | ❌ |
 | Editar formato | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
 | Inscribir / retirar / siembra / hándicap (ADMIN+) | ✅ (descarta el fixture) | ❌ | ❌ | ❌ |
+| Con turnos: inscribir / cambiar de turno (ADMIN+), solo en turnos sin sortear | ✅ | ✅ | ✅ | ❌ |
+| Horarios de grupos: crear / editar / eliminar turnos (SUPER_ADMIN) | ✅ | ✅ | ✅ | ❌ |
+| Sortear grupos de un turno (ADMIN+), mientras ninguna partida del turno empezó | ✅ | ✅ | ✅ | ❌ |
 | Generar / regenerar fixture, mover jugadores entre grupos | ✅ | ✅ sin partidas jugadas | ❌ | ❌ |
 | Generar cuadro (eliminación con "los que clasifiquen", ADMIN+) | ✅ | ✅ | ✅ sin partidas de eliminación jugadas | ❌ |
 | Eliminar torneo | ✅ | ✅ | ❌ | ❌ |
@@ -241,6 +244,13 @@ Cambios de estado (SUPER_ADMIN): BORRADOR → PROGRAMADO (requiere fixture) · P
 **Fixture**: grupos repartidos en serpiente por siembra (o al azar sin siembra), todos contra todos por el método del círculo, cuadro con byes para los mejores sembrados y partidas de fases siguientes "por definir" (`1º Grupo A`, `Ganador P3`…), guardadas en la tabla `match_slots`.
 
 **Ronda de ajuste**: cuando los que entran a un cuadro no son potencia de 2, los mejores sembrados pasan directo (bye) y la primera ronda se llama **"Ronda de ajuste"**. Con Q clasificados: cuadro B = potencia de 2 ≥ Q, directos = B − Q, juegan el ajuste 2Q − B (123 → 5 directos a la ronda de 64 y 118 juegan 59 partidas, siembras 6‑123 … 64‑65). Los torneos guardados antes conservan los nombres de sus rondas hasta que se regenera el fixture.
+
+**Turnos (horarios de grupos)**: para torneos grandes, el SUPER_ADMIN crea turnos (día, hora y mesas de cada sede) en Gestión → Fixture → "Horarios de grupos". Requiere que la primera fase sea de grupos por "jugadores por grupo" y, si sigue una eliminación, que sea con "los que clasifiquen". El primer turno recibe a los que ya estaban inscritos; después cada inscripción lleva su turno. "Generar fixture" crea solo las fases, y en Inscripciones el ADMIN **sortea los grupos de cada turno** con sus inscritos:
+- los grupos se numeran globalmente (Grupo 1, 2, 3…) en orden cronológico de los turnos;
+- cada grupo recibe una mesa del turno; si hay más grupos que mesas, se reparten de forma equilibrada (dos grupos en la misma mesa, uno después del otro) y el panel lo avisa ("10 grupos y 8 mesas: 2 grupos comparten mesa…");
+- las partidas toman la hora del turno y la mesa del grupo.
+
+Un turno se puede volver a sortear mientras ninguna de sus partidas haya empezado. Sortear o cambiar la hora de un turno nunca cambia los números de grupo de un turno que ya empezó: si lo haría, se rechaza (`GROUP_NUMBERS_LOCKED`). Al volver a sortear se puede "mantener la cantidad de grupos", y así no se renumera nada. "Generar cuadro" se habilita cuando todos los turnos con inscritos están sorteados. Las vistas (pública y panel) muestran los grupos en una sección por turno ("Jueves 20 de noviembre · 2:00 p. m.") con la mesa de cada grupo.
 
 **Entran los que clasifiquen** (`"entrants": "AUTO"`, solo en una eliminación por ranking después de grupos): el cuadro se arma con Σ por grupo de min(clasificados por grupo, jugadores elegibles del grupo), más los "mejores N.º". Si hay retiros en los grupos, **Generar cuadro** (`POST /api/admin/tournaments/:id/knockout`, ADMIN+, en Partidas y resultados) rehace solo la eliminación con el número real; se puede mientras no haya partidas de eliminación en juego o jugadas, y se pierde la programación de esas partidas. Después, un lugar sin jugador queda vacante y su rival gana por W.O. Las tablas muestran la columna **Observación**: "Directo a ronda de 64", "Ronda de ajuste" o "Eliminado" cuando termina la fase de grupos.
 

@@ -27,6 +27,14 @@ import { ObservationTag } from './observation-tag';
         <h3>{{ group().name }}</h3>
         <span class="text-muted">{{ group().complete ? 'Terminado' : group().players.length + ' jugadores' }}</span>
       </header>
+      @if (group().table; as tb) {
+        <p class="group__where">
+          <span>Mesa {{ tb.tableNumber }}{{ tb.venueName ? ' · ' + tb.venueName : '' }}</span>
+          @if (tb.after) {
+            <span class="badge badge--warning" title="Comparte la mesa: juega cuando termine el grupo anterior">Después del {{ tb.after }}</span>
+          }
+        </p>
+      }
       <div class="group__scroll">
         <table class="group__table">
           <caption class="visually-hidden">Tabla de posiciones de {{ group().name }}</caption>
@@ -113,6 +121,7 @@ import { ObservationTag } from './observation-tag';
     .group { border-radius: var(--radius-lg); padding: var(--space-4); min-width: 0; container-type: inline-size; }
     .group__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--space-2); margin-bottom: var(--space-2);
       h3 { margin: 0; font-size: var(--fs-lg); } span { font-size: var(--fs-xs); } }
+    .group__where { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space-2); margin: 0 0 var(--space-2); font-size: var(--fs-xs); color: var(--color-muted); }
     .group__scroll { overflow-x: auto; }
     .group__table { width: 100%; border-collapse: collapse; font-size: var(--fs-sm);
       th { font-size: var(--fs-xs); color: var(--color-muted); text-align: left; font-weight: var(--fw-semibold); padding: var(--space-1) 4px; line-height: 1.15; vertical-align: bottom; }

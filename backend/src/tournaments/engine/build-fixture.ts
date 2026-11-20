@@ -13,7 +13,7 @@ import {
   buildSeededBracket,
   groupCrossLines,
 } from './bracket.js';
-import { type ConfigIssue, validateTournamentConfig } from './config-validator.js';
+import { type ConfigIssue, MIN_GROUP_SIZE, validateTournamentConfig } from './config-validator.js';
 import { groupLayout, groupLetter, orderBySeed, snakeDistribute } from './groups.js';
 import { type Rng, secureRng } from './random.js';
 import { roundRobin } from './round-robin.js';
@@ -161,21 +161,96 @@ function buildRoundRobinPhase(
       name: `Grupo ${groupLetter(i)}`,
       members,
     }));
-    base.settings.legs = phase.legs;
-    base.settings.qualification = {
-      qualifiersPerGroup: phase.qualifiersPerGroup,
-      bestRanked: phase.bestRanked ?? null,
-    };
   } else {
     // La liga se guarda como un único grupo (así comparte tabla de posiciones y lógica)
     groups = [{ key: 'L', name: phase.name, members: ordered }];
-    base.settings.legs = phase.legs;
-    base.settings.qualification = { qualifiers: phase.qualifiers };
   }
+  Object.assign(base.settings, roundRobinSettings(phase));
 
   const plan: PhasePlan = { ...base, groups, matches: [] };
   plan.matches = groupMatches(base.index, groups, phase.legs);
   return plan;
+}
+
+function roundRobinSettings(phase: Exclude<PhaseConfig, KnockoutPhase>): Pick<PhaseSettings, 'legs' | 'qualification'> {
+  return phase.type === 'GRUPOS'
+    ? { legs: phase.legs, qualification: { qualifiersPerGroup: phase.qualifiersPerGroup, bestRanked: phase.bestRanked ?? null } }
+    : { legs: phase.legs, qualification: { qualifiers: phase.qualifiers } };
+}
+
+// ─────────────────────────── Turnos ───────────────────────────
+
+/**
+ * Torneo con turnos: las fases sin grupos ni partidas ("Iniciar"). Los grupos salen del sorteo de
+ * cada turno (`buildShiftGroups`) y el cuadro de "Generar cuadro" (`buildKnockoutPlan`).
+ */
+export function buildPhaseShells(config: TournamentConfig): FixturePlan {
+  return {
+    phases: config.phases.map((phase, index) => ({
+      index,
+      order: index + 1,
+      type: phase.type,
+      name: phase.name,
+      settings: {
+        rules: resolveRules(config.rules, phase),
+        ...(phase.type === 'ELIMINACION' ? {} : roundRobinSettings(phase)),
+      },
+      groups: [],
+      matches: [],
+    })),
+  };
+}
+
+export interface ShiftDraw {
+  /** Número global del primer grupo del turno (Grupo N). */
+  firstNumber: number;
+  /** Los que juegan el turno. */
+  entrants: readonly EnrolledEntrant[];
+  /** Mantener esta cantidad de grupos (volver a sortear sin renumerar); por defecto, la del formato. */
+  groupCount?: number;
+}
+
+/** El tamaño de los grupos de un turno no sirve para el formato (se explica en `message`). */
+export class ShiftDrawError extends Error {}
+
+/**
+ * Sorteo de los grupos de UN turno: siembra + serpiente solo con sus jugadores, grupos numerados
+ * desde `firstNumber` ("Grupo 7", "Grupo 8"…; la clave es el número) y sus partidas.
+ */
+export function buildShiftGroups(
+  config: TournamentConfig,
+  phaseIndex: number,
+  draw: ShiftDraw,
+  rng: Rng = secureRng,
+): { groups: GroupPlan[]; matches: MatchPlan[] } {
+  const phase = config.phases[phaseIndex];
+  if (phase?.type !== 'GRUPOS') throw new Error('Los turnos solo sortean una fase de grupos');
+  const count = draw.entrants.length;
+  const { sizes } = groupLayout(
+    count,
+    draw.groupCount ? { mode: 'GROUP_COUNT', value: Math.min(draw.groupCount, count) } : phase.groups,
+  );
+  const problem = groupSizeProblem(sizes, phase.qualifiersPerGroup, phase.bestRanked?.position ?? null);
+  if (count < MIN_GROUP_SIZE) throw new ShiftDrawError(`El turno necesita al menos ${MIN_GROUP_SIZE} jugadores (tiene ${count}).`);
+  if (problem) throw new ShiftDrawError(problem);
+  const groups = snakeDistribute(orderBySeed(draw.entrants, rng), sizes).map((members, i) => ({
+    key: String(draw.firstNumber + i),
+    name: `Grupo ${draw.firstNumber + i}`,
+    members,
+  }));
+  return { groups, matches: groupMatches(phaseIndex, groups, phase.legs) };
+}
+
+/** Por qué estos tamaños de grupo no sirven (null = sirven). Lo usan el sorteo y "mover jugadores". */
+export function groupSizeProblem(sizes: readonly number[], qualifiersPerGroup: number, bestPosition: number | null): string | null {
+  if (!sizes.length) return 'No hay jugadores para armar grupos.';
+  const minSize = Math.min(...sizes);
+  if (minSize < MIN_GROUP_SIZE) return `Cada grupo debe tener al menos ${MIN_GROUP_SIZE} jugadores.`;
+  if (qualifiersPerGroup >= minSize) return `Clasifican ${qualifiersPerGroup} por grupo: ningún grupo puede quedar con ${minSize} jugadores.`;
+  if (bestPosition && bestPosition > minSize) {
+    return `Hay "mejores ${bestPosition}º": todos los grupos necesitan al menos ${bestPosition} jugadores.`;
+  }
+  return null;
 }
 
 /** Partidas todos contra todos de cada grupo, numeradas por jornada y grupo. */

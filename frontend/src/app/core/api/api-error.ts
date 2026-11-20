@@ -33,7 +33,9 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
   // PLAYER_HAS_HISTORY: se usa el mensaje del backend (incluye nombre y cuántas partidas tiene)
   // INVALID_STATE, PENDING_MATCHES, MATCHES_PLAYED, SEED_TAKEN, ALREADY_ENROLLED, INVALID_GROUPS:
   //   el backend ya explica el motivo concreto (estado, cuántas partidas faltan, quién tiene la siembra…)
-  FIXTURE_REQUIRED: 'Para publicar el torneo primero genera el fixture.',
+  // FIXTURE_REQUIRED (publicar, sortear un turno, generar el cuadro) y los de turnos (SHIFT_REQUIRED,
+  //   SHIFT_DRAWN, SHIFT_STARTED, SHIFT_HAS_PLAYERS, SHIFTS_PENDING, GROUP_NUMBERS_LOCKED): el backend
+  //   nombra el turno y qué hacer
   HANDICAP_DISABLED: 'Este torneo no usa hándicap.',
   INVALID_CONFIG: 'El formato del torneo tiene errores. Revisa los detalles.',
 };

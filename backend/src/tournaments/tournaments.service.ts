@@ -17,10 +17,13 @@ import {
   type GroupPlan,
   buildFixture,
   buildKnockoutPlan,
+  buildPhaseShells,
   groupMatches,
+  groupSizeProblem,
 } from './engine/build-fixture.js';
 import { AUTO_ENTRANTS, type TournamentConfig } from './engine/config.types.js';
-import { type ConfigIssue, MIN_GROUP_SIZE, validateTournamentConfig } from './engine/config-validator.js';
+import { type ConfigIssue, validateTournamentConfig } from './engine/config-validator.js';
+import { shiftFormatProblem, shiftLabel } from './engine/shifts.js';
 import type { Rng } from './engine/random.js';
 import { TOURNAMENT_TEMPLATES } from './engine/templates.js';
 import {
@@ -45,8 +48,10 @@ import { createMatches, deleteFixture, replacePhaseMatches, writeFixture } from 
 import { conflictMessage, lockTournament, syncTournament } from './tournament-sync.js';
 import {
   type AutoBracketPhase,
+  GROUP_ORDER,
   TOURNAMENT_DETAIL_INCLUDE,
   allowedActions,
+  shiftStatus,
   autoBracketInfo,
   dateOnly,
   formatSummary,
@@ -107,7 +112,7 @@ export class TournamentsService {
       this.prisma.tournamentPlayer.findMany({
         where: { tournamentId: id },
         select: {
-          id: true, seed: true, targetPoints: true, createdAt: true, withdrawnAt: true, withdrawReason: true,
+          id: true, seed: true, targetPoints: true, createdAt: true, withdrawnAt: true, withdrawReason: true, shiftId: true,
           player: { select: PUBLIC_PLAYER_SELECT },
         },
       }),
@@ -121,12 +126,14 @@ export class TournamentsService {
       })),
       new Set(t.players.filter((p) => p.withdrawnAt !== null).map((p) => p.playerId)),
     );
-    const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts, autoBracket };
+    const shifts = shiftStatus(t.shifts, t.players);
+    const ctx = { hasFixture: t.fixtureGeneratedAt !== null, ...counts, autoBracket, shifts };
     return {
       ...toTournamentDetail(this.storage, t, { includePrivate: true }),
       fixtureGeneratedAt: t.fixtureGeneratedAt,
       matchCounts: counts,
       autoBracket,
+      shiftStatus: shifts,
       allowedActions: allowedActions(t.status, ctx),
       enrollments: enrollments
         .map((e) => ({
@@ -136,6 +143,7 @@ export class TournamentsService {
           createdAt: e.createdAt,
           withdrawnAt: e.withdrawnAt,
           withdrawReason: e.withdrawReason,
+          shiftId: e.shiftId,
           player: toPublicPlayer(this.storage, e.player),
         }))
         .sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.player.name.localeCompare(b.player.name, 'es')),
@@ -173,6 +181,7 @@ export class TournamentsService {
     if (dto.config) {
       this.assertPolicy('editConfig', t.status);
       this.assertConfig(dto.config as TournamentConfig);
+      if (await this.hasShifts(id)) this.assertShiftFormat(dto.config as TournamentConfig);
     }
     const startDate = dto.startDate ?? dateOnly(t.startDate)!;
     const endDate = dto.endDate !== undefined ? dto.endDate : dateOnly(t.endDate);
@@ -267,6 +276,14 @@ export class TournamentsService {
     const t = await this.getOrThrow(id);
     this.assertPolicy('generateFixture', t.status, (await this.matchCounts(id)).playedMatches);
 
+    // Con turnos: solo las fases ("Iniciar"); los grupos salen del sorteo de cada turno
+    if (await this.hasShifts(id)) {
+      const config = t.config as unknown as TournamentConfig;
+      this.assertShiftFormat(config);
+      await this.prisma.$transaction((tx) => writeFixture(tx, id, buildPhaseShells(config)));
+      return this.findAdmin(id);
+    }
+
     const enrollments = await this.prisma.tournamentPlayer.findMany({
       where: { tournamentId: id },
       select: { id: true, playerId: true, seed: true, player: { select: { name: true } } },
@@ -343,6 +360,7 @@ export class TournamentsService {
           });
         }
         this.assertPolicy('generateBracket', t.status, info.playedMatches);
+        await this.assertShiftsDrawn(tx, id);
 
         let plan;
         try {
@@ -383,7 +401,8 @@ export class TournamentsService {
 
   async enroll(id: number, dto: EnrollPlayerDto) {
     const t = await this.getOrThrow(id);
-    this.assertPolicy('enroll', t.status);
+    const withShifts = await this.hasShifts(id);
+    this.assertPolicy(withShifts ? 'enrollInShift' : 'enroll', t.status);
     const player = await this.prisma.player.findUnique({ where: { id: dto.playerId }, select: { name: true } });
     if (!player) {
       throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: `No existe un jugador con id ${dto.playerId}` });
@@ -397,36 +416,114 @@ export class TournamentsService {
     }
     await this.assertSeedFree(id, dto.seed ?? null);
     this.assertHandicap(t.config as unknown as TournamentConfig, dto.targetPoints ?? null);
+    const data = { tournamentId: id, playerId: dto.playerId, seed: dto.seed ?? null, targetPoints: dto.targetPoints ?? null };
 
-    return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) =>
-      tx.tournamentPlayer.create({
-        data: { tournamentId: id, playerId: dto.playerId, seed: dto.seed ?? null, targetPoints: dto.targetPoints ?? null },
-      }),
-    );
+    if (withShifts) {
+      // Con turnos: solo en un turno sin sortear; el fixture (las fases) sigue sirviendo
+      const shiftId = this.requireShift(dto.shiftId);
+      const enrollment = await this.inShiftTx(id, [shiftId], (tx) => tx.tournamentPlayer.create({ data: { ...data, shiftId } }));
+      return { enrollment, fixtureDiscarded: false };
+    }
+    this.assertNoShift(dto.shiftId);
+    return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) => tx.tournamentPlayer.create({ data }));
   }
 
   async updateEnrollment(id: number, enrollmentId: number, dto: UpdateEnrollmentDto) {
     const t = await this.getOrThrow(id);
-    this.assertPolicy('enroll', t.status);
-    await this.getEnrollmentOrThrow(id, enrollmentId);
+    const withShifts = await this.hasShifts(id);
+    this.assertPolicy(withShifts ? 'enrollInShift' : 'enroll', t.status);
+    const enrollment = await this.getEnrollmentOrThrow(id, enrollmentId);
     if (dto.seed !== undefined) await this.assertSeedFree(id, dto.seed, enrollmentId);
     if (dto.targetPoints !== undefined) this.assertHandicap(t.config as unknown as TournamentConfig, dto.targetPoints);
+    const data = { seed: dto.seed, targetPoints: dto.targetPoints };
 
+    if (withShifts) {
+      // El turno actual y el nuevo deben estar sin sortear (cambiar de turno solo antes del sorteo)
+      const shiftId = dto.shiftId !== undefined ? this.requireShift(dto.shiftId) : undefined;
+      const touched = [enrollment.shiftId, shiftId].filter((x): x is number => x !== null && x !== undefined);
+      const updated = await this.inShiftTx(id, touched, (tx) =>
+        tx.tournamentPlayer.update({ where: { id: enrollmentId }, data: { ...data, shiftId } }),
+      );
+      return { enrollment: updated, fixtureDiscarded: false };
+    }
+    this.assertNoShift(dto.shiftId);
     return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) =>
-      tx.tournamentPlayer.update({
-        where: { id: enrollmentId },
-        data: { seed: dto.seed, targetPoints: dto.targetPoints },
-      }),
+      tx.tournamentPlayer.update({ where: { id: enrollmentId }, data }),
     );
   }
 
   async withdraw(id: number, enrollmentId: number) {
     const t = await this.getOrThrow(id);
-    this.assertPolicy('enroll', t.status);
-    await this.getEnrollmentOrThrow(id, enrollmentId);
+    const withShifts = await this.hasShifts(id);
+    this.assertPolicy(withShifts ? 'enrollInShift' : 'enroll', t.status);
+    const enrollment = await this.getEnrollmentOrThrow(id, enrollmentId);
+    if (withShifts) {
+      const touched = enrollment.shiftId !== null ? [enrollment.shiftId] : [];
+      const removed = await this.inShiftTx(id, touched, (tx) => tx.tournamentPlayer.delete({ where: { id: enrollmentId } }));
+      return { enrollment: removed, fixtureDiscarded: false };
+    }
     return this.withFixtureReset(id, t.fixtureGeneratedAt !== null, (tx) =>
       tx.tournamentPlayer.delete({ where: { id: enrollmentId } }),
     );
+  }
+
+  // ─────────────── Turnos: ayudantes de inscripción ───────────────
+
+  private async hasShifts(tournamentId: number) {
+    return (await this.prisma.tournamentShift.count({ where: { tournamentId } })) > 0;
+  }
+
+  private assertShiftFormat(config: TournamentConfig) {
+    const problem = shiftFormatProblem(config);
+    if (problem) throw new BadRequestException({ code: ErrorCode.INVALID_CONFIG, message: problem });
+  }
+
+  private requireShift(shiftId: number | null | undefined): number {
+    if (!shiftId) throw new BadRequestException({ code: ErrorCode.SHIFT_REQUIRED, message: 'Este torneo tiene turnos: elige el turno del jugador.' });
+    return shiftId;
+  }
+
+  private assertNoShift(shiftId: number | null | undefined) {
+    if (shiftId) throw new BadRequestException({ code: ErrorCode.VALIDATION_ERROR, message: 'Este torneo no tiene turnos.' });
+  }
+
+  /**
+   * Cambia inscripciones de turnos sin sortear, con el torneo bloqueado (así no se cruza con un
+   * sorteo del mismo turno). Rechaza turnos de otro torneo (404) o ya sorteados (409 SHIFT_DRAWN).
+   */
+  private inShiftTx<T>(tournamentId: number, shiftIds: number[], op: (tx: Prisma.TransactionClient) => Promise<T>) {
+    return this.prisma.$transaction(async (tx) => {
+      await lockTournament(tx, tournamentId);
+      for (const shiftId of new Set(shiftIds)) {
+        const shift = await tx.tournamentShift.findFirst({ where: { id: shiftId, tournamentId }, select: { startsAt: true, groupsDrawnAt: true } });
+        if (!shift) throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: 'Ese turno no existe en este torneo.' });
+        if (shift.groupsDrawnAt) {
+          throw new ConflictException({
+            code: ErrorCode.SHIFT_DRAWN,
+            message: `Los grupos del turno del ${shiftLabel(shift.startsAt)} ya se sortearon: sus inscripciones ya no se pueden cambiar.`,
+          });
+        }
+      }
+      return op(tx);
+    });
+  }
+
+  /** "Generar cuadro" con turnos: todos los turnos con inscritos sorteados y nadie sin turno. */
+  private async assertShiftsDrawn(tx: Prisma.TransactionClient, tournamentId: number) {
+    const shifts = await tx.tournamentShift.findMany({ where: { tournamentId }, select: { id: true, groupsDrawnAt: true } });
+    if (!shifts.length) return;
+    const players = await tx.tournamentPlayer.findMany({ where: { tournamentId }, select: { shiftId: true, withdrawnAt: true } });
+    const status = shiftStatus(shifts, players);
+    if (status.pendingShifts || status.unassigned) {
+      const parts = [
+        status.pendingShifts ? `${status.pendingShifts} ${status.pendingShifts === 1 ? 'turno' : 'turnos'} sin sortear` : null,
+        status.unassigned ? `${status.unassigned} ${status.unassigned === 1 ? 'inscrito' : 'inscritos'} sin turno` : null,
+      ].filter(Boolean);
+      throw new ConflictException({
+        code: ErrorCode.SHIFTS_PENDING,
+        message: `Todavía no se puede generar el cuadro: hay ${parts.join(' y ')}.`,
+      });
+    }
   }
 
   // ─────────────── Grupos (SUPER_ADMIN, antes de la primera partida) ───────────────
@@ -465,13 +562,16 @@ export class TournamentsService {
    */
   private async rearrangeGroups(id: number, change: (groups: (GroupPlan & { id: number })[]) => void) {
     const t = await this.getOrThrow(id);
+    if (await this.hasShifts(id)) {
+      throw this.badGroups('Este torneo tiene turnos: para cambiar los grupos de un turno, vuelve a sortearlo.');
+    }
     this.assertPolicy('moveGroupPlayers', t.status, (await this.matchCounts(id)).playedMatches);
 
     const phase = await this.prisma.phase.findFirst({
       where: { tournamentId: id, type: 'GRUPOS' },
       include: {
         groups: {
-          orderBy: { name: 'asc' },
+          orderBy: GROUP_ORDER,
           include: {
             players: {
               include: { tournamentPlayer: { select: { id: true, playerId: true, seed: true, player: { select: { name: true } } } } },
@@ -496,14 +596,12 @@ export class TournamentsService {
     change(groups);
 
     const settings = phase.settings as { legs?: 1 | 2; qualification?: { qualifiersPerGroup?: number; bestRanked?: { position: number } | null } };
-    const minSize = Math.min(...groups.map((g) => g.members.length));
-    if (minSize < MIN_GROUP_SIZE) throw this.badGroups(`Cada grupo debe tener al menos ${MIN_GROUP_SIZE} jugadores.`);
-    const q = settings.qualification?.qualifiersPerGroup ?? 0;
-    if (q >= minSize) throw this.badGroups(`Clasifican ${q} por grupo: ningún grupo puede quedar con ${minSize} jugadores.`);
-    const bestPosition = settings.qualification?.bestRanked?.position;
-    if (bestPosition && bestPosition > minSize) {
-      throw this.badGroups(`Hay "mejores ${bestPosition}º": todos los grupos necesitan al menos ${bestPosition} jugadores.`);
-    }
+    const problem = groupSizeProblem(
+      groups.map((g) => g.members.length),
+      settings.qualification?.qualifiersPerGroup ?? 0,
+      settings.qualification?.bestRanked?.position ?? null,
+    );
+    if (problem) throw this.badGroups(problem);
 
     // Orden dentro del grupo: por siembra y nombre (partidas reproducibles)
     for (const g of groups) {
@@ -606,7 +704,7 @@ export class TournamentsService {
   }
 
   private async getEnrollmentOrThrow(tournamentId: number, enrollmentId: number) {
-    const e = await this.prisma.tournamentPlayer.findFirst({ where: { id: enrollmentId, tournamentId }, select: { id: true } });
+    const e = await this.prisma.tournamentPlayer.findFirst({ where: { id: enrollmentId, tournamentId }, select: { id: true, shiftId: true } });
     if (!e) {
       throw new NotFoundException({ code: ErrorCode.NOT_FOUND, message: 'Esa inscripción no existe en este torneo.' });
     }

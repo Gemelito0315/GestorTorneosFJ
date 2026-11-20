@@ -10,6 +10,9 @@ export type TournamentAction =
   | 'editInfo' // nombre, fechas, sede, descripción
   | 'editConfig' // formato
   | 'enroll' // inscribir / retirar / siembra / hándicap
+  | 'enrollInShift' // lo mismo en un torneo con turnos (solo en turnos sin sortear; no descarta el fixture)
+  | 'manageShifts' // crear, editar y eliminar turnos (SUPER_ADMIN)
+  | 'drawShift' // sortear (o volver a sortear) los grupos de un turno
   | 'generateFixture' // generar o regenerar
   | 'discardFixture'
   | 'generateBracket' // rehacer el cuadro de una eliminación con "los que clasifiquen" (sin partidas de eliminación jugadas)
@@ -23,6 +26,9 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   editInfo: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
   editConfig: ['BORRADOR'],
   enroll: ['BORRADOR'],
+  enrollInShift: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
+  manageShifts: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
+  drawShift: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
   generateFixture: ['BORRADOR', 'PROGRAMADO'],
   discardFixture: ['BORRADOR'],
   generateBracket: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
@@ -53,6 +59,9 @@ const ACTION_LABEL: Record<TournamentAction, string> = {
   editInfo: 'editar los datos generales',
   editConfig: 'cambiar el formato',
   enroll: 'cambiar las inscripciones',
+  enrollInShift: 'cambiar las inscripciones',
+  manageShifts: 'cambiar los horarios de grupos',
+  drawShift: 'sortear los grupos de un turno',
   generateFixture: 'generar el fixture',
   discardFixture: 'descartar el fixture',
   generateBracket: 'generar el cuadro',

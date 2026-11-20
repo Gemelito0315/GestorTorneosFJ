@@ -15,6 +15,12 @@ import type {
 export const TOURNAMENTS_URL = `${environment.apiUrl}/tournaments`;
 export const ADMIN_TOURNAMENTS_URL = `${environment.apiUrl}/admin/tournaments`;
 
+/** Turno: día y hora (ISO con zona) y mesas por sede. */
+export interface ShiftInput {
+  startsAt: string;
+  tables: { venueId: string; tables: number[] }[];
+}
+
 /** Resultado de un cambio de inscripciones (el fixture se descarta si existía). */
 export interface EnrollmentChange {
   enrollment: Enrollment;
@@ -83,16 +89,14 @@ export class TournamentsApi {
     );
   }
 
-  enroll(id: number, playerId: number, seed?: number | null, targetPoints?: number | null): Promise<EnrollmentChange> {
-    return firstValueFrom(
-      this.http.post<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players`, { playerId, seed, targetPoints }),
-    );
+  enroll(id: number, playerId: number, extra: { seed?: number | null; targetPoints?: number | null; shiftId?: number | null } = {}): Promise<EnrollmentChange> {
+    return firstValueFrom(this.http.post<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players`, { playerId, ...extra }));
   }
 
   updateEnrollment(
     id: number,
     enrollmentId: number,
-    changes: { seed?: number | null; targetPoints?: number | null },
+    changes: { seed?: number | null; targetPoints?: number | null; shiftId?: number | null },
   ): Promise<EnrollmentChange> {
     return firstValueFrom(
       this.http.patch<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players/${enrollmentId}`, changes),
@@ -101,6 +105,27 @@ export class TournamentsApi {
 
   withdraw(id: number, enrollmentId: number): Promise<EnrollmentChange> {
     return firstValueFrom(this.http.delete<EnrollmentChange>(`${TOURNAMENTS_URL}/${id}/players/${enrollmentId}`));
+  }
+
+  // ─────────────── Horarios de grupos (turnos) ───────────────
+
+  createShift(id: number, shift: ShiftInput): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.post<AdminTournamentDetail>(`${ADMIN_TOURNAMENTS_URL}/${id}/shifts`, shift));
+  }
+
+  updateShift(id: number, shiftId: number, shift: Partial<ShiftInput>): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.patch<AdminTournamentDetail>(`${ADMIN_TOURNAMENTS_URL}/${id}/shifts/${shiftId}`, shift));
+  }
+
+  deleteShift(id: number, shiftId: number): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.delete<AdminTournamentDetail>(`${ADMIN_TOURNAMENTS_URL}/${id}/shifts/${shiftId}`));
+  }
+
+  /** Sortea (o vuelve a sortear) los grupos de un turno (ADMIN+). */
+  drawShift(id: number, shiftId: number, keepGroupCount = false): Promise<AdminTournamentDetail> {
+    return firstValueFrom(
+      this.http.post<AdminTournamentDetail>(`${ADMIN_TOURNAMENTS_URL}/${id}/shifts/${shiftId}/draw`, { keepGroupCount }),
+    );
   }
 
   // ─────────────── Foto de portada ───────────────

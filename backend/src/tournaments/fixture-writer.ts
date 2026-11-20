@@ -7,9 +7,13 @@ import type { FixturePlan, GroupPlan, MatchPlan, PhasePlan, SlotPlan } from './e
 
 type Tx = Prisma.TransactionClient;
 
-/** Sin fixture no hay posición final (la vuelve a calcular syncTournament). */
+/**
+ * Sin fixture no hay posición final (la vuelve a calcular syncTournament) ni grupos sorteados: los
+ * grupos de los turnos se borran con las fases, así que los turnos quedan sin sortear.
+ */
 async function clearPlacements(tx: Tx, tournamentId: number): Promise<void> {
   await tx.tournamentPlayer.updateMany({ where: { tournamentId }, data: { placement: Prisma.DbNull, placementRank: null } });
+  await tx.tournamentShift.updateMany({ where: { tournamentId }, data: { groupsDrawnAt: null } });
 }
 
 /** Borra el fixture actual (en cascada: grupos, partidas y slots). */
@@ -51,15 +55,23 @@ export async function writeFixture(tx: Tx, tournamentId: number, plan: FixturePl
   await tx.tournament.update({ where: { id: tournamentId }, data: { fixtureGeneratedAt: new Date() } });
 }
 
-async function createGroup(tx: Tx, phaseId: number, group: GroupPlan): Promise<number> {
-  const { id } = await tx.group.create({ data: { phaseId, name: group.name }, select: { id: true } });
+/** Datos extra del grupo de un turno: turno, número global y mesa. */
+export interface GroupExtra {
+  shiftId: number;
+  number: number;
+  venueName: string | null;
+  tableNumber: number | null;
+}
+
+export async function createGroup(tx: Tx, phaseId: number, group: GroupPlan, extra?: GroupExtra): Promise<number> {
+  const { id } = await tx.group.create({ data: { phaseId, name: group.name, ...extra }, select: { id: true } });
   await tx.groupPlayer.createMany({
     data: group.members.map((m) => ({ groupId: id, tournamentPlayerId: m.tournamentPlayerId })),
   });
   return id;
 }
 
-interface IdMaps {
+export interface IdMaps {
   phaseIds: Map<number, number>;
   groupIds: Map<string, number>;
   matchIds: Map<string, number>;

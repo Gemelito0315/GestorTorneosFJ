@@ -41,7 +41,7 @@ export async function loadStateRow(tx: Tx, tournamentId: number) {
   const phases = await tx.phase.findMany({ where: { tournamentId }, orderBy: { order: 'asc' } });
   const groups = await tx.group.findMany({
     where: { phase: { tournamentId } },
-    orderBy: { name: 'asc' },
+    orderBy: [{ number: { sort: 'asc', nulls: 'last' } }, { name: 'asc' }],
     include: { players: { select: { tournamentPlayerId: true } } },
   });
   const matches = await tx.match.findMany({

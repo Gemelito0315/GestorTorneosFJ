@@ -10,7 +10,17 @@
     }
   </header>
 
-  @if (!canEdit()) {
+  @if (hasShifts()) {
+    @if (canEdit()) {
+      <app-alert kind="info">
+        Este torneo tiene turnos: cada jugador se inscribe en un turno. Las inscripciones de un turno se pueden cambiar hasta que se
+        sortean sus grupos.
+      </app-alert>
+    } @else {
+      <app-alert kind="info">Las inscripciones están cerradas: el torneo está {{ statusLabels[t.status].toLowerCase() }}.</app-alert>
+    }
+    <app-shift-draw-panel [tournament]="t" (changed)="resource.reload()" />
+  } @else if (!canEdit()) {
     <app-alert kind="info">
       Las inscripciones están cerradas: el torneo está {{ statusLabels[t.status].toLowerCase() }}. Solo se pueden cambiar en borrador.
     </app-alert>
@@ -23,7 +33,21 @@
   <div class="layout">
     <!-- Inscritos -->
     <section class="enrolled">
-      <h2>Inscritos <span class="text-muted numeric">({{ t.enrollments.length }})</span></h2>
+      <div class="enrolled__head">
+        <h2>Inscritos <span class="text-muted numeric">({{ t.enrollments.length }})</span></h2>
+        @if (hasShifts()) {
+          <label>
+            <span class="visually-hidden">Filtrar inscritos por turno</span>
+            <select class="form-control" (change)="shiftFilter.set($any($event.target).value === '' ? null : +$any($event.target).value)">
+              <option value="">Todos los turnos</option>
+              @for (s of shifts(); track s.id) {
+                <option [value]="s.id">{{ shiftShort(s.startsAt) }} ({{ s.playerCount }})</option>
+              }
+              @if (t.shiftStatus?.unassigned) { <option value="0">Sin turno ({{ t.shiftStatus?.unassigned }})</option> }
+            </select>
+          </label>
+        }
+      </div>
       @if (t.enrollments.length === 0) {
         <div class="empty card"><app-icon name="users" [size]="28" /><p>Todavía no hay jugadores inscritos.</p></div>
       } @else {
@@ -33,13 +57,14 @@
             <thead>
               <tr>
                 <th scope="col">Jugador</th>
+                @if (hasShifts()) { <th scope="col">Turno</th> }
                 <th scope="col" title="Cabeza de serie: 1 = mejor sembrado">Siembra</th>
                 @if (handicap()) { <th scope="col" title="Distancia propia (vacío = la del torneo)">Hándicap</th> }
                 <th scope="col"><span class="visually-hidden">Acciones</span></th>
               </tr>
             </thead>
             <tbody>
-              @for (e of t.enrollments; track e.id) {
+              @for (e of visibleEnrollments(); track e.id) {
                 <tr [class.is-busy]="busyId() === e.player.id">
                   <td class="player-cell">
                     <app-player-avatar [name]="e.player.name" [photoUrl]="e.player.photoUrl" [size]="36" [decorative]="true" />
@@ -49,16 +74,31 @@
                       <br /><span class="text-muted small">{{ e.player.city }}</span>
                     </span>
                   </td>
+                  @if (hasShifts()) {
+                    <td data-label="Turno">
+                      @if (editable(e)) {
+                        <select class="form-control shift-select" [attr.aria-label]="'Turno de ' + e.player.name"
+                                [disabled]="busyId() !== null" (change)="changeShift(e, $event)">
+                          @if (!e.shiftId) { <option value="" selected>Elegir turno…</option> }
+                          @for (s of openShifts(); track s.id) {
+                            <option [value]="s.id" [selected]="s.id === e.shiftId">{{ shiftShort(s.startsAt) }}</option>
+                          }
+                        </select>
+                      } @else {
+                        <span class="small">{{ shiftLabel(e.shiftId) }}</span>
+                      }
+                    </td>
+                  }
                   <td data-label="Siembra">
                     <input class="form-control mini numeric" type="number" min="1" max="256" placeholder="—"
                            [attr.aria-label]="'Siembra de ' + e.player.name" [value]="e.seed ?? ''"
-                           [disabled]="!canEdit() || busyId() !== null" (change)="updateField(e, 'seed', $event)" />
+                           [disabled]="!editable(e) || busyId() !== null" (change)="updateField(e, 'seed', $event)" />
                   </td>
                   @if (handicap()) {
                     <td data-label="Hándicap">
                       <input class="form-control mini numeric" type="number" min="1" max="200" [placeholder]="'' + t.config.rules.distance"
                              [attr.aria-label]="'Distancia propia de ' + e.player.name" [value]="e.targetPoints ?? ''"
-                             [disabled]="!canEdit() || busyId() !== null" (change)="updateField(e, 'targetPoints', $event)" />
+                             [disabled]="!editable(e) || busyId() !== null" (change)="updateField(e, 'targetPoints', $event)" />
                     </td>
                   }
                   <td class="actions-cell">
@@ -68,7 +108,7 @@
                         Retirar del torneo
                       </button>
                     }
-                    @if (canEdit()) {
+                    @if (editable(e)) {
                       <button type="button" class="btn btn--ghost btn--sm danger-text" [disabled]="busyId() !== null"
                               (click)="withdraw(e)" [attr.aria-label]="'Retirar a ' + e.player.name">
                         <app-icon name="close" [size]="16" /> Retirar
@@ -88,6 +128,20 @@
     @if (canEdit()) {
       <aside class="search card">
         <h2>Agregar jugadores</h2>
+        @if (hasShifts()) {
+          @if (openShifts().length) {
+            <label class="form-field">
+              <span class="form-label">Inscribir en el turno</span>
+              <select class="form-control" (change)="enrollShiftId.set(+$any($event.target).value || null)">
+                @for (s of openShifts(); track s.id) {
+                  <option [value]="s.id" [selected]="s.id === enrollShiftId()">{{ shiftShort(s.startsAt) }} ({{ s.playerCount }})</option>
+                }
+              </select>
+            </label>
+          } @else {
+            <app-alert kind="info">Todos los turnos ya están sorteados: pide al super admin un turno nuevo para inscribir más jugadores.</app-alert>
+          }
+        }
         <label class="search__field">
           <span class="visually-hidden">Buscar jugador por nombre</span>
           <app-icon name="search" [size]="18" />

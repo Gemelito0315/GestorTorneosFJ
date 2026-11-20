@@ -1,11 +1,12 @@
 import { Module } from '@nestjs/common';
 import { AdminTournamentsController } from './admin-tournaments.controller.js';
+import { ShiftsService } from './shifts.service.js';
 import { TournamentsController } from './tournaments.controller.js';
 import { TournamentsService } from './tournaments.service.js';
 
 @Module({
   controllers: [TournamentsController, AdminTournamentsController],
-  providers: [TournamentsService],
+  providers: [TournamentsService, ShiftsService],
   exports: [TournamentsService],
 })
 export class TournamentsModule {}
