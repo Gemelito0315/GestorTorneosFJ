@@ -64,6 +64,14 @@ describe('OverallStandingsCard (tabla general)', () => {
     expect(el.querySelector('.overall__rule-note')?.textContent).toContain('primero los 1º de grupo');
   });
 
+  it('en celular solo quedan #, Jugador, Prom. gral y Pts (el resto lleva la clase md)', () => {
+    const el = renderCard([row(1, 'José', { observation: 'Ronda de ajuste' })]);
+    const visible = [...el.querySelectorAll('thead th:not(.md)')].map((th) => th.textContent?.trim());
+    expect(visible).toEqual(['#', 'Jugador', 'Prom. gral', 'Pts']);
+    const cells = [...el.querySelectorAll('tbody tr:first-child td:not(.md)')];
+    expect(cells).toHaveLength(4);
+  });
+
   it('OBSERVACIÓN: columna en pantallas anchas y junto al grupo en el celular', () => {
     const el = renderCard([row(1, 'José', { observation: 'Ronda de ajuste' }), row(2, 'Martín')]);
     const heads = [...el.querySelectorAll('thead th')].map((th) => th.textContent?.trim());

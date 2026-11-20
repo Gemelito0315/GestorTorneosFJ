@@ -57,6 +57,7 @@ npm run serve:ssr:frontend  # runs dist/frontend/server/server.mjs on :4000
 npx ng test --watch=false   # Vitest + jsdom via @angular/build:unit-test
 npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # single spec
 ```
+`ng test` loads `frontend/vitest-base.config.mts` (`runnerConfig` in `angular.json`): `testTimeout`/`hookTimeout` are 15 s because the first test of each file pays a cold start (first render in jsdom) that reaches 3–5 s when the whole suite runs in parallel, right at Vitest's default 5 s limit.
 
 ## Backend architecture
 
@@ -149,6 +150,7 @@ npx ng test --watch=false --include src/app/core/guards/auth.guards.spec.ts   # 
   - Policy action `generateBracket` (BORRADOR/PROGRAMADO/EN_CURSO) uses `REQUIRES_NO_PLAYED_MATCHES` with **knockout** matches only (EN_JUEGO or manually finished; automatic W.O. don't count). `findAdmin` returns `autoBracket` (`qualifiers`, `entrants`, `upToDate`, `adjustment`, `playedMatches`).
   - **Observation column:** `observationFor()` in `standings.ts` → "Directo a <ronda>", "Ronda de ajuste", "Clasificado a <ronda>" (no byes) or "Eliminado"; null until the group phase is complete and the place is known. It uses the stored bracket `entrants`, and the detail adds `observation` to group and overall rows when the next phase is a RANKED bracket.
   - `nacional-bandas.spec.ts` reproduces the PDF (201 → 41 groups → 123 → 5 direct + 59 adjustment matches) with one draw; part 4 (shifts) will draw per shift.
+  - **Format summary with real sizes:** `validateTournamentConfig(config, playerCount, { autoKnockoutEntrants })` uses the stored bracket `entrants` of an AUTO knockout; `formatSummary(config, playerCount, phases)` passes them (detail and tournament list), so "Entran los que clasifiquen (N)" always equals the bracket.
   - Engine tests: `appendPhasePlan()` in `state-testing.ts` replaces a phase's matches like `replacePhaseMatches()`.
 - **Chaining phases (future, e.g. groups → second group round → knockout):** the engine passes entrants between phases as `SlotSource` refs, so the design already allows it. Steps:
   1. Add `'GRUPOS'` to `ALLOWED_NEXT_PHASE.GRUPOS`.
@@ -319,7 +321,7 @@ Angular 22, zoneless (no zone.js), standalone components with signals and `OnPus
 - **Standings columns (as in the tournament sheets):** `GroupCard` and `OverallStandingsCard` show # · Jugador · PJ PG PE PP · Serie · Ent. serie · Car. · Ent. · Prom. part. · Prom. gral · [Dif.] · Pts. Carom-against (CC) is **not** in the tables, only in the profile. "Dif." appears only when the phase's tiebreakers include `CAROM_DIFFERENCE` (`showDiff` input, computed in `PhaseView`). On phones only #, Jugador, Serie, Prom. gral and Pts remain.
   - **Observación** (`ObservationTag`, `ui/observation-tag.ts`): last column in `GroupCard` from 620 px of card and in `OverallStandingsCard` from md; narrower, it goes under the name (with the "Retirado"/"Mejor Nº" tags in `.group__tags`) or next to the group on phones.
   - `GroupCard` decides its columns by **its own width** (`container-type: inline-size` + `@container`), not the viewport, because at ≥1280 px two groups share a row: `.md` from 480 px of card, `.wide` (PG/PE/PP) from 620 px.
-- **Overall table UI:** `OverallStandingsCard`, shown by `PhaseView` through the "Por grupos / Tabla general" switch. On phones the group goes under the name.
+- **Overall table UI:** `OverallStandingsCard`, shown by `PhaseView` through the "Por grupos / Tabla general" switch. On phones (< 768 px) only #, Jugador, Prom. gral and Pts remain, with `table-layout: fixed` and fixed widths for the number columns, so the name is truncated and the table never scrolls; the group (and the observation) go under the name.
 - **Shared building blocks:** `PlayerAvatar` (photo, or initials on a deterministic color), `ImageCropper` (own drag/zoom/keyboard square cropper; `crop()` returns a JPEG `Blob`), `CredentialModal` (one-time temporary password with copy), `Pagination`. Validate images on the client with `validateImageFile()` before uploading.
 - **Tournaments UI:** `features/tournaments/` holds shared pieces for public and panel pages:
   - `tournaments-api.ts`: mutations. Reads use `httpResource` on `TOURNAMENTS_URL` / `ADMIN_TOURNAMENTS_URL`.

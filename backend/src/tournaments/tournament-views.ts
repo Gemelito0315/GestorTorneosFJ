@@ -227,8 +227,23 @@ export function autoBracketInfo(
 
 export const dateOnly = (d: Date | null) => (d ? d.toISOString().slice(0, 10) : null);
 
-export function formatSummary(config: TournamentConfig, playerCount: number): string {
-  const { summary } = validateTournamentConfig(config, playerCount || null);
+/**
+ * Resumen del formato ("6 grupos de 3 · … → Entran los que clasifiquen (11): …"). Con `phases`, una
+ * eliminación con "los que clasifiquen" ya generada muestra los lugares REALES de su cuadro (con retiros
+ * no coincide con lo que da el formato con todos los inscritos).
+ */
+export function formatSummary(
+  config: TournamentConfig,
+  playerCount: number,
+  phases: readonly { order: number; settings: unknown }[] = [],
+): string {
+  const autoKnockoutEntrants = new Map<number, number>();
+  config.phases.forEach((p, index) => {
+    if (p.type !== 'ELIMINACION' || p.entrants !== AUTO_ENTRANTS) return;
+    const bracket = (phases.find((ph) => ph.order === index + 1)?.settings as PhaseSettings | undefined)?.bracket;
+    if (bracket) autoKnockoutEntrants.set(index, bracket.entrants);
+  });
+  const { summary } = validateTournamentConfig(config, playerCount || null, { autoKnockoutEntrants });
   return summary.phases.map((p) => p.description).join(' → ');
 }
 
@@ -349,7 +364,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
     endDate: dateOnly(t.endDate),
     status: t.status,
     playerCount: t._count.players,
-    formatSummary: formatSummary(config, t._count.players),
+    formatSummary: formatSummary(config, t._count.players, t.phases),
     config,
     hasFixture: t.fixtureGeneratedAt !== null,
     /** Empates que ningún criterio separó: un ADMIN debe fijar el orden (sorteo / partida extra). */

@@ -71,9 +71,19 @@ const legsText = (legs: 1 | 2) => (legs === 2 ? 'ida y vuelta' : 'solo ida');
  * Sin `playerCount` revisa lo que se puede saber del formato; con `playerCount`
  * (al validar con inscritos y al generar el fixture) revisa también tamaños de grupos, cupos, etc.
  */
+export interface ActualSizes {
+  /**
+   * Lugares del cuadro YA GENERADO de cada eliminación con "los que clasifiquen" (índice de fase →
+   * entrants guardado en Phase.settings.bracket). Con retiros difiere de lo que da el formato con todos
+   * los inscritos: el resumen muestra el número real, el mismo que el cuadro.
+   */
+  autoKnockoutEntrants?: ReadonlyMap<number, number>;
+}
+
 export function validateTournamentConfig(
   config: TournamentConfig,
   playerCount: number | null = null,
+  actual: ActualSizes = {},
 ): ConfigValidation {
   const errors: ConfigIssue[] = [];
   const warnings: ConfigIssue[] = [];
@@ -123,7 +133,7 @@ export function validateTournamentConfig(
         summary = checkLeague(phase, index, path, incoming, isLast, error, warn);
         break;
       case 'ELIMINACION':
-        summary = checkKnockout(phase, index, path, incoming, prev, phases[index - 1], error, warn);
+        summary = checkKnockout(phase, index, path, actual.autoKnockoutEntrants?.get(index) ?? incoming, prev, phases[index - 1], error, warn);
         break;
     }
     phases.push(summary);

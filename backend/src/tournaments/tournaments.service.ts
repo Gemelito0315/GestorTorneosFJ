@@ -19,7 +19,7 @@ import {
   buildKnockoutPlan,
   groupMatches,
 } from './engine/build-fixture.js';
-import type { TournamentConfig } from './engine/config.types.js';
+import { AUTO_ENTRANTS, type TournamentConfig } from './engine/config.types.js';
 import { type ConfigIssue, MIN_GROUP_SIZE, validateTournamentConfig } from './engine/config-validator.js';
 import type { Rng } from './engine/random.js';
 import { TOURNAMENT_TEMPLATES } from './engine/templates.js';
@@ -545,6 +545,16 @@ export class TournamentsService {
         include: { _count: { select: { players: true } } },
       }),
     ]);
+    // Cuadros "con los que clasifiquen" ya generados: el resumen muestra sus lugares reales
+    const autoTournaments = rows
+      .filter((t) => (t.config as unknown as TournamentConfig).phases.some((p) => p.type === 'ELIMINACION' && p.entrants === AUTO_ENTRANTS))
+      .map((t) => t.id);
+    const knockoutPhases = autoTournaments.length
+      ? await this.prisma.phase.findMany({
+          where: { tournamentId: { in: autoTournaments }, type: 'ELIMINACION' },
+          select: { tournamentId: true, order: true, settings: true },
+        })
+      : [];
     return {
       items: rows.map((t) => ({
         id: t.id,
@@ -556,7 +566,11 @@ export class TournamentsService {
         endDate: dateOnly(t.endDate),
         status: t.status,
         playerCount: t._count.players,
-        formatSummary: formatSummary(t.config as unknown as TournamentConfig, t._count.players),
+        formatSummary: formatSummary(
+          t.config as unknown as TournamentConfig,
+          t._count.players,
+          knockoutPhases.filter((p) => p.tournamentId === t.id),
+        ),
         hasFixture: t.fixtureGeneratedAt !== null,
       })),
       total,

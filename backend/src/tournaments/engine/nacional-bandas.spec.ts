@@ -70,6 +70,10 @@ describe('ronda de ajuste', () => {
     expect(summary.phases[1]).toMatchObject({ entrants: 123, byes: 5, autoEntrants: true, matchCount: 122 });
     expect(summary.phases[1].rounds?.slice(0, 2)).toEqual([ADJUSTMENT_ROUND_NAME, 'Ronda de 64']);
     expect(summary.phases[1].description).toContain('5 pasan directo a Ronda de 64 y 118 juegan la ronda de ajuste');
+    // Con el cuadro ya generado (p. ej. 122 por retiros) el resumen muestra sus lugares reales
+    const real = validateTournamentConfig(config, 201, { autoKnockoutEntrants: new Map([[1, 122]]) }).summary.phases[1];
+    expect(real).toMatchObject({ entrants: 122, byes: 6 });
+    expect(real.description).toContain('Entran los que clasifiquen (122)');
     // Sin inscritos todavía también es válido (el tamaño se conoce al sortear)
     expect(validateTournamentConfig(config).valid).toBe(true);
 

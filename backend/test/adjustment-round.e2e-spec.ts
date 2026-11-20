@@ -116,6 +116,10 @@ describe('Ronda de ajuste y "Generar cuadro" (e2e)', () => {
     const res = await auth(http().post(`/api/admin/tournaments/${tournamentId}/knockout`)).expect(200);
     expect(res.body.phases[1].settings.bracket).toMatchObject({ size: 8, byes: 3, entrants: 5, auto: true });
     expect(res.body.autoBracket).toMatchObject({ entrants: 5, qualifiers: 5, upToDate: true });
+    // La línea "Formato" usa los lugares reales del cuadro (no los 6 que daría el formato con todos)
+    expect(res.body.formatSummary).toContain('Entran los que clasifiquen (5)');
+    const list = (await auth(http().get('/api/admin/tournaments?status=EN_CURSO&limit=50')).expect(200)).body;
+    expect(list.items.find((x: { id: number }) => x.id === tournamentId).formatSummary).toContain('Entran los que clasifiquen (5)');
     const ko: MatchJson[] = res.body.phases[1].matches;
     expect(ko).toHaveLength(4);
     expect(ko.filter((m) => m.roundName === 'Ronda de ajuste').map((m) => [m.a.label, m.b.label])).toEqual([['Clasificado nº4', 'Clasificado nº5']]);
