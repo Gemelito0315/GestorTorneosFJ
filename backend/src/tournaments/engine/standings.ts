@@ -48,6 +48,8 @@ export interface StandingMember {
    * de la tabla (va al final) y los demás corren posiciones. Lo calcula tournament-state.
    */
   withdrewBeforeNextPhase?: boolean;
+  /** No se presentó (check-in AUSENTE): va al final y nunca clasifica. */
+  absent?: boolean;
 }
 
 export interface StandingStats {
@@ -80,6 +82,8 @@ export interface StandingRow extends StandingStats {
   /** false = se retiró durante la fase: va al final y no clasifica. */
   eligible: boolean;
   withdrawn: boolean;
+  /** No se presentó (check-in AUSENTE). */
+  absent: boolean;
   /** Empatado con otros después de todos los criterios y sin orden manual. */
   tieUnresolved: boolean;
   /** Empate que se resolvió con un orden fijado a mano (sorteo / partida extra). */
@@ -295,11 +299,12 @@ export function computeGroupStandings(input: GroupStandingsInput): GroupStanding
 
   // Fuera de la tabla: se retiró durante la fase (perdió partidas por retiro) o antes de la fase siguiente
   const retiredDuringPhase = (m: StandingMember) =>
-    m.withdrawn &&
+    !!m.absent ||
+    (m.withdrawn &&
     (!!m.withdrewBeforeNextPhase ||
       finished.some(
         (x) => x.outcome === 'RETIRO' && (x.playerAId === m.playerId || x.playerBId === m.playerId) && x.winnerId !== m.playerId,
-      ));
+      )));
 
   const items = (list: readonly StandingMember[]): RankItem[] =>
     list.map((m) => ({ playerId: m.playerId, name: m.name, seed: m.seed, stats: computeStats(m.playerId, finished, points) }));
@@ -324,6 +329,7 @@ export function computeGroupStandings(input: GroupStandingsInput): GroupStanding
     position: i + 1,
     eligible: true,
     withdrawn: members.find((m) => m.playerId === r.item.playerId)!.withdrawn,
+    absent: false,
     tieUnresolved: r.tieUnresolved,
     tieResolvedManually: r.tieResolvedManually,
   }));
@@ -333,7 +339,8 @@ export function computeGroupStandings(input: GroupStandingsInput): GroupStanding
       playerId: item.playerId,
       position: rows.length + 1,
       eligible: false,
-      withdrawn: true,
+      withdrawn: members.find((m) => m.playerId === item.playerId)!.withdrawn,
+      absent: !!members.find((m) => m.playerId === item.playerId)!.absent,
       tieUnresolved: false,
       tieResolvedManually: false,
     });

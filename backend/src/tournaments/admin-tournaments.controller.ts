@@ -7,14 +7,18 @@ import {
   HttpStatus,
   Patch,
   Post,
+  Put,
   Query,
   UploadedFile,
 } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
-import { Roles } from '../auth/decorators/auth.decorators.js';
+import type { AuthUser } from '../auth/auth.types.js';
+import { CurrentUser, Roles } from '../auth/decorators/auth.decorators.js';
 import { IdParam } from '../common/pipes/id-param.js';
 import { Role } from '../generated/prisma/client.js';
 import { ImageUpload, requireImage } from '../storage/image-upload.decorator.js';
+import { CheckInService } from './check-in.service.js';
+import { CheckInPreviewQueryDto, CheckInShiftDto, SetCheckInDto } from './dto/check-in.dto.js';
 import { CreateShiftDto, DrawShiftDto, UpdateShiftDto } from './dto/shift.dto.js';
 import { AdminTournamentsQueryDto } from './dto/tournament.dto.js';
 import { ShiftsService } from './shifts.service.js';
@@ -28,6 +32,7 @@ export class AdminTournamentsController {
   constructor(
     private readonly tournaments: TournamentsService,
     private readonly shifts: ShiftsService,
+    private readonly checkIn: CheckInService,
   ) {}
 
   @Get()
@@ -93,6 +98,53 @@ export class AdminTournamentsController {
   })
   drawShift(@IdParam() id: number, @IdParam('shiftId') shiftId: number, @Body() dto: DrawShiftDto) {
     return this.shifts.draw(id, shiftId, dto);
+  }
+
+  // ─────────────── Check-in del día del torneo ───────────────
+
+  @Get(':id/check-in/close-preview')
+  @ApiOperation({ summary: 'Qué pasaría al cerrar el check-in: quiénes quedan ausentes y qué partidas pasan a W.O.' })
+  closeCheckInPreview(@IdParam() id: number, @Query() query: CheckInShiftDto) {
+    return this.checkIn.closePreview(id, query.shiftId);
+  }
+
+  @Post(':id/check-in/close')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({
+    summary: 'Cerrar el check-in de un turno (o del torneo sin turnos): los "sin confirmar" quedan ausentes',
+    description: 'Si ya estaban en un grupo, sus rivales ganan por W.O. automático ("No se presentó").',
+  })
+  closeCheckIn(@IdParam() id: number, @Body() dto: CheckInShiftDto, @CurrentUser() user: AuthUser) {
+    return this.checkIn.close(id, dto.shiftId, user.id);
+  }
+
+  @Post(':id/shifts/:shiftId/check-in/reopen')
+  @HttpCode(HttpStatus.OK)
+  @ApiOperation({ summary: 'Reabrir el check-in de un turno (los ausentes siguen ausentes)' })
+  reopenCheckIn(@IdParam() id: number, @IdParam('shiftId') shiftId: number, @CurrentUser() user: AuthUser) {
+    return this.checkIn.reopen(id, shiftId, user.id);
+  }
+
+  @Get(':id/check-in/:enrollmentId/preview')
+  @ApiOperation({ summary: 'Qué partidas cambian si el inscrito pasa a presente, ausente o sin confirmar' })
+  checkInPreview(@IdParam() id: number, @IdParam('enrollmentId') enrollmentId: number, @Query() query: CheckInPreviewQueryDto) {
+    return this.checkIn.preview(id, enrollmentId, query.status);
+  }
+
+  @Put(':id/check-in/:enrollmentId')
+  @ApiOperation({
+    summary: 'Check-in de un inscrito: PRESENTE, AUSENTE o PENDIENTE (deshacer)',
+    description:
+      'AUSENTE no entra al sorteo; si ya tenía grupo, sus rivales ganan por W.O. automático. Volver a PRESENTE deshace esos W.O. ' +
+      'si no cambian partidas jugadas. Quien ya jugó una partida no se puede marcar ausente (409 CHECK_IN_LOCKED).',
+  })
+  setCheckIn(
+    @IdParam() id: number,
+    @IdParam('enrollmentId') enrollmentId: number,
+    @Body() dto: SetCheckInDto,
+    @CurrentUser() user: AuthUser,
+  ) {
+    return this.checkIn.set(id, enrollmentId, dto.status, user.id);
   }
 
   // La portada es un dato del torneo: solo SUPER_ADMIN (como editar los datos), aunque el

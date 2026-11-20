@@ -14,6 +14,8 @@
  *    fase: "<n>º Grupo X" (sin puesto global).
  *  - Mientras no está decidido: EN_COMPETENCIA con la fase/ronda en la que sigue.
  *  - Retirado: kind RETIRADO (conserva el puesto si lo tiene, p. ej. perdió la semifinal por retiro).
+ *  - No se presentó (check-in AUSENTE): kind NO_SE_PRESENTO, esté o no en un grupo (si se marcó
+ *    ausente antes del sorteo no tiene grupo). Un retiro manda sobre la ausencia.
  */
 import { type StateInput, type StateMatch, type StatePhase, type TournamentState, isManuallyFinished } from './tournament-state.js';
 
@@ -25,6 +27,7 @@ export type PlacementKind =
   | 'ELIMINADO'
   | 'POSICION'
   | 'RETIRADO'
+  | 'NO_SE_PRESENTO'
   | 'EN_COMPETENCIA';
 
 export interface Placement {
@@ -64,6 +67,7 @@ export function computePlacements(input: StateInput, state: TournamentState): Ma
   const result = new Map<number, Placement>();
   const phases = [...input.phases].sort((a, b) => a.order - b.order);
   const withdrawn = new Set(input.enrollments.filter((e) => e.withdrawn).map((e) => e.playerId));
+  const absent = new Set(input.enrollments.filter((e) => e.absent && !e.withdrawn).map((e) => e.playerId));
 
   // Partidas del cuadro con los jugadores y resultados efectivos (automáticos incluidos)
   const ko = new Map<number, KoMatch[]>();
@@ -92,6 +96,10 @@ export function computePlacements(input: StateInput, state: TournamentState): Ma
 
   for (const { playerId } of input.enrollments) {
     const last = [...phases].reverse().find((p) => appearsIn(p, playerId));
+    if (absent.has(playerId) && phases.length) {
+      result.set(playerId, noShow(last ?? phases[0], playerId));
+      continue;
+    }
     if (!last) continue;
     const isWithdrawn = withdrawn.has(playerId);
     const placement =
@@ -130,6 +138,16 @@ export function computePlacements(input: StateInput, state: TournamentState): Ma
       position: null,
       withdrawn: false,
     };
+  }
+
+  function noShow(phase: StatePhase, playerId: number): Placement {
+    const p = base(phase);
+    const group = phase.groups.find((g) => g.playerIds.includes(playerId));
+    p.kind = 'NO_SE_PRESENTO';
+    p.label = 'No se presentó';
+    p.decided = true;
+    p.groupName = group && phase.groups.length > 1 ? group.name : null;
+    return p;
   }
 
   function knockoutPlacement(phase: StatePhase, matches: KoMatch[], playerId: number): Placement {

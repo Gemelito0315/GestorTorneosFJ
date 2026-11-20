@@ -1,0 +1,185 @@
+<a class="back" [routerLink]="['/admin/torneos', id(), 'inscripciones']"><app-icon name="chevron-left" [size]="16" /> Inscripciones</a>
+
+@if (t(); as t) {
+  <header class="head">
+    <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
+    <h1 class="page-title">Check-in</h1>
+    <p class="page-subtitle">{{ t.name }}</p>
+  </header>
+
+  @if (!canCheckIn()) {
+    <app-alert kind="info">
+      @if (t.status === 'BORRADOR') {
+        El check-in se abre cuando el torneo está programado o en curso.
+      } @else {
+        El torneo está {{ statusLabels[t.status].toLowerCase() }}: el check-in ya no se puede cambiar.
+      }
+    </app-alert>
+  }
+
+  @if (hasShifts()) {
+    <label class="form-field shift-pick">
+      <span class="form-label">Turno</span>
+      <select class="form-control" (change)="pickShift($event)">
+        @for (s of shifts(); track s.id) {
+          <option [value]="s.id" [selected]="s.id === shift()?.id">{{ shiftTitle(s.startsAt) }}{{ s.checkInClosedAt ? ' · cerrado' : '' }}</option>
+        }
+      </select>
+    </label>
+  }
+
+  <section class="summary card" aria-label="Resumen del check-in">
+    <p class="summary__count">
+      <strong class="numeric">{{ counts().present }}</strong><span class="numeric">/{{ counts().total }}</span> presentes
+    </p>
+    <div class="bar" role="progressbar" aria-label="Avance del check-in" aria-valuemin="0" aria-valuemax="100" [attr.aria-valuenow]="progress()">
+      <span class="bar__present" [style.width.%]="counts().total ? (counts().present / counts().total) * 100 : 0"></span>
+      <span class="bar__absent" [style.width.%]="counts().total ? (counts().absent / counts().total) * 100 : 0"></span>
+    </div>
+    <p class="summary__detail">
+      <span class="badge badge--danger">{{ counts().absent }} {{ counts().absent === 1 ? 'ausente' : 'ausentes' }}</span>
+      <span class="badge badge--neutral">{{ counts().pending }} sin confirmar</span>
+      @if (closed()) { <span class="badge badge--info"><app-icon name="lock" [size]="12" /> Check-in cerrado</span> }
+      @if (drawn()) { <span class="badge badge--success">Grupos sorteados</span> }
+    </p>
+    @if (canCheckIn()) {
+      <div class="summary__actions">
+        @if (counts().pending) {
+          <button type="button" class="btn btn--primary" [disabled]="closeBusy() || busyId() !== null" (click)="askClose()">
+            Marcar el resto como ausentes{{ hasShifts() ? ' y cerrar' : '' }}
+          </button>
+        } @else if (hasShifts() && !closed()) {
+          <button type="button" class="btn btn--primary" [disabled]="closeBusy()" (click)="askClose()">Cerrar check-in</button>
+        }
+        @if (closed()) {
+          <button type="button" class="btn btn--ghost" [disabled]="closeBusy()" (click)="reopen()">Reabrir check-in</button>
+        }
+      </div>
+    }
+  </section>
+
+  @if (hasShifts() && shift(); as s) {
+    @if (closed() && !drawn() && t.allowedActions.drawShift) {
+      <div class="draw">
+        <h2>Siguiente paso: sortear los grupos</h2>
+        <app-shift-draw-panel [tournament]="t" [shiftId]="s.id" (changed)="resource.reload()" />
+      </div>
+    }
+  }
+
+  <div class="toolbar">
+    <label class="search">
+      <span class="visually-hidden">Buscar inscrito</span>
+      <app-icon name="search" [size]="18" />
+      <input class="form-control" type="search" placeholder="Buscar por nombre o ciudad…" [value]="search()" (input)="search.set($any($event.target).value)" />
+    </label>
+    <div class="segmented" role="group" aria-label="Filtrar por estado del check-in">
+      @for (f of filters; track f.value) {
+        <button type="button" class="segmented__btn" [class.is-active]="filter() === f.value" [attr.aria-pressed]="filter() === f.value" (click)="filter.set(f.value)">
+          {{ f.label }}
+        </button>
+      }
+    </div>
+  </div>
+
+  <ul class="roster" aria-label="Inscritos">
+    @for (e of visible(); track e.id) {
+      <li class="row solid" [class.is-busy]="busyId() === e.id" [attr.data-status]="e.withdrawnAt ? 'RETIRADO' : e.checkInStatus">
+        <app-player-avatar [name]="e.player.name" [photoUrl]="e.player.photoUrl" [size]="40" [decorative]="true" />
+        <span class="row__info">
+          <strong>{{ e.player.name }}</strong>
+          <span class="text-muted">
+            {{ e.player.city }} ·
+            @if (e.withdrawnAt) { Retirado } @else { <span class="row__status">{{ labels[e.checkInStatus] }}</span> }
+          </span>
+        </span>
+        @if (!e.withdrawnAt && canCheckIn()) {
+          <span class="row__actions">
+            <button type="button" class="btn btn--sm" [class]="e.checkInStatus === 'PRESENTE' ? 'btn btn--sm btn--success' : 'btn btn--sm btn--secondary'"
+                    [attr.aria-pressed]="e.checkInStatus === 'PRESENTE'" [disabled]="busyId() !== null"
+                    [attr.aria-label]="'Presente: ' + e.player.name" (click)="mark(e, 'PRESENTE')">
+              <app-icon name="check" [size]="14" /> Presente
+            </button>
+            <button type="button" class="btn btn--sm" [class]="e.checkInStatus === 'AUSENTE' ? 'btn btn--sm btn--danger' : 'btn btn--sm btn--secondary'"
+                    [attr.aria-pressed]="e.checkInStatus === 'AUSENTE'" [disabled]="busyId() !== null"
+                    [attr.aria-label]="'Ausente: ' + e.player.name" (click)="mark(e, 'AUSENTE')">
+              Ausente
+            </button>
+            @if (e.checkInStatus !== 'PENDIENTE') {
+              <button type="button" class="btn btn--sm btn--ghost btn--icon" [disabled]="busyId() !== null"
+                      [attr.aria-label]="'Deshacer: ' + e.player.name + ' queda sin confirmar'" title="Deshacer (sin confirmar)"
+                      (click)="mark(e, 'PENDIENTE')">
+                <app-icon name="close" [size]="16" />
+              </button>
+            }
+          </span>
+        }
+      </li>
+    } @empty {
+      <li class="empty text-muted">{{ roster().length ? 'Nadie con ese filtro.' : 'No hay inscritos en este turno.' }}</li>
+    }
+  </ul>
+
+  @if (hasShifts() && shift(); as s) {
+    @if (!(closed() && !drawn()) && t.allowedActions.drawShift && t.hasFixture) {
+      <div class="draw draw--end">
+        <h2>Sorteo del turno</h2>
+        <app-shift-draw-panel [tournament]="t" [shiftId]="s.id" (changed)="resource.reload()" />
+      </div>
+    }
+  }
+
+  <app-modal [open]="!!confirming()" (closed)="confirming.set(null)"
+             [title]="confirming()?.status === 'AUSENTE' ? '¿Marcar ausente a ' + confirming()?.enrollment?.player?.name + '?' : '¿' + confirming()?.enrollment?.player?.name + ' llegó?'">
+    @if (confirming()?.preview; as p) {
+      @if (p.walkovers.length) {
+        <p>{{ p.walkovers.length === 1 ? 'Esta partida pasa' : 'Estas ' + p.walkovers.length + ' partidas pasan' }} a W.O. a favor de los rivales:</p>
+        <ul class="changes">@for (w of p.walkovers; track w.matchId) { <li><strong>{{ w.label }}</strong> · {{ w.description }}</li> }</ul>
+      }
+      @if (p.restored.length) {
+        <p>{{ p.restored.length === 1 ? 'Esta partida vuelve' : 'Estas ' + p.restored.length + ' partidas vuelven' }} a quedar por jugar:</p>
+        <ul class="changes">@for (r of p.restored; track r.matchId) { <li><strong>{{ r.label }}</strong></li> }</ul>
+      }
+    } @else {
+      <p class="text-muted" role="status">Calculando qué partidas cambian…</p>
+    }
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="confirming.set(null)">Cancelar</button>
+      <button type="button" class="btn" [class]="confirming()?.status === 'AUSENTE' ? 'btn btn--danger' : 'btn btn--primary'"
+              [disabled]="!confirming()?.preview" (click)="confirm()">
+        {{ confirming()?.status === 'AUSENTE' ? 'Marcar ausente' : confirming()?.status === 'PRESENTE' ? 'Marcar presente' : 'Dejar sin confirmar' }}
+      </button>
+    </div>
+  </app-modal>
+
+  <app-modal [open]="closing()" (closed)="closing.set(false)" [title]="hasShifts() ? '¿Cerrar el check-in del turno?' : '¿Marcar el resto como ausentes?'">
+    @if (closePreview(); as p) {
+      @if (p.players.length) {
+        <p>{{ p.players.length === 1 ? 'Queda ausente' : 'Quedan ausentes estos ' + p.players.length }}:</p>
+        <ul class="changes">@for (x of p.players; track x.enrollmentId) { <li>{{ x.name }}</li> }</ul>
+      } @else {
+        <p>Todos confirmaron: nadie queda ausente.</p>
+      }
+      @if (p.walkovers.length) {
+        <app-alert kind="warning">
+          {{ p.walkovers.length === 1 ? 'Una partida ya sorteada pasa' : p.walkovers.length + ' partidas ya sorteadas pasan' }} a W.O. a favor de los rivales.
+        </app-alert>
+        <ul class="changes">@for (w of p.walkovers; track w.matchId) { <li><strong>{{ w.label }}</strong> · {{ w.description }}</li> }</ul>
+      } @else if (p.players.length) {
+        <p class="text-muted">No entran al sorteo. Si alguno llega después, márcalo presente.</p>
+      }
+    } @else {
+      <p class="text-muted" role="status">Calculando…</p>
+    }
+    <div modal-actions>
+      <button type="button" class="btn btn--ghost" (click)="closing.set(false)">Cancelar</button>
+      <button type="button" class="btn btn--primary" [disabled]="!closePreview() || closeBusy()" (click)="close()">
+        {{ hasShifts() ? 'Cerrar check-in' : 'Marcar ausentes' }}
+      </button>
+    </div>
+  </app-modal>
+} @else if (loadError(); as err) {
+  <app-alert kind="error">{{ err.message }}</app-alert>
+} @else {
+  <p class="text-muted" role="status">Cargando torneo…</p>
+}

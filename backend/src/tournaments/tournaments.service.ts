@@ -70,11 +70,12 @@ import {
   autoBracketInfo,
   dateOnly,
   formatSummary,
+  MANUALLY_PLAYED,
+  outPlayerIds,
   toPublicPlayer,
   toTournamentDetail,
 } from './tournament-views.js';
 
-const PLAYED: MatchStatus[] = [MatchStatus.EN_JUEGO, MatchStatus.FINALIZADA];
 const PUBLIC_STATUSES: TournamentStatus[] = ['PROGRAMADO', 'EN_CURSO', 'FINALIZADO'];
 
 const toDate = (value: string) => new Date(`${value.slice(0, 10)}T00:00:00.000Z`);
@@ -129,7 +130,7 @@ export class TournamentsService {
         where: { tournamentId: id },
         select: {
           id: true, seed: true, targetPoints: true, category: true, createdAt: true, withdrawnAt: true, withdrawReason: true,
-          shiftId: true, player: { select: PUBLIC_PLAYER_SELECT },
+          shiftId: true, checkInStatus: true, checkedInAt: true, player: { select: PUBLIC_PLAYER_SELECT },
         },
       }),
       this.matchCounts(id),
@@ -141,7 +142,7 @@ export class TournamentsService {
         ...ph,
         groups: ph.groups.map((g) => ({ playerIds: g.players.map((gp) => gp.tournamentPlayer.player.id) })),
       })),
-      new Set(t.players.filter((p) => p.withdrawnAt !== null).map((p) => p.playerId)),
+      outPlayerIds(t.players),
     );
     const shifts = shiftStatus(t.shifts, t.players);
     const handicap = (t.config as unknown as TournamentConfig).rules.handicap;
@@ -165,6 +166,8 @@ export class TournamentsService {
           withdrawnAt: e.withdrawnAt,
           withdrawReason: e.withdrawReason,
           shiftId: e.shiftId,
+          checkInStatus: e.checkInStatus,
+          checkedInAt: e.checkedInAt,
           player: toPublicPlayer(this.storage, e.player),
         }))
         .sort((a, b) => (a.seed ?? 999) - (b.seed ?? 999) || a.player.name.localeCompare(b.player.name, 'es')),
@@ -371,8 +374,8 @@ export class TournamentsService {
           where: { phase: { tournamentId: id } },
           select: { phaseId: true, status: true, isAutomatic: true },
         });
-        const withdrawn = await tx.tournamentPlayer.findMany({
-          where: { tournamentId: id, withdrawnAt: { not: null } },
+        const out = await tx.tournamentPlayer.findMany({
+          where: { tournamentId: id, OR: [{ withdrawnAt: { not: null } }, { checkInStatus: 'AUSENTE' }] },
           select: { playerId: true },
         });
         const shaped: AutoBracketPhase[] = phases.map((ph) => ({
@@ -382,7 +385,7 @@ export class TournamentsService {
             .map((g) => ({ playerIds: g.players.map((gp) => gp.tournamentPlayer.playerId) })),
           matches: matches.filter((m) => m.phaseId === ph.id),
         }));
-        const info = autoBracketInfo(config, shaped, new Set(withdrawn.map((w) => w.playerId)));
+        const info = autoBracketInfo(config, shaped, new Set(out.map((w) => w.playerId)));
         if (!info) {
           throw new BadRequestException({
             code: ErrorCode.INVALID_CONFIG,
@@ -542,7 +545,7 @@ export class TournamentsService {
       await lockTournament(tx, id);
       const t = await tx.tournament.findUnique({ where: { id }, select: { status: true, config: true } });
       if (!t) throw this.notFound(id);
-      const played = await tx.match.count({ where: { phase: { tournamentId: id }, status: { in: PLAYED } } });
+      const played = await tx.match.count({ where: { phase: { tournamentId: id }, ...MANUALLY_PLAYED } });
       this.assertPolicy('editCategoryDistances', t.status, played);
       if (!(t.config as unknown as TournamentConfig).rules.handicap) throw this.handicapDisabled();
       await tx.tournament.update({ where: { id }, data: { categoryDistances: table as unknown as Prisma.InputJsonValue } });
@@ -611,7 +614,10 @@ export class TournamentsService {
   private async assertShiftsDrawn(tx: Prisma.TransactionClient, tournamentId: number) {
     const shifts = await tx.tournamentShift.findMany({ where: { tournamentId }, select: { id: true, groupsDrawnAt: true } });
     if (!shifts.length) return;
-    const players = await tx.tournamentPlayer.findMany({ where: { tournamentId }, select: { shiftId: true, withdrawnAt: true } });
+    const players = await tx.tournamentPlayer.findMany({
+      where: { tournamentId },
+      select: { shiftId: true, withdrawnAt: true, checkInStatus: true },
+    });
     const status = shiftStatus(shifts, players);
     if (status.pendingShifts || status.unassigned) {
       const parts = [
@@ -816,7 +822,7 @@ export class TournamentsService {
   private async matchCounts(tournamentId: number) {
     const [total, played, finished] = await this.prisma.$transaction([
       this.prisma.match.count({ where: { phase: { tournamentId } } }),
-      this.prisma.match.count({ where: { phase: { tournamentId }, status: { in: PLAYED } } }),
+      this.prisma.match.count({ where: { phase: { tournamentId }, ...MANUALLY_PLAYED } }),
       this.prisma.match.count({ where: { phase: { tournamentId }, status: MatchStatus.FINALIZADA } }),
     ]);
     return { totalMatches: total, playedMatches: played, pendingMatches: total - finished };
@@ -903,13 +909,15 @@ export class TournamentsService {
     }
   }
 
-  /** Jugadores con alguna partida EN_JUEGO o FINALIZADA en el torneo (o solo `playerId`, si se pasa). */
+  /**
+   * Jugadores con alguna partida EN_JUEGO o terminada a mano en el torneo (o solo `playerId`, si se pasa).
+   * Un W.O. automático (p. ej. el rival no se presentó) no cuenta: ese jugador todavía no jugó.
+   */
   private async playersWhoPlayed(db: Prisma.TransactionClient, tournamentId: number, playerId?: number) {
     const rows = await db.match.findMany({
       where: {
         phase: { tournamentId },
-        status: { in: PLAYED },
-        ...(playerId ? { OR: [{ playerAId: playerId }, { playerBId: playerId }] } : {}),
+        AND: [MANUALLY_PLAYED, ...(playerId ? [{ OR: [{ playerAId: playerId }, { playerBId: playerId }] }] : [])],
       },
       select: { playerAId: true, playerBId: true },
     });

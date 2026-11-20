@@ -71,6 +71,8 @@ import { ObservationTag } from './observation-tag';
                     <a [routerLink]="['/jugadores', r.player.id]">{{ r.player.name }}</a>
                     @if (r.withdrawn) {
                       <span class="badge badge--neutral tag">Retirado</span>
+                    } @else if (r.absent && !r.observation) {
+                      <span class="badge badge--danger tag">No se presentó</span>
                     } @else if (r.seed !== null) {
                       <span class="badge badge--info tag" title="Clasificado nº {{ r.seed }} (siembra del cuadro)">#{{ r.seed }}</span>
                     }

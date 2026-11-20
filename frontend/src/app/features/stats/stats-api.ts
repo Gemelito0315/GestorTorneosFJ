@@ -51,6 +51,7 @@ export type PlacementKind =
   | 'ELIMINADO'
   | 'POSICION'
   | 'RETIRADO'
+  | 'NO_SE_PRESENTO'
   | 'EN_COMPETENCIA';
 
 export interface Placement {
@@ -179,6 +180,7 @@ export const PLACEMENT_BADGE: Record<PlacementKind, string> = {
   ELIMINADO: 'badge--neutral',
   POSICION: 'badge--neutral',
   RETIRADO: 'badge--danger',
+  NO_SE_PRESENTO: 'badge--danger',
   EN_COMPETENCIA: 'badge--success',
 };
 

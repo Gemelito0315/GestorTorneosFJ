@@ -9,6 +9,7 @@ import { ROLES_KEY } from '../auth/decorators/auth.decorators.js';
 import { roleSatisfies } from '../auth/guards/roles.guard.js';
 import { Role } from '../generated/prisma/client.js';
 import { MePlayerController } from '../players/me-player.controller.js';
+import { AdminTournamentsController } from './admin-tournaments.controller.js';
 import { TournamentsController } from './tournaments.controller.js';
 
 type Handler = (...args: unknown[]) => unknown;
@@ -25,6 +26,16 @@ describe('inscripciones: solo ADMIN o SUPER_ADMIN', () => {
     expect(roles!.some((r) => roleSatisfies(Role.PLAYER, r))).toBe(false);
     expect(roles!.some((r) => roleSatisfies(Role.SUPER_ADMIN, r))).toBe(true);
   });
+
+  it.each(['setCheckIn', 'checkInPreview', 'closeCheckIn', 'closeCheckInPreview', 'reopenCheckIn'])(
+    'check-in: %s exige ADMIN (un PLAYER no pasa)',
+    (name) => {
+      const admin = AdminTournamentsController.prototype as unknown as Record<string, Handler>;
+      const roles = rolesOf(AdminTournamentsController, admin[name]);
+      expect(roles).toEqual([Role.ADMIN]);
+      expect(roles!.some((r) => roleSatisfies(Role.PLAYER, r))).toBe(false);
+    },
+  );
 
   it('la tabla de distancias del hándicap es solo del SUPER_ADMIN', () => {
     expect(rolesOf(TournamentsController, proto.setCategoryDistances)).toEqual([Role.SUPER_ADMIN]);

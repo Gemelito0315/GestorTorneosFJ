@@ -22,7 +22,8 @@ export type TournamentAction =
   | 'enterResults' // en juego, cargar/corregir/anular resultados, W.O., desempates manuales
   | 'retirePlayers' // retiro de un jugador con el torneo en curso
   | 'editCategoryDistances' // hándicap: tabla de distancias por categoría (SUPER_ADMIN), hasta la primera partida jugada
-  | 'changeCategory'; // hándicap: categoría de un inscrito (el servicio revisa que ese jugador no haya jugado)
+  | 'changeCategory' // hándicap: categoría de un inscrito (el servicio revisa que ese jugador no haya jugado)
+  | 'checkIn'; // check-in del día: presente / ausente, cerrar y reabrir (el servicio revisa que el jugador no haya jugado)
 
 const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   editInfo: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
@@ -41,6 +42,7 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   retirePlayers: ['EN_CURSO'],
   editCategoryDistances: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
   changeCategory: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
+  checkIn: ['PROGRAMADO', 'EN_CURSO'],
 };
 
 /** Acciones que además exigen que no se haya jugado ninguna partida. */
@@ -85,6 +87,7 @@ const ACTION_LABEL: Record<TournamentAction, string> = {
   retirePlayers: 'retirar jugadores',
   editCategoryDistances: 'cambiar la tabla de distancias',
   changeCategory: 'cambiar la categoría de un inscrito',
+  checkIn: 'hacer el check-in',
 };
 
 export class PolicyViolation extends Error {

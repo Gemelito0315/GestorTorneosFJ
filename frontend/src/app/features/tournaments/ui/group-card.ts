@@ -69,10 +69,12 @@ import { ObservationTag } from './observation-tag';
                     <app-player-avatar [name]="r.player.name" [photoUrl]="r.player.photoUrl" [size]="24" [decorative]="true" />
                     <span class="group__name">
                       <a [routerLink]="['/jugadores', r.player.id]">{{ r.player.name }}</a>
-                      @if (r.withdrawn || r.qualification === 'MEJOR_POSICION' || r.observation) {
+                      @if (r.withdrawn || r.absent || r.qualification === 'MEJOR_POSICION' || r.observation) {
                         <span class="group__tags">
                           @if (r.withdrawn) {
                             <span class="badge badge--neutral tag">Retirado</span>
+                          } @else if (r.absent && !r.observation) {
+                            <span class="badge badge--danger tag">No se presentó</span>
                           } @else if (r.qualification === 'MEJOR_POSICION') {
                             <span class="badge badge--success tag" title="Clasifica entre los mejores de su posición">Mejor {{ r.position }}º</span>
                           }

@@ -146,6 +146,11 @@ export const routes: Routes = [
               import('./features/admin/tournaments/enrollments-page').then((m) => m.EnrollmentsPage),
           },
           {
+            path: 'torneos/:id/check-in',
+            title: title('Check-in'),
+            loadComponent: () => import('./features/admin/tournaments/check-in-page').then((m) => m.CheckInPage),
+          },
+          {
             path: 'partidas',
             title: title('Partidas y resultados'),
             data: { mode: 'matches' },

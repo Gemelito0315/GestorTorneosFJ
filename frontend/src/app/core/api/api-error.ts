@@ -39,6 +39,7 @@ const FRIENDLY_MESSAGES: Record<string, string> = {
   HANDICAP_DISABLED: 'Este torneo no usa hándicap.',
   CATEGORY_REQUIRED: 'Este torneo usa hándicap: elige la categoría del jugador.',
   CATEGORY_LOCKED: 'Ese jugador ya jugó en este torneo: su categoría ya no se puede cambiar.',
+  // CHECK_IN_LOCKED (ya jugó: no se marca ausente) y ALREADY_WITHDRAWN: el backend nombra al jugador y qué hacer
   INVALID_CONFIG: 'El formato del torneo tiene errores. Revisa los detalles.',
 };
 

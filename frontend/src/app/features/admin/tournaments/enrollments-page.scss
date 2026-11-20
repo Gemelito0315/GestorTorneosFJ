@@ -1,6 +1,7 @@
 @use 'tokens';
 
 .head { margin-bottom: var(--space-4); .page-title { margin-top: var(--space-2); } }
+.head__actions { display: flex; flex-wrap: wrap; gap: var(--space-2); }
 h2 { font-size: var(--fs-xl); }
 .enrolled__head {
   display: flex;

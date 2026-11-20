@@ -34,7 +34,7 @@ export async function loadStateRow(tx: Tx, tournamentId: number) {
   const players = await tx.tournamentPlayer.findMany({
     where: { tournamentId },
     select: {
-      id: true, playerId: true, seed: true, targetPoints: true, withdrawnAt: true, placement: true, placementRank: true,
+      id: true, playerId: true, seed: true, targetPoints: true, withdrawnAt: true, checkInStatus: true, placement: true, placementRank: true,
       player: { select: { name: true } },
     },
   });
@@ -69,6 +69,8 @@ export interface StateRow {
     playerId: number;
     seed: number | null;
     withdrawnAt: Date | null;
+    /** Check-in: AUSENTE = no se presentó (W.O. automáticos a sus rivales). */
+    checkInStatus: 'PENDIENTE' | 'PRESENTE' | 'AUSENTE';
     player: { name: string };
     /** Solo en loadStateRow (para escribir la posición final solo si cambió). */
     placement?: Prisma.JsonValue;
@@ -95,6 +97,7 @@ export function toStateInput(row: StateRow): StateInput {
       seed: p.seed,
       withdrawn: p.withdrawnAt !== null,
       withdrawnAt: p.withdrawnAt,
+      absent: p.checkInStatus === 'AUSENTE',
     })),
     phases: row.phases.map((ph) => ({
       id: ph.id,

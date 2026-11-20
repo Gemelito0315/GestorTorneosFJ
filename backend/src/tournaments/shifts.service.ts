@@ -161,7 +161,8 @@ export class ShiftsService {
         }
 
         const enrollments = await tx.tournamentPlayer.findMany({
-          where: { tournamentId: id, shiftId, withdrawnAt: null },
+          // Los ausentes no entran al sorteo; los "sin confirmar" sí (si no llegan, se marcan ausentes y queda el W.O.)
+          where: { tournamentId: id, shiftId, withdrawnAt: null, checkInStatus: { not: 'AUSENTE' } },
           select: { id: true, playerId: true, seed: true, player: { select: { name: true } } },
         });
         const entrants: EnrolledEntrant[] = enrollments.map((e) => ({

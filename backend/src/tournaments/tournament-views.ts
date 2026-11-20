@@ -23,6 +23,15 @@ import {
   checkTransition,
 } from './engine/tournament-policy.js';
 
+/**
+ * Partida "jugada": EN_JUEGO o terminada A MANO. Los resultados automáticos (W.O. por ausencia, retiro o
+ * lugar vacante) no cuentan: los recalcula el sync y no deben bloquear volver a borrador, regenerar el
+ * fixture, la tabla de distancias ni la categoría del rival de un ausente.
+ */
+export const MANUALLY_PLAYED = {
+  OR: [{ status: 'EN_JUEGO' }, { status: 'FINALIZADA', isAutomatic: false }],
+} as const satisfies Prisma.MatchWhereInput;
+
 /** Grupos por número global (Grupo 2 antes que Grupo 10) y, sin turnos, por nombre (Grupo A, B…). */
 export const GROUP_ORDER = [{ number: { sort: 'asc', nulls: 'last' } }, { name: 'asc' }] as const satisfies Prisma.GroupOrderByWithRelationInput[];
 
@@ -37,6 +46,7 @@ export const TOURNAMENT_DETAIL_INCLUDE = {
       withdrawnAt: true,
       withdrawReason: true,
       shiftId: true,
+      checkInStatus: true,
       player: { select: { name: true } },
     },
   },
@@ -94,6 +104,8 @@ export interface MatchSideView {
   advantage: number;
   /** El jugador se retiró del torneo. */
   withdrawn: boolean;
+  /** El jugador no se presentó (check-in AUSENTE). */
+  absent: boolean;
   /** Posición de siembra/clasificación (1=mejor clasificado, 32=peor). Solo en fases eliminatorias. */
   rank: number | null;
 }
@@ -144,7 +156,7 @@ export interface StandingView extends StandingRow {
   /** Clasifica directo o como "mejor tercero" (provisional mientras no termina el grupo/fase). */
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
   qualificationConfirmed: boolean;
-  /** Columna OBSERVACIÓN: "Directo a ronda de 64", "Ronda de ajuste", "Eliminado" (null = aún no se sabe). */
+  /** Columna OBSERVACIÓN: "Directo a ronda de 64", "Ronda de ajuste", "Eliminado", "No se presentó" (null = aún no se sabe). */
   observation: string | null;
 }
 
@@ -170,6 +182,7 @@ export interface OverallStandingView {
   bestMatchAverage: number;
   eligible: boolean;
   withdrawn: boolean;
+  absent: boolean;
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
   qualificationConfirmed: boolean;
   observation: string | null;
@@ -210,6 +223,7 @@ export interface AutoBracketInfo {
 export function autoBracketInfo(
   config: TournamentConfig,
   phases: readonly AutoBracketPhase[],
+  /** Retirados y ausentes (outPlayerIds). */
   withdrawn: ReadonlySet<number>,
 ): AutoBracketInfo | null {
   const phaseIndex = config.phases.findIndex((p) => p.type === 'ELIMINACION' && p.entrants === AUTO_ENTRANTS);
@@ -263,6 +277,7 @@ interface MatchContext {
   settings: PhaseSettings;
   ownTarget: Map<number, number | null>;
   withdrawn: Set<number>;
+  absent: Set<number>;
   includePrivate: boolean;
 }
 
@@ -285,6 +300,7 @@ function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): M
       target: player ? (s === 'A' ? mc.targetA : mc.targetB) : null,
       advantage: known ? adv[s] : 0,
       withdrawn: player ? ctx.withdrawn.has(player.id) : false,
+      absent: player ? ctx.absent.has(player.id) : false,
       rank: slot?.sourceType === 'QUALIFIER' ? (slot.rank ?? null) : null,
     };
   };
@@ -353,6 +369,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
   const st = state ?? computeTournamentState(toStateInput(t));
   const ownTarget = new Map(t.players.map((p) => [p.playerId, p.targetPoints]));
   const withdrawn = new Set(t.players.filter((p) => p.withdrawnAt !== null).map((p) => p.playerId));
+  const absent = new Set(t.players.filter((p) => p.withdrawnAt === null && p.checkInStatus === 'AUSENTE').map((p) => p.playerId));
   const playerViews = new Map<number, PublicPlayerView>();
   for (const phase of t.phases) {
     for (const g of phase.groups) {
@@ -385,7 +402,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
     shifts: shiftViews(t),
     phases: t.phases.map((phase) => {
       const settings = phase.settings as unknown as PhaseSettings;
-      const ctx: MatchContext = { settings, ownTarget, withdrawn, includePrivate: !!opts.includePrivate };
+      const ctx: MatchContext = { settings, ownTarget, withdrawn, absent, includePrivate: !!opts.includePrivate };
       const matches = phase.matches.map((m) => toMatchView(storage, m, ctx));
       const qualification = st.qualification.get(phase.id);
       // OBSERVACIÓN: solo si la fase siguiente es un cuadro por ranking que toma clasificados de esta
@@ -393,7 +410,11 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
       const bracket = phase.type === 'GRUPOS' && nextSettings?.bracket?.pairing === 'RANKED' ? nextSettings.bracket : null;
       const adj = bracket && bracket.entrants >= 2 ? adjustmentRound(bracket.entrants) : null;
       const observation = (playerId: number, groupId: number) =>
-        qualification && adj ? observationFor(playerId, qualification, adj, { groupPhaseComplete: qualification.complete, groupId }) : null;
+        absent.has(playerId)
+          ? 'No se presentó'
+          : qualification && adj
+            ? observationFor(playerId, qualification, adj, { groupPhaseComplete: qualification.complete, groupId })
+            : null;
       const leagueQualifiers = phase.type === 'TODOS_CONTRA_TODOS' ? (settings.qualification?.qualifiers ?? 0) : 0;
       const overallStandings: OverallStandingView[] =
         phase.type === 'GRUPOS'
@@ -406,6 +427,7 @@ export function toTournamentDetail(storage: StorageService, t: TournamentDetailR
                 name: gp.tournamentPlayer.player.name ?? `Jugador ${gp.tournamentPlayer.player.id}`,
                 seed: gp.tournamentPlayer.seed,
                 withdrawn: withdrawn.has(gp.tournamentPlayer.player.id),
+                absent: absent.has(gp.tournamentPlayer.player.id),
                 withdrewBeforeNextPhase: false,
               })),
               standings: st.groups.get(g.id) ?? { rows: [], complete: false, ties: [] },
@@ -516,6 +538,10 @@ export interface ShiftView {
   groupsDrawnAt: Date | null;
   /** Inscritos del turno sin retirar. */
   playerCount: number;
+  /** Check-in de los inscritos sin retirar (los ausentes no entran al sorteo). */
+  checkIn: CheckInCounts;
+  /** Cuándo se cerró el check-in (null = abierto). */
+  checkInClosedAt: Date | null;
   groupCount: number;
   /** Números de grupo del turno (primero y último), null si no está sorteado. */
   groupRange: { first: number; last: number } | null;
@@ -553,12 +579,35 @@ export function shiftViews(t: ShiftSource): ShiftView[] {
       tableCount,
       groupsDrawnAt: s.groupsDrawnAt,
       playerCount: t.players.filter((p) => p.shiftId === s.id && p.withdrawnAt === null).length,
+      checkIn: checkInCounts(t.players.filter((p) => p.shiftId === s.id)),
+      checkInClosedAt: s.checkInClosedAt,
       groupCount: own.length,
       groupRange: own.length ? { first: Math.min(...own), last: Math.max(...own) } : null,
       tableWarning: tableWarning(own.length, tableCount),
       started: groups.some((g) => g.shiftId === s.id && startedGroups.has(g.id)),
     };
   });
+}
+
+export interface CheckInCounts {
+  present: number;
+  absent: number;
+  pending: number;
+}
+
+/** Presentes / ausentes / sin confirmar entre los inscritos sin retirar. */
+export function checkInCounts(players: readonly { withdrawnAt: Date | null; checkInStatus: string }[]): CheckInCounts {
+  const active = players.filter((p) => p.withdrawnAt === null);
+  return {
+    present: active.filter((p) => p.checkInStatus === 'PRESENTE').length,
+    absent: active.filter((p) => p.checkInStatus === 'AUSENTE').length,
+    pending: active.filter((p) => p.checkInStatus === 'PENDIENTE').length,
+  };
+}
+
+/** Jugadores que no pueden jugar: retirados o ausentes (no cuentan como clasificables). */
+export function outPlayerIds(players: readonly { playerId: number; withdrawnAt: Date | null; checkInStatus: string }[]): Set<number> {
+  return new Set(players.filter((p) => p.withdrawnAt !== null || p.checkInStatus === 'AUSENTE').map((p) => p.playerId));
 }
 
 /** Turnos del torneo: cuántos hay, cuántos con inscritos faltan por sortear y cuántos inscritos no tienen turno. */
@@ -570,9 +619,10 @@ export interface ShiftStatus {
 
 export function shiftStatus(
   shifts: readonly { id: number; groupsDrawnAt: Date | null }[],
-  players: readonly { shiftId: number | null; withdrawnAt: Date | null }[],
+  players: readonly { shiftId: number | null; withdrawnAt: Date | null; checkInStatus: string }[],
 ): ShiftStatus {
-  const active = players.filter((p) => p.withdrawnAt === null);
+  // Los ausentes no se sortean: un turno con todos ausentes no queda "pendiente"
+  const active = players.filter((p) => p.withdrawnAt === null && p.checkInStatus !== 'AUSENTE');
   return {
     count: shifts.length,
     pendingShifts: shifts.filter((s) => s.groupsDrawnAt === null && active.some((p) => p.shiftId === s.id)).length,
@@ -596,7 +646,7 @@ export function allowedActions(
   const actions: TournamentAction[] = [
     'editInfo', 'editConfig', 'enroll', 'enrollInShift', 'generateFixture', 'discardFixture', 'generateBracket',
     'moveGroupPlayers', 'delete', 'scheduleMatches', 'enterResults', 'retirePlayers', 'manageShifts', 'drawShift',
-    'editCategoryDistances', 'changeCategory',
+    'editCategoryDistances', 'changeCategory', 'checkIn',
   ];
   const result = Object.fromEntries(
     actions.map((a) => [

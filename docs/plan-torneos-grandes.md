@@ -15,7 +15,7 @@
 | 4 | Turnos | ✅ Completa (en `main`) |
 | A | Arreglos rápidos (§11) | ✅ Completa (en `main`) |
 | B | Categorías y hándicap (§12) | ✅ Completa (en `main`) |
-| C | Inscripciones flexibles: check-in, llegadas tarde y pagos (§13, reemplaza la antigua parte 5) | Pendiente |
+| C | Inscripciones flexibles: check-in, llegadas tarde y pagos (§13, reemplaza la antigua parte 5) | En curso: C1 hecha (commit sin push), faltan C2 y C3 |
 | D | Navegación de gestión (§14) | Pendiente (primero propuesta) |
 | E | Diseño: inicio y celular (§15) | Pendiente (primero propuesta) |
 | 6 | Datos de prueba del Nacional (opcional) | Pendiente |
@@ -411,6 +411,30 @@ Tests para cada punto.
   - al hacer check-in, avisar si el jugador tiene el pago pendiente;
   - los pagos son **privados**: solo ADMIN y SUPER_ADMIN los ven, nunca en lo público ni en el perfil del jugador;
   - montos en pesos colombianos con formato **$50.000**.
+
+### Decisiones del bloque C (aprobadas por el dueño el 2026-11-20)
+
+1. **Check-in también sin turnos:** Presente / Ausente con W.O. automático y reemplazo de ausentes; sin sorteo ni
+   cambio de turno.
+2. **Sortear antes de cerrar el check-in:** entran los presentes y los "sin confirmar" (con aviso "hay N sin
+   confirmar"); los ausentes nunca. Si después un "sin confirmar" no llega, se marca ausente y queda el W.O.
+3. **Ausente que llega después del sorteo:** se puede volver a marcar Presente (con confirmación) y recupera sus
+   partidas que todavía no se jugaron (los W.O. automáticos vuelven a quedar pendientes).
+4. **Agregar como extra a un grupo:** solo hasta el tamaño de grupo del formato; si el grupo está lleno, hay que
+   reemplazar a un ausente.
+5. **Mover a otro horario con rivales PRESENTES en el grupo de origen (cambiada por el dueño):** sus partidas
+   pendientes contra ellos **no se borran**: pasan a **W.O. automático a favor de esos rivales** (para que no queden en
+   desventaja de puntos frente a otros grupos, porque la clasificación compara puntos totales).
+   - Esos W.O. **no** cuentan como derrotas ni partidas jugadas en el historial ni en las estadísticas del jugador
+     movido (él no faltó, lo movieron).
+   - En la tabla de su grupo de origen aparece como **"Movido a [horario]"** y no clasifica desde ese grupo.
+   - La vista previa lo dice claro: "Estas N partidas pasan a W.O. a favor de los rivales".
+6. **Pagos:** método por defecto Efectivo; un abono deja la inscripción "Pendiente" mostrando "Debe $X"; las
+   devoluciones quedan fuera de este bloque; el pago pendiente en el check-in solo avisa, no bloquea.
+7. **Vista pública:** el ausente aparece con "No se presentó"; si lo reemplazaron, sale del grupo.
+
+**Partes:** C1 check-in y W.O. por ausencia (con la migración completa del bloque, pagos y movimientos incluidos) →
+C2 llegadas tarde y movimientos → C3 pagos. Un commit por parte.
 
 ## 14. Bloque D – Navegación de gestión
 

@@ -5,9 +5,14 @@
     <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
     <h1 class="page-title">{{ t.name }}</h1>
     <p class="page-subtitle">{{ dateRange(t.startDate, t.endDate) }} · {{ t.formatSummary }}</p>
-    @if (auth.role() === 'SUPER_ADMIN') {
-      <a class="btn btn--secondary btn--sm" [routerLink]="['/super-admin/torneos', t.id]">Gestionar torneo</a>
-    }
+    <div class="head__actions">
+      @if (t.allowedActions.checkIn) {
+        <a class="btn btn--primary btn--sm" [routerLink]="['/admin/torneos', t.id, 'check-in']"><app-icon name="check" [size]="14" /> Check-in</a>
+      }
+      @if (auth.role() === 'SUPER_ADMIN') {
+        <a class="btn btn--secondary btn--sm" [routerLink]="['/super-admin/torneos', t.id]">Gestionar torneo</a>
+      }
+    </div>
   </header>
 
   @if (hasShifts()) {
@@ -70,7 +75,13 @@
                     <app-player-avatar [name]="e.player.name" [photoUrl]="e.player.photoUrl" [size]="36" [decorative]="true" />
                     <span>
                       <strong>{{ e.player.name }}</strong>
-                      @if (e.withdrawnAt) { <span class="badge badge--neutral" [title]="e.withdrawReason ?? ''">Retirado</span> }
+                      @if (e.withdrawnAt) {
+                        <span class="badge badge--neutral" [title]="e.withdrawReason ?? ''">Retirado</span>
+                      } @else if (e.checkInStatus === 'PRESENTE') {
+                        <span class="badge badge--success">Presente</span>
+                      } @else if (e.checkInStatus === 'AUSENTE') {
+                        <span class="badge badge--danger">Ausente</span>
+                      }
                       <br /><span class="text-muted small">{{ e.player.city }}</span>
                     </span>
                   </td>

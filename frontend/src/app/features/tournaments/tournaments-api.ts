@@ -5,6 +5,8 @@ import { environment } from '../../../environments/environment';
 import type {
   AdminTournamentDetail,
   CategoryDistances,
+  CheckInPreview,
+  CheckInStatus,
   ConfigValidation,
   Enrollment,
   PlayerCategory,
@@ -142,6 +144,39 @@ export class TournamentsApi {
     return firstValueFrom(
       this.http.post<AdminTournamentDetail>(`${ADMIN_TOURNAMENTS_URL}/${id}/shifts/${shiftId}/draw`, { keepGroupCount }),
     );
+  }
+
+  // ─────────────── Check-in del día (ADMIN+) ───────────────
+
+  /** Presente / ausente / sin confirmar. */
+  setCheckIn(id: number, enrollmentId: number, status: CheckInStatus): Promise<AdminTournamentDetail & { changedMatches: number }> {
+    return firstValueFrom(
+      this.http.put<AdminTournamentDetail & { changedMatches: number }>(`${ADMIN_TOURNAMENTS_URL}/${id}/check-in/${enrollmentId}`, { status }),
+    );
+  }
+
+  /** Qué partidas cambian si el inscrito pasa a `status` (sin guardar). */
+  checkInPreview(id: number, enrollmentId: number, status: CheckInStatus): Promise<CheckInPreview> {
+    return firstValueFrom(
+      this.http.get<CheckInPreview>(`${ADMIN_TOURNAMENTS_URL}/${id}/check-in/${enrollmentId}/preview`, { params: { status } }),
+    );
+  }
+
+  /** Quiénes quedan ausentes al cerrar el check-in (del turno, o del torneo sin turnos) y qué pasa a W.O. */
+  closeCheckInPreview(id: number, shiftId: number | null): Promise<CheckInPreview> {
+    return firstValueFrom(
+      this.http.get<CheckInPreview>(`${ADMIN_TOURNAMENTS_URL}/${id}/check-in/close-preview`, { params: shiftId ? { shiftId } : {} }),
+    );
+  }
+
+  closeCheckIn(id: number, shiftId: number | null): Promise<AdminTournamentDetail & { changedMatches: number }> {
+    return firstValueFrom(
+      this.http.post<AdminTournamentDetail & { changedMatches: number }>(`${ADMIN_TOURNAMENTS_URL}/${id}/check-in/close`, shiftId ? { shiftId } : {}),
+    );
+  }
+
+  reopenCheckIn(id: number, shiftId: number): Promise<AdminTournamentDetail> {
+    return firstValueFrom(this.http.post<AdminTournamentDetail>(`${ADMIN_TOURNAMENTS_URL}/${id}/shifts/${shiftId}/check-in/reopen`, {}));
   }
 
   // ─────────────── Foto de portada ───────────────

@@ -75,6 +75,41 @@ enum MatchSide {
   B
 }
 
+/// Check-in del día del torneo (bloque C). AUSENTE = no se presentó: no entra al sorteo y, si ya
+/// estaba en un grupo, sus rivales ganan por W.O. automático ("No se presentó").
+enum CheckInStatus {
+  PENDIENTE
+  PRESENTE
+  AUSENTE
+}
+
+/// Pago de la inscripción (privado: solo ADMIN y SUPER_ADMIN)
+enum PaymentStatus {
+  PAGADO
+  PENDIENTE
+}
+
+enum PaymentMethod {
+  EFECTIVO
+  TRANSFERENCIA
+  NEQUI
+  DAVIPLATA
+  OTRO
+}
+
+/// Qué se hizo con una inscripción (auditoría del día del torneo)
+enum EnrollmentLogAction {
+  CHECK_IN
+  CIERRE_CHECK_IN
+  REAPERTURA_CHECK_IN
+  LLEGADA_TARDE
+  REEMPLAZO
+  AGREGADO_A_GRUPO
+  CAMBIO_TURNO
+  RESORTEO
+  PAGO
+}
+
 /// De dónde sale el jugador de un lado de la partida (ver MatchSlot)
 enum SlotSourceType {
   PLAYER // jugador concreto desde el inicio
@@ -106,6 +141,9 @@ model User {
   matchLogs          MatchResultLog[]   @relation("MatchLogUser")
   tiebreaks          StandingTiebreak[] @relation("TiebreakCreatedBy")
   withdrawals        TournamentPlayer[] @relation("WithdrawnBy")
+  checkIns           TournamentPlayer[] @relation("CheckedInBy")
+  paymentsRecorded   TournamentPlayer[] @relation("PaymentRecordedBy")
+  enrollmentLogs     EnrollmentLog[]    @relation("EnrollmentLogUser")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -117,7 +155,7 @@ model User {
 // ─────────────────────────────── Jugadores ───────────────────────────────
 
 model Player {
-  id       Int     @id @default(autoincrement())
+  id       Int             @id @default(autoincrement())
   name     String
   city     String // ciudad por la que juega (ortografía unificada: "Bogotá", no "bogota")
   /// Clave del archivo en el StorageService (p. ej. "players/uuid.webp"); la URL pública la arma el backend
@@ -168,12 +206,16 @@ model Tournament {
   /// La ajusta el SUPER_ADMIN hasta que se juegue la primera partida. null = torneo sin hándicap.
   categoryDistances Json?
 
+  /// Valor de la inscripción en pesos colombianos (lo define el SUPER_ADMIN; 0 = sin costo)
+  entryFee Int @default(0)
+
   createdById Int?
   createdBy   User? @relation("TournamentCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
-  players TournamentPlayer[]
-  phases  Phase[]
-  shifts  TournamentShift[]
+  players        TournamentPlayer[]
+  phases         Phase[]
+  shifts         TournamentShift[]
+  enrollmentLogs EnrollmentLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -185,7 +227,7 @@ model Tournament {
 
 /// Inscripción de un jugador en un torneo
 model TournamentPlayer {
-  id           Int  @id @default(autoincrement())
+  id           Int             @id @default(autoincrement())
   tournamentId Int
   playerId     Int
   seed         Int? // siembra / cabeza de serie (1 = mejor sembrado)
@@ -209,9 +251,26 @@ model TournamentPlayer {
   shiftId Int?
   shift   TournamentShift? @relation(fields: [shiftId], references: [id], onDelete: Restrict)
 
-  tournament Tournament    @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-  player     Player        @relation(fields: [playerId], references: [id], onDelete: Restrict)
+  /// Check-in (bloque C): AUSENTE no entra al sorteo; si ya tenía grupo, sus rivales ganan por W.O.
+  checkInStatus CheckInStatus @default(PENDIENTE)
+  checkedInAt   DateTime?
+  checkedInById Int?
+  checkedInBy   User?         @relation("CheckedInBy", fields: [checkedInById], references: [id], onDelete: SetNull)
+
+  /// Pago de la inscripción (PRIVADO: nunca en vistas públicas ni en el perfil del jugador)
+  paymentStatus       PaymentStatus  @default(PAGADO)
+  /// Monto pagado en pesos (puede ser un abono: entonces queda PENDIENTE)
+  paidAmount          Int            @default(0)
+  paymentMethod       PaymentMethod?
+  paidAt              DateTime?
+  paymentNote         String?
+  paymentRecordedById Int?
+  paymentRecordedBy   User?          @relation("PaymentRecordedBy", fields: [paymentRecordedById], references: [id], onDelete: SetNull)
+
+  tournament Tournament      @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  player     Player          @relation(fields: [playerId], references: [id], onDelete: Restrict)
   groups     GroupPlayer[]
+  logs       EnrollmentLog[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -280,17 +339,20 @@ model Group {
 /// Turno de la fase de grupos ("Jueves 20 de noviembre · 2:00 p. m."): día, hora y mesas.
 /// Los grupos se sortean DENTRO de cada turno. Solo el SUPER_ADMIN los crea, edita y elimina.
 model TournamentShift {
-  id            Int       @id @default(autoincrement())
-  tournamentId  Int
-  startsAt      DateTime
+  id              Int       @id @default(autoincrement())
+  tournamentId    Int
+  startsAt        DateTime
   /// Mesas del turno por sede: [{ venueId, tables: [1, 2, 3] }] (sedes de Tournament.venues)
-  tables        Json
+  tables          Json
   /// Cuándo se sortearon sus grupos (null = sin sortear)
-  groupsDrawnAt DateTime?
+  groupsDrawnAt   DateTime?
+  /// Cuándo se cerró el check-in del turno (null = abierto)
+  checkInClosedAt DateTime?
 
-  tournament Tournament         @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
-  players    TournamentPlayer[]
-  groups     Group[]
+  tournament   Tournament         @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  players      TournamentPlayer[]
+  groups       Group[]
+  movedPlayers GroupPlayer[]
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -304,6 +366,12 @@ model GroupPlayer {
   id                 Int @id @default(autoincrement())
   groupId            Int
   tournamentPlayerId Int
+
+  /// Lo movieron a otro horario después del sorteo (bloque C): sus partidas pendientes de este grupo
+  /// las ganan los rivales por W.O. (sin contarle derrotas) y aquí figura "Movido a [horario]".
+  movedAt        DateTime?
+  movedToShiftId Int?
+  movedToShift   TournamentShift? @relation(fields: [movedToShiftId], references: [id], onDelete: SetNull)
 
   group            Group            @relation(fields: [groupId], references: [id], onDelete: Cascade)
   tournamentPlayer TournamentPlayer @relation(fields: [tournamentPlayerId], references: [id], onDelete: Cascade)
@@ -449,4 +517,28 @@ model StandingTiebreak {
 
   @@index([phaseId])
   @@map("standing_tiebreaks")
+}
+
+/// Auditoría de inscripciones: check-in, llegadas tarde, reemplazos, cambios de turno y pagos.
+/// Guarda una copia del nombre (null en acciones del turno, p. ej. reabrir el check-in): si la inscripción se borra, el registro queda.
+model EnrollmentLog {
+  id                 Int                 @id @default(autoincrement())
+  tournamentId       Int
+  tournamentPlayerId Int?
+  playerName         String?
+  userId             Int?
+  action             EnrollmentLogAction
+  before             Json?
+  after              Json?
+  note               String?
+
+  tournament       Tournament        @relation(fields: [tournamentId], references: [id], onDelete: Cascade)
+  tournamentPlayer TournamentPlayer? @relation(fields: [tournamentPlayerId], references: [id], onDelete: SetNull)
+  user             User?             @relation("EnrollmentLogUser", fields: [userId], references: [id], onDelete: SetNull)
+
+  createdAt DateTime @default(now())
+
+  @@index([tournamentId])
+  @@index([tournamentPlayerId])
+  @@map("enrollment_logs")
 }

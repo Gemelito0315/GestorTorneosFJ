@@ -47,6 +47,8 @@ import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../..
             <a class="match__name" [routerLink]="['/jugadores', p.id]">{{ p.name }}</a>
             @if (side.data.withdrawn) {
               <span class="badge badge--neutral tag" title="Se retiró del torneo">Retirado</span>
+            } @else if (side.data.absent) {
+              <span class="badge badge--danger tag" title="No se presentó al torneo">No se presentó</span>
             } @else if (side.direct) {
               <span class="badge badge--success tag match__direct" title="Pasó directo (bye) a esta ronda">Directo</span>
             }

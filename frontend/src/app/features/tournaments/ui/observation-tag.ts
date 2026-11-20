@@ -3,7 +3,7 @@ import { ChangeDetectionStrategy, Component, computed, input } from '@angular/co
 /**
  * Columna OBSERVACIÓN de las tablas (como en las planillas): qué le toca al jugador en la
  * eliminación siguiente. El texto viene del backend ("Directo a ronda de 64", "Ronda de ajuste",
- * "Eliminado", "Clasificado a octavos de final"); aquí solo se elige el color.
+ * "Eliminado", "Clasificado a octavos de final", "No se presentó"); aquí solo se elige el color.
  */
 @Component({
   selector: 'app-observation-tag',
@@ -17,6 +17,7 @@ export class ObservationTag {
   protected readonly tone = computed(() => {
     const t = this.text();
     if (t === 'Eliminado') return 'badge--neutral';
+    if (t === 'No se presentó') return 'badge--danger';
     if (t === 'Ronda de ajuste') return 'badge--warning';
     return 'badge--success'; // directo o clasificado
   });

@@ -272,6 +272,12 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
 - **Hándicap por categoría**: cada jugador tiene su categoría en la ficha (de menor a mayor: Especial, Tercera, Segunda, Segunda Ascenso, Primera, Élite; pública, con filtro en `/jugadores` y en el ranking). En un torneo con hándicap la distancia de cada inscrito **sale siempre de su categoría y de la tabla del torneo** (por defecto 18, 20, 22, 24, 26, 28; el SUPER_ADMIN la ajusta en Gestión → Formato **hasta que se juega la primera partida**). Al inscribir, el ADMIN confirma la categoría (si la ficha no tenía, se le guarda); la categoría de un inscrito se puede cambiar mientras ese jugador no haya jugado.
 - **Ventaja**: ventaja de cada jugador = (distancia más alta de los dos) − (su distancia). Puntaje = carambolas + ventaja; se muestra así: `12 (+5) = 17`. La ventaja nunca cuenta para las estadísticas.
 - **W.O.**: gana el rival y no cuenta para carambolas, entradas ni promedios (sí para puntos).
+- **Check-in del día** (Inscripciones → *Check-in*, torneo PROGRAMADO o EN CURSO; pantalla pensada para el celular): por turno, buscar al jugador y marcarlo **Presente** o **Ausente** (la ✕ lo deja otra vez "sin confirmar"), con el contador "10/14 presentes".
+  - **Marcar el resto como ausentes y cerrar**: muestra antes a quiénes y qué partidas cambian. Se puede reabrir (los ausentes siguen ausentes).
+  - El **sorteo** deja fuera a los ausentes; los "sin confirmar" sí entran (el sorteo lo avisa).
+  - **Ausente después del sorteo**: sus rivales ganan por **W.O. automático** ("No se presentó"), con vista previa. Cuenta para PJ/PP del ausente, que va al final de la tabla, no clasifica y queda con la posición **"No se presentó"**. Si al final llega, se marca Presente y las partidas que no se jugaron vuelven a quedar pendientes.
+  - Quien ya jugó una partida no se puede marcar ausente: para eso está *Retirar del torneo*. Cada cambio queda en la auditoría de inscripciones.
+  - Un W.O. automático no es una partida "jugada": no bloquea volver a borrador, la tabla de distancias ni la categoría del rival.
 - **Retiro con el torneo en curso** (Inscripciones → *Retirar del torneo*, con vista previa de lo que cambia):
   - Sus partidas pendientes de grupos las gana el rival.
   - Si ya había clasificado y la eliminación **no empezó**, el siguiente de su grupo ocupa su lugar y se recalculan los mejores terceros.
@@ -285,7 +291,7 @@ Panel → **Partidas y resultados** (ADMIN y SUPER_ADMIN): elige el torneo y ver
 - 125 jugadores de prueba con categoría (12 con cuenta PLAYER; las contraseñas temporales se muestran en la consola). Si ya existen, **se reutilizan** (pueden estar en torneos creados a mano) y solo se les pone la categoría;
 - **"Abierto de Prueba – Turnos"**: 113 jugadores en 3 turnos y todos los grupos jugados (con empates, un W.O. y un retiro). Cuadro generado y ronda de ajuste a medio jugar, con una partida en juego;
 - **"Copa Hándicap"**: 16 jugadores de las 6 categorías, con la tabla de distancias por categoría (18–28) y partidas que decide la ventaja;
-- **"Torneo de Prueba – Sorteo"**: en borrador, con turnos sin sortear.
+- **"Torneo de Prueba – Sorteo"**: programado, con 3 turnos sin sortear y el check-in del primer turno a medias (10 presentes, 2 ausentes y 2 sin confirmar), para probar el cierre del check-in y el sorteo.
 
 Al final verifica unas 900 condiciones: tablas, estadísticas, hándicap, numeración de grupos y ronda de ajuste. `db:verify:demo-grande` solo verifica. Tarda ~1 minuto y no toca el `dist/` del servidor de desarrollo.
 

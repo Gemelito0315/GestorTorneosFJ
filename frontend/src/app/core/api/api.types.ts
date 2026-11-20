@@ -225,6 +225,8 @@ export interface MatchSide {
   advantage: number;
   /** Se retiró del torneo. */
   withdrawn: boolean;
+  /** No se presentó (check-in AUSENTE). */
+  absent?: boolean;
   /** Posición de siembra/clasificación (1=mejor, 32=peor). Solo en Dieciseisavos de final. */
   rank?: number | null;
 }
@@ -310,6 +312,8 @@ export interface StandingRow {
   /** false = se retiró: va al final y no clasifica. */
   eligible: boolean;
   withdrawn: boolean;
+  /** No se presentó (check-in AUSENTE): al final, sin clasificar. */
+  absent?: boolean;
   tieUnresolved: boolean;
   tieResolvedManually: boolean;
   qualification: 'DIRECTO' | 'MEJOR_POSICION' | null;
@@ -402,6 +406,28 @@ export interface TournamentShift {
   tableWarning: string | null;
   /** Alguna partida del turno empezó: ya no se re-sortea ni se mueven jugadores. */
   started: boolean;
+  /** Check-in de los inscritos sin retirar (los ausentes no entran al sorteo). */
+  checkIn?: CheckInCounts;
+  /** Cuándo se cerró el check-in (null = abierto). */
+  checkInClosedAt?: string | null;
+}
+
+export interface CheckInCounts {
+  present: number;
+  absent: number;
+  pending: number;
+}
+
+/** Check-in del día del torneo: PENDIENTE = sin confirmar. */
+export type CheckInStatus = 'PENDIENTE' | 'PRESENTE' | 'AUSENTE';
+
+/** Qué cambia con un check-in (o al cerrarlo). */
+export interface CheckInPreview {
+  players: { enrollmentId: number; name: string }[];
+  /** Partidas que pasan a W.O. automático a favor del rival. */
+  walkovers: { matchId: number; label: string; description: string }[];
+  /** W.O. automáticos que se deshacen (vuelve a quedar presente). */
+  restored: { matchId: number; label: string; description: string }[];
 }
 
 export interface TournamentDetail {
@@ -443,7 +469,8 @@ export type TournamentAction =
   | 'enterResults'
   | 'retirePlayers'
   | 'editCategoryDistances'
-  | 'changeCategory';
+  | 'changeCategory'
+  | 'checkIn';
 
 export interface Enrollment {
   id: number;
@@ -459,6 +486,9 @@ export interface Enrollment {
   withdrawReason: string | null;
   /** Turno de grupos (null = torneo sin turnos o sin asignar). */
   shiftId: number | null;
+  /** Check-in del día: AUSENTE no entra al sorteo (o sus rivales ganan por W.O.). */
+  checkInStatus: CheckInStatus;
+  checkedInAt: string | null;
   player: PublicPlayer;
 }
 

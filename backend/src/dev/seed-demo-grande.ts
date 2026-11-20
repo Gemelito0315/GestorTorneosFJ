@@ -14,7 +14,8 @@
  *    con una partida EN JUEGO;
  *  - Torneo B "Copa Hándicap": 16 jugadores de todas las categorías; la distancia de cada uno sale de su
  *    categoría y de la tabla del torneo (18–28). Grupos + eliminación, con partidas que decide la ventaja;
- *  - Torneo C "Torneo de Prueba – Sorteo": BORRADOR con turnos e inscritos sin sortear.
+ *  - Torneo C "Torneo de Prueba – Sorteo": PROGRAMADO con 3 turnos sin sortear; el check-in del primer turno
+ *    va a medias (10 presentes, 2 ausentes y 2 sin confirmar) para probar el cierre del check-in y el sorteo.
  * Al final comprueba (asserts) numeración de grupos, tablas, estadísticas, hándicap, clasificados,
  * ronda de ajuste y observaciones. Termina con código 1 si algo no cuadra.
  *
@@ -41,6 +42,7 @@ import {
 import { groupLayout } from '../tournaments/engine/groups.js';
 import { evaluateResult } from '../tournaments/engine/match-result.js';
 import { seededRng } from '../tournaments/engine/random.js';
+import { CheckInService } from '../tournaments/check-in.service.js';
 import { ShiftsService } from '../tournaments/shifts.service.js';
 import { TournamentsService } from '../tournaments/tournaments.service.js';
 import { normalizeText } from '../common/utils/text.js';
@@ -232,6 +234,7 @@ interface Ctx {
   prisma: PrismaService;
   tournaments: TournamentsService;
   shifts: ShiftsService;
+  checkIn: CheckInService;
   matches: MatchesService;
   players: PlayersService;
   stats: StatsService;
@@ -453,7 +456,7 @@ async function seedTournamentC(c: Ctx, players: number[]) {
     ],
   };
   const t = await c.tournaments.create(
-    { name: NAME_C, description: 'Borrador para probar el sorteo por turnos.', startDate: '2026-12-10', endDate: '2026-12-11', venues: VENUES, config } as never,
+    { name: NAME_C, description: 'Para probar el check-in y el sorteo por turnos.', startDate: '2026-12-10', endDate: '2026-12-11', venues: VENUES, config } as never,
     c.user,
   );
   const id = t.id;
@@ -468,7 +471,16 @@ async function seedTournamentC(c: Ctx, players: number[]) {
     await c.tournaments.enroll(id, { playerId, shiftId: i < 14 ? s1 : i < 26 ? s2 : s3, seed: i === 0 ? 1 : null } as never);
   }
   await c.tournaments.generateFixture(id); // solo las fases: los grupos los sortea el dueño
-  log(`✔ ${NAME_C}: BORRADOR con 3 turnos y ${list.length} inscritos sin sortear.`);
+  await c.tournaments.changeStatus(id, 'PROGRAMADO');
+  // Check-in del primer turno a medias: 10 presentes, 2 ausentes y 2 sin confirmar (por orden de nombre)
+  const first = (await c.tournaments.findAdmin(id)).enrollments
+    .filter((e) => e.shiftId === s1)
+    .sort((a, b) => a.player.name.localeCompare(b.player.name, 'es'));
+  for (const [i, e] of first.entries()) {
+    if (i < 10) await c.checkIn.set(id, e.id, 'PRESENTE', c.user.id);
+    else if (i < 12) await c.checkIn.set(id, e.id, 'AUSENTE', c.user.id);
+  }
+  log(`✔ ${NAME_C}: PROGRAMADO con 3 turnos y ${list.length} inscritos sin sortear; check-in del primer turno a medias.`);
   return id;
 }
 
@@ -656,13 +668,23 @@ async function verifyB(c: Ctx, chk: Checker, id: number) {
 
 async function verifyC(c: Ctx, chk: Checker, id: number) {
   const d = await c.tournaments.findAdmin(id);
-  chk.eq(d.status, 'BORRADOR', 'C · en borrador');
+  chk.eq(d.status, 'PROGRAMADO', 'C · programado');
   chk.eq(d.shifts.length, 3, 'C · 3 turnos');
   chk.ok(d.shifts.every((s) => s.groupsDrawnAt === null), 'C · ningún turno sorteado');
   chk.ok(d.enrollments.every((e) => e.shiftId !== null), 'C · todos con turno');
   chk.ok(d.enrollments.every((e) => e.category === null && e.targetPoints === null), 'C · sin hándicap: sin categoría ni distancia propia');
   chk.ok(d.hasFixture && d.phases[0].groups.length === 0, 'C · fases creadas, sin grupos');
   chk.ok(d.allowedActions.drawShift, 'C · se puede sortear');
+  chk.ok(d.allowedActions.checkIn, 'C · se puede hacer check-in');
+  const first = d.shifts[0];
+  chk.eq(first.checkIn, { present: 10, absent: 2, pending: 2 }, 'C · check-in del primer turno a medias');
+  chk.ok(d.shifts.slice(1).every((s) => s.checkIn.present + s.checkIn.absent === 0), 'C · los otros turnos sin check-in');
+  chk.eq(first.checkInClosedAt, null, 'C · check-in del primer turno abierto');
+  const logs = await c.prisma.enrollmentLog.count({ where: { tournamentId: id, action: 'CHECK_IN' } });
+  chk.eq(logs, 12, 'C · auditoría de cada check-in');
+  // Ausente antes del sorteo: sin grupo, pero su posición dice "No se presentó"
+  const absent = await c.prisma.tournamentPlayer.findMany({ where: { tournamentId: id, checkInStatus: 'AUSENTE' }, select: { placement: true } });
+  chk.ok(absent.every((p) => (p.placement as { kind?: string } | null)?.kind === 'NO_SE_PRESENTO'), 'C · ausentes: "No se presentó"');
 }
 
 async function verify(c: Ctx) {
@@ -698,6 +720,7 @@ async function main() {
       prisma,
       tournaments: app.get(TournamentsService),
       shifts: app.get(ShiftsService),
+      checkIn: app.get(CheckInService),
       matches: app.get(MatchesService),
       players: app.get(PlayersService),
       stats: app.get(StatsService),

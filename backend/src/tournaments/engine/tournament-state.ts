@@ -87,6 +87,12 @@ export interface StateEnrollment {
   withdrawn: boolean;
   /** Cuándo se retiró (null = no se retiró). Sin fecha se toma como "antes de todo". */
   withdrawnAt?: Date | null;
+  /**
+   * Check-in AUSENTE (no se presentó): como un retiro desde el principio, pero sus partidas pendientes
+   * las ganan los rivales por W.O. automático ("No se presentó"). Si vuelve a quedar presente, esos
+   * W.O. se deshacen solos (el sync recalcula todo).
+   */
+  absent?: boolean;
 }
 
 export interface StateInput {
@@ -149,6 +155,9 @@ export const isManuallyFinished = (m: Pick<StateMatch, 'status' | 'isAutomatic'>
 export function computeTournamentState(input: StateInput): TournamentState {
   const enrollment = new Map(input.enrollments.map((e) => [e.playerId, e]));
   const withdrawn = (id: number | null) => id !== null && !!enrollment.get(id)?.withdrawn;
+  const absent = (id: number | null) => id !== null && !!enrollment.get(id)?.absent && !enrollment.get(id)?.withdrawn;
+  /** No puede jugar: se retiró o no se presentó. */
+  const out = (id: number | null) => withdrawn(id) || absent(id);
   const nameOf = (id: number | null) => (id !== null ? (enrollment.get(id)?.name ?? `Jugador ${id}`) : '');
 
   const desired = new Map<number, DesiredMatch>();
@@ -212,6 +221,7 @@ export function computeTournamentState(input: StateInput): TournamentState {
         name: nameOf(id),
         seed: enrollment.get(id)?.seed ?? null,
         withdrawn: withdrawn(id),
+        absent: absent(id),
         withdrewBeforeNextPhase: withdrewBeforeNext(phase, id),
       }));
       const standings = computeGroupStandings({
@@ -262,11 +272,17 @@ export function computeTournamentState(input: StateInput): TournamentState {
   // ─────────── Ayudantes (cierran sobre el estado) ───────────
 
   function retirementResult(a: number, b: number): AutoResult | null {
-    const wa = withdrawn(a);
-    const wb = withdrawn(b);
-    if (!wa && !wb) return null;
-    if (wa && wb) return { outcome: 'RETIRO', winnerSide: null, note: `Retiro de ${nameOf(a)} y ${nameOf(b)}` };
-    return { outcome: 'RETIRO', winnerSide: wa ? 'B' : 'A', note: `Retiro de ${nameOf(wa ? a : b)}` };
+    const oa = out(a);
+    const ob = out(b);
+    if (!oa && !ob) return null;
+    // Un retiro manda sobre una ausencia (el retirado sí estuvo en el torneo)
+    const outcome = withdrawn(a) || withdrawn(b) ? 'RETIRO' : 'WO';
+    const reasons = [oa ? reasonOf(a) : null, ob ? reasonOf(b) : null].filter(Boolean).join(' y ');
+    return { outcome, winnerSide: oa && ob ? null : oa ? 'B' : 'A', note: capitalize(reasons) };
+  }
+
+  function reasonOf(id: number | null): string {
+    return absent(id) ? `${nameOf(id)} no se presentó` : `retiro de ${nameOf(id)}`;
   }
 
   function resolveKnockoutMatch(m: StateMatch) {
@@ -277,16 +293,16 @@ export function computeTournamentState(input: StateInput): TournamentState {
 
     let auto: AutoResult | null = null;
     if (!isManuallyFinished(m) && sideA.kind !== 'PENDING' && sideB.kind !== 'PENDING') {
-      const badA = sideA.kind === 'VACANT' || withdrawn(idA);
-      const badB = sideB.kind === 'VACANT' || withdrawn(idB);
+      const badA = sideA.kind === 'VACANT' || out(idA);
+      const badB = sideB.kind === 'VACANT' || out(idB);
       if (badA || badB) {
-        const reason = (s: SideState, id: number | null) => (s.kind === 'VACANT' ? 'lugar vacante' : `retiro de ${nameOf(id)}`);
-        const vacantOnly = (!badA || sideA.kind === 'VACANT') && (!badB || sideB.kind === 'VACANT');
+        const reason = (s: SideState, id: number | null) => (s.kind === 'VACANT' ? 'lugar vacante' : reasonOf(id));
+        const anyWithdrawn = (badA && withdrawn(idA)) || (badB && withdrawn(idB));
         const reasons = [badA ? reason(sideA, idA) : null, badB ? reason(sideB, idB) : null].filter(Boolean).join(' y ');
         auto = {
-          outcome: vacantOnly ? 'WO' : 'RETIRO',
+          outcome: anyWithdrawn ? 'RETIRO' : 'WO',
           winnerSide: badA && badB ? null : badA ? 'B' : 'A',
-          note: reasons.charAt(0).toUpperCase() + reasons.slice(1),
+          note: capitalize(reasons),
         };
       }
     }
@@ -379,6 +395,8 @@ export function computeTournamentState(input: StateInput): TournamentState {
     return list;
   }
 }
+
+const capitalize = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 /** Hasta qué posición de un grupo importa el orden (clasificación; en la última fase, el 1º). */
 function relevantPositions(phase: StatePhase): number {
