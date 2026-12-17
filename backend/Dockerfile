@@ -4,17 +4,17 @@ FROM node:24-slim AS builder
 WORKDIR /app
 
 COPY package*.json ./
-RUN npm ci
-
 COPY prisma ./prisma
 COPY prisma.config.ts tsconfig*.json nest-cli.json ./
-COPY src ./src
 
-# Prisma generate necesita una DATABASE_URL dummy en build si prisma.config.ts la lee
+# Prisma 7 lee DATABASE_URL durante postinstall (prisma generate)
 ARG DATABASE_URL="postgresql://dummy:dummy@localhost:5432/dummy?schema=public"
 ENV DATABASE_URL=$DATABASE_URL
 
-RUN npx prisma generate && npm run build
+RUN npm ci
+
+COPY src ./src
+RUN npm run build
 
 FROM node:24-slim AS runner
 
@@ -25,12 +25,16 @@ ENV NODE_ENV=production
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates && rm -rf /var/lib/apt/lists/*
 
 COPY package*.json ./
-RUN npm ci --omit=dev && npm cache clean --force
-
 COPY prisma ./prisma
 COPY prisma.config.ts ./
+
+# --omit=dev omite devDependencies (donde vive prisma CLI); instalamos el mismo paquete prisma
+# sin tocar package.json para poder ejecutar "prisma migrate deploy" al iniciar el contenedor.
+RUN npm ci --omit=dev --ignore-scripts \
+  && npm install --no-save --ignore-scripts prisma@7.10.1 \
+  && npm cache clean --force
+
 COPY --from=builder /app/dist ./dist
-COPY --from=builder /app/src/generated ./dist/generated
 
 EXPOSE 3000
 
