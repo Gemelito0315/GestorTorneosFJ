@@ -44,3 +44,4 @@ uploads/
 
 # --- Cloudflare ---
 .cloudflare/
+.neon
