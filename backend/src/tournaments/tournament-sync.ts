@@ -135,6 +135,8 @@ export function toStateInput(row: StateRow): StateInput {
         highRunB: m.highRunB,
         highRunInningA: m.highRunInningA,
         highRunInningB: m.highRunInningB,
+        setsA: m.setsA,
+        setsB: m.setsB,
         slots: m.slots.map((s) => ({
           side: s.side,
           sourceType: s.sourceType,
@@ -193,11 +195,17 @@ export async function syncTournament(tx: Tx, tournamentId: number): Promise<Sync
         status: 'FINALIZADA', outcome: c.auto.outcome, outcomeNote: c.auto.note, isAutomatic: true, winnerId: c.winnerId,
         caromsA: null, caromsB: null, inningsA: null, inningsB: null, highRunA: null, highRunB: null,
         highRunInningA: null, highRunInningB: null, breakSide: null, tiebreakA: null, tiebreakB: null,
+        setsA: null, setsB: null, setTiebreakAction: null,
         playedAt: current.playedAt ?? now,
       });
+      await tx.matchSet.deleteMany({ where: { matchId: c.matchId } });
     } else if (c.result === 'CLEAR_AUTO') {
       // Ya no corresponde el resultado automático (p. ej. se corrigió quién llegaba a esta partida)
-      Object.assign(data, { status: 'PENDIENTE', outcome: null, outcomeNote: null, isAutomatic: false, winnerId: null, playedAt: null });
+      Object.assign(data, {
+        status: 'PENDIENTE', outcome: null, outcomeNote: null, isAutomatic: false, winnerId: null,
+        setsA: null, setsB: null, setTiebreakAction: null, playedAt: null,
+      });
+      await tx.matchSet.deleteMany({ where: { matchId: c.matchId } });
     }
     await tx.match.update({ where: { id: c.matchId }, data });
   }

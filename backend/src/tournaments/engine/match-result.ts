@@ -19,7 +19,7 @@
  *  - si nadie llega, los dos jugaron el límite de entradas y decide el puntaje.
  * Las entradas se guardan por jugador para que los promedios sean exactos.
  */
-import type { Rules } from './config.types.js';
+import { type Rules, type SetTiebreakMode, setsNeededToWin } from './config.types.js';
 
 export type Side = 'A' | 'B';
 
@@ -57,7 +57,7 @@ export interface ResultIssue {
   message: string;
 }
 
-export type DecidedBy = 'DISTANCIA' | 'LIMITE_ENTRADAS' | 'DESEMPATE' | 'EMPATE';
+export type DecidedBy = 'DISTANCIA' | 'LIMITE_ENTRADAS' | 'DESEMPATE' | 'EMPATE' | 'SETS' | 'EXTRA_SET';
 
 export interface ResultEvaluation {
   valid: boolean;
@@ -276,4 +276,352 @@ export function evaluateResult(input: ResultInput, ctx: MatchRulesContext): Resu
   }
 
   return { ...base, valid: true, winnerSide: winner, decidedBy };
+}
+
+// ─────────────────────────── Partidas por sets ───────────────────────────
+
+export type SetTiebreakAction = 'EXTRA_SET' | 'PENALTIES' | 'DRAW';
+
+export interface SetInput extends ResultInput {
+  setNumber: number;
+}
+
+export interface SetMatchInput {
+  sets: SetInput[];
+  /** Cómo resolver un empate al completar los sets reglamentarios (cuando la serie quedó igualada). */
+  setTiebreakAction?: SetTiebreakAction | null;
+  /** Tiros de desempate ("penaltis") de la serie cuando setTiebreakAction === 'PENALTIES'. */
+  tiebreakA?: number | null;
+  tiebreakB?: number | null;
+  /** true al guardar sets parciales mientras la partida sigue EN_JUEGO. */
+  allowPartial?: boolean;
+}
+
+export interface SetMatchRulesContext extends MatchRulesContext {
+  bestOfSets: number;
+  setTiebreakMode: SetTiebreakMode;
+}
+
+export interface SetEvaluationItem {
+  setNumber: number;
+  evaluation: ResultEvaluation;
+}
+
+export interface SetMatchIssue {
+  field: string;
+  message: string;
+}
+
+export interface SetMatchEvaluation {
+  valid: boolean;
+  /** true = el enfrentamiento terminó (un jugador alcanzó setsToWin, o se resolvió/empató al final). */
+  complete: boolean;
+  /** true = los sets reglamentarios terminaron empatados y falta decidir/completar el desempate. */
+  needsTieResolution: boolean;
+  errors: SetMatchIssue[];
+  sets: SetEvaluationItem[];
+  setsA: number;
+  setsB: number;
+  caromsA: number;
+  caromsB: number;
+  inningsA: number;
+  inningsB: number;
+  highRunA: number;
+  highRunB: number;
+  highRunInningA: number | null;
+  highRunInningB: number | null;
+  winnerSide: Side | null;
+  decidedBy: DecidedBy | null;
+  resolvedTiebreakAction: SetTiebreakAction | null;
+  advantageA: number;
+  advantageB: number;
+}
+
+export function setMatchContext(
+  rules: Pick<Rules, 'distance' | 'handicap' | 'inningsLimit' | 'allowDraws' | 'bestOfSets' | 'setTiebreakMode'>,
+  ownTargetA: number | null | undefined,
+  ownTargetB: number | null | undefined,
+  equalizingInning: boolean,
+): SetMatchRulesContext {
+  return {
+    ...matchContext(rules, ownTargetA, ownTargetB, equalizingInning),
+    bestOfSets: rules.bestOfSets && rules.bestOfSets > 1 ? rules.bestOfSets : 1,
+    setTiebreakMode: rules.setTiebreakMode ?? 'CHOICE',
+  };
+}
+
+/**
+ * Valida una partida jugada por sets (ej. 2 de 3, 3 de 5). Reutiliza `evaluateResult()` en cada set
+ * (blanca, amarilla, contrasalida, límite de entradas, mayor serie y hándicap).
+ */
+export function evaluateSetMatch(input: SetMatchInput, ctx: SetMatchRulesContext): SetMatchEvaluation {
+  const errors: SetMatchIssue[] = [];
+  const err = (field: string, message: string) => errors.push({ field, message });
+  const adv = advantages(ctx);
+  const needed = setsNeededToWin(ctx.bestOfSets);
+
+  const empty: SetMatchEvaluation = {
+    valid: false,
+    complete: false,
+    needsTieResolution: false,
+    errors,
+    sets: [],
+    setsA: 0,
+    setsB: 0,
+    caromsA: 0,
+    caromsB: 0,
+    inningsA: 0,
+    inningsB: 0,
+    highRunA: 0,
+    highRunB: 0,
+    highRunInningA: null,
+    highRunInningB: null,
+    winnerSide: null,
+    decidedBy: null,
+    resolvedTiebreakAction: null,
+    advantageA: adv.A,
+    advantageB: adv.B,
+  };
+
+  if (!Array.isArray(input.sets) || input.sets.length === 0) {
+    err('sets', 'Registra al menos el resultado de un set.');
+    return empty;
+  }
+
+  let setsA = 0;
+  let setsB = 0;
+  let caromsA = 0;
+  let caromsB = 0;
+  let inningsA = 0;
+  let inningsB = 0;
+  let highRunA = 0;
+  let highRunB = 0;
+  let highRunInningA: number | null = null;
+  let highRunInningB: number | null = null;
+  const evaluatedSets: SetEvaluationItem[] = [];
+
+  for (let i = 0; i < input.sets.length; i++) {
+    const s = input.sets[i];
+    const expectedNum = i + 1;
+    if (s.setNumber !== expectedNum) {
+      err(`sets[${i}].setNumber`, `El set #${i + 1} debe tener número ${expectedNum}.`);
+    }
+
+    const isExtraSet = expectedNum > ctx.bestOfSets;
+    if (!isExtraSet && (setsA >= needed || setsB >= needed)) {
+      err(`sets[${i}]`, `La serie ya terminó (${setsA}-${setsB}): no se pueden cargar más sets.`);
+      break;
+    }
+    if (isExtraSet) {
+      if (ctx.setTiebreakMode === 'PENALTIES' || ctx.setTiebreakMode === 'DRAW') {
+        err(`sets[${i}]`, 'Esta fase no permite jugar un set extra de desempate.');
+        break;
+      }
+      if (setsA !== setsB) {
+        err(`sets[${i}]`, `El desempate por set extra ya terminó (${setsA}-${setsB}): no puede haber más sets.`);
+        break;
+      }
+    }
+
+    const hasSetTiebreak = present(s.tiebreakA) || present(s.tiebreakB);
+    const canSetUsePenalties = ctx.setTiebreakMode === 'PENALTIES' || ctx.setTiebreakMode === 'CHOICE';
+    if (hasSetTiebreak && !canSetUsePenalties) {
+      err(`sets[${i}].tiebreakA`, 'Esta fase no usa tiros de salida para desempatar sets.');
+    }
+
+    // Si el set trae tiros de desempate propios, los validamos con allowDraws = false; si no, puede quedar empatado.
+    const setEval = evaluateResult(s, {
+      targetA: ctx.targetA,
+      targetB: ctx.targetB,
+      inningsLimit: ctx.inningsLimit,
+      equalizingInning: ctx.equalizingInning,
+      allowDraws: !hasSetTiebreak,
+    });
+
+    if (!setEval.valid) {
+      for (const e of setEval.errors) {
+        err(`sets[${i}].${e.field}`, `Set ${expectedNum}: ${e.message}`);
+      }
+    }
+
+    evaluatedSets.push({ setNumber: expectedNum, evaluation: setEval });
+    if (setEval.winnerSide === 'A') setsA++;
+    else if (setEval.winnerSide === 'B') setsB++;
+
+    if (isCount(s.caromsA) && isCount(s.caromsB) && isCount(s.inningsA) && isCount(s.inningsB)) {
+      caromsA += s.caromsA;
+      caromsB += s.caromsB;
+      inningsA += s.inningsA;
+      inningsB += s.inningsB;
+      if (isCount(s.highRunA) && s.highRunA > highRunA) {
+        highRunA = s.highRunA;
+        highRunInningA = s.highRunInningA ?? null;
+      }
+      if (isCount(s.highRunB) && s.highRunB > highRunB) {
+        highRunB = s.highRunB;
+        highRunInningB = s.highRunInningB ?? null;
+      }
+    }
+  }
+
+  if (errors.length) {
+    return {
+      ...empty,
+      sets: evaluatedSets,
+      setsA,
+      setsB,
+      caromsA,
+      caromsB,
+      inningsA,
+      inningsB,
+      highRunA,
+      highRunB,
+      highRunInningA,
+      highRunInningB,
+    };
+  }
+
+  const baseResult: SetMatchEvaluation = {
+    ...empty,
+    valid: true,
+    sets: evaluatedSets,
+    setsA,
+    setsB,
+    caromsA,
+    caromsB,
+    inningsA,
+    inningsB,
+    highRunA,
+    highRunB,
+    highRunInningA,
+    highRunInningB,
+  };
+
+  const hasMatchTiebreak = present(input.tiebreakA) || present(input.tiebreakB);
+  const count = input.sets.length;
+
+  // 1) Ganador antes o al cumplir los sets reglamentarios
+  if (count <= ctx.bestOfSets && (setsA >= needed || setsB >= needed)) {
+    if (hasMatchTiebreak) {
+      err('tiebreakA', 'Ya hay un ganador por sets: no cargues tiros de desempate.');
+      return { ...baseResult, valid: false };
+    }
+    return {
+      ...baseResult,
+      complete: true,
+      winnerSide: setsA >= needed ? 'A' : 'B',
+      decidedBy: 'SETS',
+    };
+  }
+
+  // 2) Se jugó un set extra y rompió el empate
+  if (count > ctx.bestOfSets && setsA !== setsB) {
+    if (hasMatchTiebreak) {
+      err('tiebreakA', 'El set extra ya definió al ganador: no cargues tiros de desempate.');
+      return { ...baseResult, valid: false };
+    }
+    return {
+      ...baseResult,
+      complete: true,
+      winnerSide: setsA > setsB ? 'A' : 'B',
+      decidedBy: 'EXTRA_SET',
+      resolvedTiebreakAction: 'EXTRA_SET',
+    };
+  }
+
+  // 3) Faltan sets reglamentarios todavía
+  if (count < ctx.bestOfSets) {
+    if (hasMatchTiebreak) {
+      err('tiebreakA', 'Aún faltan sets reglamentarios por jugar.');
+      return { ...baseResult, valid: false };
+    }
+    if (input.allowPartial) {
+      return { ...baseResult, complete: false };
+    }
+    err('sets', `La partida aún no termina: lleva ${setsA}-${setsB} y se juega al mejor de ${ctx.bestOfSets} sets.`);
+    return { ...baseResult, valid: false };
+  }
+
+  // 4) Se jugaron todos los sets reglamentarios (y posibles extras): ¿hay desempate natural o empate?
+  if (setsA !== setsB) {
+    if (hasMatchTiebreak) {
+      err('tiebreakA', 'Ya hay un ganador por sets: no cargues tiros de desempate.');
+      return { ...baseResult, valid: false };
+    }
+    return {
+      ...baseResult,
+      complete: true,
+      winnerSide: setsA > setsB ? 'A' : 'B',
+      decidedBy: 'SETS',
+    };
+  }
+
+  // 5) Serie empatada en sets (ej. 1-1 o 0-0 tras completar los sets)
+  const effectiveAction: SetTiebreakAction | null =
+    ctx.setTiebreakMode === 'CHOICE' ? (input.setTiebreakAction ?? null) : ctx.setTiebreakMode;
+
+  if (ctx.setTiebreakMode !== 'CHOICE' && input.setTiebreakAction && input.setTiebreakAction !== ctx.setTiebreakMode) {
+    err('setTiebreakAction', `Esta fase exige resolver el empate mediante: ${ctx.setTiebreakMode}.`);
+    return { ...baseResult, valid: false };
+  }
+
+  if (effectiveAction === 'DRAW' && !ctx.allowDraws) {
+    err('setTiebreakAction', 'Esta fase no permite empate: elige jugar un set más o definir por tiros de salida.');
+    return { ...baseResult, valid: false };
+  }
+
+  if (!effectiveAction) {
+    if (input.allowPartial) {
+      return { ...baseResult, complete: false, needsTieResolution: true };
+    }
+    err('setTiebreakAction', 'La serie quedó empatada: elige jugar un set más, definir por tiros de salida ("penaltis") o dejar empate.');
+    return { ...baseResult, valid: false, needsTieResolution: true };
+  }
+
+  if (effectiveAction === 'EXTRA_SET') {
+    if (hasMatchTiebreak) {
+      err('tiebreakA', 'Elegiste definir con un set extra, no con tiros de desempate.');
+      return { ...baseResult, valid: false, needsTieResolution: true };
+    }
+    if (input.allowPartial) {
+      return { ...baseResult, complete: false, needsTieResolution: true, resolvedTiebreakAction: 'EXTRA_SET' };
+    }
+    err('sets', `La serie quedó empatada (${setsA}-${setsB}): registra el set extra #${count + 1} para definir al ganador.`);
+    return { ...baseResult, valid: false, needsTieResolution: true };
+  }
+
+  if (effectiveAction === 'DRAW') {
+    if (hasMatchTiebreak) {
+      err('tiebreakA', 'Si dejas la partida empatada no debes cargar tiros de desempate.');
+      return { ...baseResult, valid: false };
+    }
+    return {
+      ...baseResult,
+      complete: true,
+      winnerSide: null,
+      decidedBy: 'EMPATE',
+      resolvedTiebreakAction: 'DRAW',
+    };
+  }
+
+  // effectiveAction === 'PENALTIES'
+  if (!present(input.tiebreakA)) err('tiebreakA', 'Carga los tiros de salida ("penaltis") del jugador A.');
+  if (!present(input.tiebreakB)) err('tiebreakB', 'Carga los tiros de salida ("penaltis") del jugador B.');
+  if (present(input.tiebreakA) && !isCount(input.tiebreakA)) err('tiebreakA', 'Debe ser un número entero mayor o igual a 0.');
+  if (present(input.tiebreakB) && !isCount(input.tiebreakB)) err('tiebreakB', 'Debe ser un número entero mayor o igual a 0.');
+  if (errors.length) {
+    return { ...baseResult, valid: false, needsTieResolution: true };
+  }
+  if (input.tiebreakA === input.tiebreakB) {
+    err('tiebreakB', 'Los tiros de salida ("penaltis") no pueden terminar igualados.');
+    return { ...baseResult, valid: false, needsTieResolution: true };
+  }
+
+  return {
+    ...baseResult,
+    complete: true,
+    winnerSide: input.tiebreakA! > input.tiebreakB! ? 'A' : 'B',
+    decidedBy: 'DESEMPATE',
+    resolvedTiebreakAction: 'PENALTIES',
+  };
 }

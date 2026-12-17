@@ -2,6 +2,7 @@ import type {
   Pairing,
   PhaseConfig,
   PhaseType,
+  SetTiebreakMode,
   Tiebreaker,
   TournamentStatus,
 } from '../../core/api/api.types';
@@ -45,10 +46,26 @@ export const TIEBREAKER_LABELS: Record<Tiebreaker, string> = {
   POINTS: 'Puntos',
   WINS: 'Partidas ganadas',
   HEAD_TO_HEAD: 'Enfrentamiento directo',
+  SET_DIFFERENCE: 'Diferencia de sets',
   GENERAL_AVERAGE: 'Promedio general',
   HIGH_RUN: 'Mayor serie',
   CAROM_DIFFERENCE: 'Diferencia de carambolas',
 };
+
+export const SET_FORMAT_OPTIONS: { value: number; label: string }[] = [
+  { value: 1, label: 'Partida única' },
+  { value: 3, label: 'Por sets · Mejor de 3 (gana 2)' },
+  { value: 5, label: 'Por sets · Mejor de 5 (gana 3)' },
+  { value: 7, label: 'Por sets · Mejor de 7 (gana 4)' },
+];
+
+export const SET_TIEBREAK_LABELS: Record<SetTiebreakMode, string> = {
+  CHOICE: 'Elegir al momento (set extra, penaltis o empate)',
+  EXTRA_SET: 'Jugar un set más',
+  PENALTIES: 'Tiros de salida ("penaltis")',
+  DRAW: 'Dejar empate (solo suma punto en tabla)',
+};
+export const SET_TIEBREAK_MODES = Object.keys(SET_TIEBREAK_LABELS) as SetTiebreakMode[];
 
 export const ALL_TIEBREAKERS = Object.keys(TIEBREAKER_LABELS) as Tiebreaker[];
 

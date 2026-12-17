@@ -22,6 +22,7 @@ import {
   MatchStatusDto,
   ResolveTieDto,
   RetirePlayerDto,
+  SaveSetMatchDto,
   ScheduleMatchDto,
   WalkoverDto,
 } from './dto/match.dto.js';
@@ -70,6 +71,12 @@ export class MatchesController {
   @ApiOperation({ summary: 'Cargar o corregir el resultado (el ganador se calcula solo)' })
   saveResult(@IdParam() id: number, @Body() dto: MatchResultDto, @CurrentUser() user: AuthUser) {
     return this.matches.saveResult(id, dto, user);
+  }
+
+  @Put('matches/:id/sets')
+  @ApiOperation({ summary: 'Cargar progreso parcial o resultado completo de una partida por sets' })
+  saveSetsResult(@IdParam() id: number, @Body() dto: SaveSetMatchDto, @CurrentUser() user: AuthUser) {
+    return this.matches.saveSetsResult(id, dto, user);
   }
 
   @Post('matches/:id/walkover')

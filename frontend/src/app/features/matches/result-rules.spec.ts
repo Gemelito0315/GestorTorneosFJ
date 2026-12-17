@@ -1,7 +1,15 @@
 /**
  * Mismos casos que el backend (engine/results.spec.ts): esta copia valida en vivo el formulario.
  */
-import { type MatchRulesContext, type ResultInput, evaluateResult, expectedYellowInnings, matchContext } from './result-rules';
+import {
+  type MatchRulesContext,
+  type ResultInput,
+  type SetMatchRulesContext,
+  evaluateResult,
+  evaluateSetMatch,
+  expectedYellowInnings,
+  matchContext,
+} from './result-rules';
 
 const ctx = (over: Partial<MatchRulesContext> = {}): MatchRulesContext => ({
   targetA: 30, targetB: 30, inningsLimit: 50, allowDraws: true, equalizingInning: true, ...over,
@@ -70,5 +78,23 @@ describe('result-rules (validación en vivo)', () => {
     const ko = matchContext({ ...rules, allowDraws: false }, 20, 15, false);
     expect(evaluateResult({ ...draw, caromsA: 18, inningsA: 9 }, ko)).toMatchObject({ valid: true, winnerSide: 'B' });
     expect(fields(evaluateResult({ ...draw, caromsA: 18 }, ko))).toEqual(['inningsA']);
+  });
+
+  it('sets: permite progreso parcial, finaliza al llegar a 2 sets y soporta set extra / penaltis / empate', () => {
+    const sCtx: SetMatchRulesContext = {
+      targetA: 15, targetB: 15, inningsLimit: 20, allowDraws: true, equalizingInning: true,
+      bestOfSets: 3, setTiebreakMode: 'CHOICE',
+    };
+    const s1 = { setNumber: 1, breakSide: 'A' as const, caromsA: 15, caromsB: 10, inningsA: 10, inningsB: 10, highRunA: 4, highRunB: 3, highRunInningA: 2, highRunInningB: 4 };
+    const s2 = { setNumber: 2, breakSide: 'B' as const, caromsA: 15, caromsB: 9, inningsA: 12, inningsB: 12, highRunA: 5, highRunB: 2, highRunInningA: 3, highRunInningB: 1 };
+    const s2Lost = { setNumber: 2, breakSide: 'B' as const, caromsA: 8, caromsB: 15, inningsA: 10, inningsB: 10, highRunA: 2, highRunB: 4, highRunInningA: 1, highRunInningB: 3 };
+    const s3Tied = { setNumber: 3, breakSide: 'A' as const, caromsA: 15, caromsB: 15, inningsA: 10, inningsB: 10, highRunA: 4, highRunB: 4, highRunInningA: 2, highRunInningB: 5 };
+
+    expect(evaluateSetMatch({ sets: [s1], allowPartial: true }, sCtx)).toMatchObject({ valid: true, complete: false, setsA: 1, setsB: 0 });
+    expect(evaluateSetMatch({ sets: [s1, s2] }, sCtx)).toMatchObject({ valid: true, complete: true, winnerSide: 'A', setsA: 2, setsB: 0 });
+    expect(evaluateSetMatch({ sets: [s1, s2Lost, s3Tied], setTiebreakAction: 'PENALTIES', tiebreakA: 1, tiebreakB: 3 }, sCtx))
+      .toMatchObject({ valid: true, complete: true, winnerSide: 'B', decidedBy: 'DESEMPATE' });
+    expect(evaluateSetMatch({ sets: [s1, s2Lost, s3Tied], setTiebreakAction: 'DRAW' }, sCtx))
+      .toMatchObject({ valid: true, complete: true, winnerSide: null, decidedBy: 'EMPATE' });
   });
 });

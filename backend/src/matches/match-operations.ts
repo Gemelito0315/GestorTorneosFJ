@@ -7,8 +7,20 @@
 import { ErrorCode } from '../common/errors/error-codes.js';
 import type { Prisma } from '../generated/prisma/client.js';
 import type { PhaseSettings } from '../tournaments/engine/build-fixture.js';
-import { hasEqualizingInning } from '../tournaments/engine/config.types.js';
-import { type ResultInput, type Side, evaluateResult, matchContext } from '../tournaments/engine/match-result.js';
+import {
+  effectiveSetTiebreakMode,
+  hasEqualizingInning,
+  isSetsMatch,
+} from '../tournaments/engine/config.types.js';
+import {
+  type ResultInput,
+  type SetMatchInput,
+  type Side,
+  evaluateResult,
+  evaluateSetMatch,
+  matchContext,
+  setMatchContext,
+} from '../tournaments/engine/match-result.js';
 import { playerSetKey } from '../tournaments/engine/standings.js';
 import { computeTournamentState } from '../tournaments/engine/tournament-state.js';
 import { type TournamentAction, type TournamentStatus, checkAction } from '../tournaments/engine/tournament-policy.js';
@@ -38,12 +50,14 @@ const RESULT_FIELDS = {
   status: true, outcome: true, outcomeNote: true, winnerId: true,
   breakSide: true, caromsA: true, caromsB: true, inningsA: true, inningsB: true,
   highRunA: true, highRunB: true, highRunInningA: true, highRunInningB: true, tiebreakA: true, tiebreakB: true,
+  setsA: true, setsB: true, setTiebreakAction: true,
 } as const;
 
 const CLEAR_RESULT = {
   breakSide: null, caromsA: null, caromsB: null, inningsA: null, inningsB: null,
   highRunA: null, highRunB: null, highRunInningA: null, highRunInningB: null,
-  tiebreakA: null, tiebreakB: null, winnerId: null, outcome: null, outcomeNote: null, isAutomatic: false, playedAt: null,
+  tiebreakA: null, tiebreakB: null, setsA: null, setsB: null, setTiebreakAction: null,
+  winnerId: null, outcome: null, outcomeNote: null, isAutomatic: false, playedAt: null,
 } as const;
 
 // ─────────────────────────── Carga de la partida ───────────────────────────
@@ -160,7 +174,38 @@ async function contextFor(tx: Tx, m: LoadedMatch) {
     select: { playerId: true, targetPoints: true },
   });
   const own = (id: number | null) => enrollments.find((e) => e.playerId === id)?.targetPoints ?? null;
-  return matchContext(settings.rules, own(m.playerAId), own(m.playerBId), hasEqualizingInning(settings.rules, m.phase.type));
+  const eq = hasEqualizingInning(settings.rules, m.phase.type);
+  return {
+    settings,
+    ctx: matchContext(settings.rules, own(m.playerAId), own(m.playerBId), eq),
+    setsCtx: {
+      ...setMatchContext(settings.rules, own(m.playerAId), own(m.playerBId), eq),
+      setTiebreakMode: effectiveSetTiebreakMode(settings.rules, m.phase.type),
+    },
+  };
+}
+
+/** Verifica que la mesa y los jugadores no estén ya en otra partida EN_JUEGO del mismo torneo. */
+async function assertTableAndPlayersFree(tx: Tx, m: LoadedMatch) {
+  const tournamentId = m.phase.tournamentId;
+  const live = await tx.match.findMany({
+    where: { phase: { tournamentId }, status: 'EN_JUEGO', id: { not: m.id } },
+    select: { order: true, tableNumber: true, venueName: true, playerAId: true, playerBId: true, phase: { select: { name: true } } },
+  });
+  if (m.tableNumber !== null) {
+    const venues = venuesOf(m);
+    const key = venueKey(m.venueName, venues);
+    const busy = live.find((x) => x.tableNumber === m.tableNumber && venueKey(x.venueName, venues) === key);
+    if (busy) {
+      const where = m.venueName ? ` de ${m.venueName}` : '';
+      throw new MatchOpError(409, ErrorCode.TABLE_BUSY, `La mesa ${m.tableNumber}${where} está ocupada por P${busy.order} (${busy.phase.name}).`);
+    }
+  }
+  const players = [m.playerAId, m.playerBId];
+  const clash = live.find((x) => players.includes(x.playerAId) || players.includes(x.playerBId));
+  if (clash) {
+    throw new MatchOpError(409, ErrorCode.PLAYER_BUSY, `Uno de los jugadores ya está en juego en P${clash.order} (${clash.phase.name}).`);
+  }
 }
 
 // ─────────────────────────── Programación y estado ───────────────────────────
@@ -196,26 +241,7 @@ export async function setMatchStatus(tx: Tx, matchId: number, status: 'EN_JUEGO'
     // Una partida de "Clasificado nº k" / "1º Grupo A"… no tiene jugadores hasta que su origen se
     // decide (la fase anterior terminó y sin empates pendientes): esto también bloquea el cuadro.
     assertPlayersKnown(m);
-    const tournamentId = m.phase.tournamentId;
-    const live = await tx.match.findMany({
-      where: { phase: { tournamentId }, status: 'EN_JUEGO', id: { not: m.id } },
-      select: { order: true, tableNumber: true, venueName: true, playerAId: true, playerBId: true, phase: { select: { name: true } } },
-    });
-    if (m.tableNumber !== null) {
-      // Ocupada = misma SEDE y misma mesa (con varias sedes, la mesa 1 de cada una es distinta)
-      const venues = venuesOf(m);
-      const key = venueKey(m.venueName, venues);
-      const busy = live.find((x) => x.tableNumber === m.tableNumber && venueKey(x.venueName, venues) === key);
-      if (busy) {
-        const where = m.venueName ? ` de ${m.venueName}` : '';
-        throw new MatchOpError(409, ErrorCode.TABLE_BUSY, `La mesa ${m.tableNumber}${where} está ocupada por P${busy.order} (${busy.phase.name}).`);
-      }
-    }
-    const players = [m.playerAId, m.playerBId];
-    const clash = live.find((x) => players.includes(x.playerAId) || players.includes(x.playerBId));
-    if (clash) {
-      throw new MatchOpError(409, ErrorCode.PLAYER_BUSY, `Uno de los jugadores ya está en juego en P${clash.order} (${clash.phase.name}).`);
-    }
+    await assertTableAndPlayersFree(tx, m);
     await tx.match.update({ where: { id: matchId }, data: { status: 'EN_JUEGO', startedAt: new Date() } });
   } else {
     if (m.status !== 'EN_JUEGO') {
@@ -241,7 +267,10 @@ export async function saveResult(tx: Tx, matchId: number, input: ResultInput, op
   assertNotAutomatic(m);
   assertFresh(m, opts.expectedUpdatedAt);
 
-  const ctx = await contextFor(tx, m);
+  const { settings, ctx } = await contextFor(tx, m);
+  if (isSetsMatch(settings.rules)) {
+    throw new MatchOpError(400, ErrorCode.INVALID_RESULT, 'Esta fase se juega por sets: registra el resultado por sets.');
+  }
   const evaluation = evaluateResult(input, ctx);
   if (!evaluation.valid) {
     throw new MatchOpError(
@@ -279,6 +308,108 @@ export async function saveResult(tx: Tx, matchId: number, input: ResultInput, op
   return evaluation;
 }
 
+/** Guarda sets parciales (mientras la partida queda EN_JUEGO) o el resultado completo por sets. */
+export async function saveSetsResult(tx: Tx, matchId: number, input: SetMatchInput, opts: SaveResultOptions) {
+  const m = await lockAndLoad(tx, matchId, 'enterResults');
+  assertPlayersKnown(m);
+  assertNotAutomatic(m);
+  assertFresh(m, opts.expectedUpdatedAt);
+
+  const { settings, setsCtx } = await contextFor(tx, m);
+  if (!isSetsMatch(settings.rules)) {
+    throw new MatchOpError(400, ErrorCode.INVALID_RESULT, 'Esta fase es de partida única, no por sets.');
+  }
+
+  const evaluation = evaluateSetMatch(input, setsCtx);
+  if (!evaluation.valid) {
+    throw new MatchOpError(
+      400,
+      ErrorCode.INVALID_RESULT,
+      evaluation.errors[0]?.message ?? 'El resultado por sets no es válido.',
+      evaluation.errors.map((e) => `${e.field}: ${e.message}`),
+    );
+  }
+
+  const isCorrection = m.status === 'FINALIZADA';
+  if (isCorrection && !evaluation.complete) {
+    throw new MatchOpError(
+      409,
+      ErrorCode.INVALID_STATE,
+      'Esta partida ya finalizó: completa los sets o anula el resultado antes de dejarla en juego.',
+    );
+  }
+  if (m.status === 'PENDIENTE' && !evaluation.complete) {
+    await assertTableAndPlayersFree(tx, m);
+  }
+
+  const now = new Date();
+  const winnerId = evaluation.winnerSide === 'A' ? m.playerAId : evaluation.winnerSide === 'B' ? m.playerBId : null;
+
+  // Consultas secuenciales dentro de la transacción (pg no admite paralelo en una misma tx)
+  await tx.matchSet.deleteMany({ where: { matchId } });
+  await tx.matchSet.createMany({
+    data: input.sets.map((s, idx) => {
+      const ev = evaluation.sets[idx].evaluation;
+      const setWinnerId = ev.winnerSide === 'A' ? m.playerAId : ev.winnerSide === 'B' ? m.playerBId : null;
+      return {
+        matchId,
+        setNumber: s.setNumber,
+        breakSide: s.breakSide,
+        caromsA: s.caromsA,
+        caromsB: s.caromsB,
+        inningsA: s.inningsA,
+        inningsB: s.inningsB,
+        highRunA: s.highRunA,
+        highRunB: s.highRunB,
+        highRunInningA: s.highRunA > 0 ? (s.highRunInningA ?? null) : null,
+        highRunInningB: s.highRunB > 0 ? (s.highRunInningB ?? null) : null,
+        tiebreakA: ev.decidedBy === 'DESEMPATE' ? (s.tiebreakA ?? null) : null,
+        tiebreakB: ev.decidedBy === 'DESEMPATE' ? (s.tiebreakB ?? null) : null,
+        winnerId: setWinnerId,
+      };
+    }),
+  });
+
+  const data = {
+    status: evaluation.complete ? ('FINALIZADA' as const) : ('EN_JUEGO' as const),
+    outcome: evaluation.complete ? ('NORMAL' as const) : null,
+    outcomeNote: null,
+    isAutomatic: false,
+    breakSide: input.sets[0].breakSide,
+    caromsA: evaluation.caromsA,
+    caromsB: evaluation.caromsB,
+    inningsA: evaluation.inningsA,
+    inningsB: evaluation.inningsB,
+    highRunA: evaluation.highRunA,
+    highRunB: evaluation.highRunB,
+    highRunInningA: evaluation.highRunInningA,
+    highRunInningB: evaluation.highRunInningB,
+    setsA: evaluation.setsA,
+    setsB: evaluation.setsB,
+    setTiebreakAction: evaluation.resolvedTiebreakAction,
+    tiebreakA: evaluation.resolvedTiebreakAction === 'PENALTIES' ? (input.tiebreakA ?? null) : null,
+    tiebreakB: evaluation.resolvedTiebreakAction === 'PENALTIES' ? (input.tiebreakB ?? null) : null,
+    winnerId: evaluation.complete ? winnerId : null,
+    startedAt: m.startedAt ?? now,
+    playedAt: evaluation.complete ? (isCorrection ? (m.playedAt ?? opts.playedAt ?? now) : (opts.playedAt ?? now)) : null,
+  };
+
+  await tx.match.update({ where: { id: matchId }, data });
+  await log(
+    tx,
+    matchId,
+    opts.userId,
+    isCorrection ? 'CORRECCION' : 'CARGA',
+    isCorrection ? pickResult(m) : null,
+    pickResult(data),
+    evaluation.complete ? null : `Progreso parcial (${evaluation.setsA}-${evaluation.setsB})`,
+  );
+  if (evaluation.complete) {
+    await syncOrThrow(tx, m.phase.tournamentId);
+  }
+  return evaluation;
+}
+
 export async function recordWalkover(
   tx: Tx,
   matchId: number,
@@ -297,6 +428,7 @@ export async function recordWalkover(
     winnerId: input.winnerSide === 'A' ? m.playerAId : m.playerBId,
     playedAt: m.playedAt ?? new Date(),
   };
+  await tx.matchSet.deleteMany({ where: { matchId } });
   await tx.match.update({ where: { id: matchId }, data });
   await log(tx, matchId, opts.userId, 'WO', m.status === 'FINALIZADA' ? pickResult(m) : null, pickResult(data), data.outcomeNote);
   await syncOrThrow(tx, m.phase.tournamentId);
@@ -306,9 +438,10 @@ export async function recordWalkover(
 export async function annulResult(tx: Tx, matchId: number, opts: { userId: number | null; note?: string | null }) {
   const m = await lockAndLoad(tx, matchId, 'enterResults');
   assertNotAutomatic(m);
-  if (m.status !== 'FINALIZADA') {
+  if (m.status !== 'FINALIZADA' && m.status !== 'EN_JUEGO') {
     throw new MatchOpError(409, ErrorCode.INVALID_STATE, 'Esta partida no tiene un resultado para anular.');
   }
+  await tx.matchSet.deleteMany({ where: { matchId } });
   await tx.match.update({ where: { id: matchId }, data: { ...CLEAR_RESULT, status: 'PENDIENTE', startedAt: null } });
   await log(tx, matchId, opts.userId, 'ANULACION', pickResult(m), null, opts.note?.trim() || null);
   await syncOrThrow(tx, m.phase.tournamentId);

@@ -6,7 +6,13 @@ import { PrismaService } from '../prisma/prisma.service.js';
 import { ImageService } from '../storage/image.service.js';
 import { StorageService } from '../storage/storage.service.js';
 import type { PhaseSettings } from '../tournaments/engine/build-fixture.js';
-import { type PhaseType, hasEqualizingInning } from '../tournaments/engine/config.types.js';
+import {
+  type PhaseType,
+  effectiveBestOfSets,
+  effectiveSetTiebreakMode,
+  hasEqualizingInning,
+  setsNeededToWin,
+} from '../tournaments/engine/config.types.js';
 import { advantages, matchContext } from '../tournaments/engine/match-result.js';
 import { checkAction } from '../tournaments/engine/tournament-policy.js';
 import { TOURNAMENT_DETAIL_INCLUDE, toTournamentDetail } from '../tournaments/tournament-views.js';
@@ -15,6 +21,7 @@ import type {
   MatchResultDto,
   ResolveTieDto,
   RetirePlayerDto,
+  SaveSetMatchDto,
   ScheduleMatchDto,
   WalkoverDto,
 } from './dto/match.dto.js';
@@ -26,6 +33,7 @@ import {
   resolveTie,
   retirePlayer,
   saveResult,
+  saveSetsResult,
   scheduleMatch,
   setMatchStatus,
 } from './match-operations.js';
@@ -57,6 +65,8 @@ export class MatchesService {
     const rules = (phase.settings as unknown as PhaseSettings).rules;
     const own = (id: number | undefined) => t.players.find((p) => p.playerId === id)?.targetPoints ?? null;
     const equalizingInning = hasEqualizingInning(rules, phase.type as PhaseType);
+    const bestOfSets = effectiveBestOfSets(rules);
+    const setTiebreakMode = effectiveSetTiebreakMode(rules, phase.type as PhaseType);
     const ctx = matchContext(rules, own(match.a.player?.id), own(match.b.player?.id), equalizingInning);
     const adv = advantages(ctx);
 
@@ -78,6 +88,9 @@ export class MatchesService {
         inningsLimit: rules.inningsLimit,
         allowDraws: rules.allowDraws,
         equalizingInning,
+        bestOfSets,
+        setsToWin: setsNeededToWin(bestOfSets),
+        setTiebreakMode,
         targetA: ctx.targetA,
         targetB: ctx.targetB,
         advantageA: adv.A,
@@ -127,6 +140,36 @@ export class MatchesService {
           highRunInningB: dto.highRunInningB ?? null,
           tiebreakA: dto.tiebreakA ?? null,
           tiebreakB: dto.tiebreakB ?? null,
+        },
+        { userId: user.id, expectedUpdatedAt: dto.expectedUpdatedAt ? new Date(dto.expectedUpdatedAt) : null },
+      ),
+    );
+  }
+
+  saveSetsResult(matchId: number, dto: SaveSetMatchDto, user: AuthUser) {
+    return this.run(matchId, (tx) =>
+      saveSetsResult(
+        tx,
+        matchId,
+        {
+          sets: dto.sets.map((s) => ({
+            setNumber: s.setNumber,
+            breakSide: s.breakSide,
+            caromsA: s.caromsA,
+            caromsB: s.caromsB,
+            inningsA: s.inningsA,
+            inningsB: s.inningsB,
+            highRunA: s.highRunA,
+            highRunB: s.highRunB,
+            highRunInningA: s.highRunInningA ?? null,
+            highRunInningB: s.highRunInningB ?? null,
+            tiebreakA: s.tiebreakA ?? null,
+            tiebreakB: s.tiebreakB ?? null,
+          })),
+          setTiebreakAction: dto.setTiebreakAction ?? null,
+          tiebreakA: dto.tiebreakA ?? null,
+          tiebreakB: dto.tiebreakB ?? null,
+          allowPartial: !!dto.allowPartial,
         },
         { userId: user.id, expectedUpdatedAt: dto.expectedUpdatedAt ? new Date(dto.expectedUpdatedAt) : null },
       ),

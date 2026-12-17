@@ -36,7 +36,7 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
   discardFixture: ['BORRADOR'],
   generateBracket: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO'],
   moveGroupPlayers: ['BORRADOR', 'PROGRAMADO'],
-  delete: ['BORRADOR', 'PROGRAMADO'],
+  delete: ['BORRADOR', 'PROGRAMADO', 'EN_CURSO', 'FINALIZADO'],
   scheduleMatches: ['PROGRAMADO', 'EN_CURSO'],
   enterResults: ['EN_CURSO'],
   retirePlayers: ['EN_CURSO'],
@@ -47,7 +47,7 @@ const ALLOWED: Record<TournamentAction, readonly TournamentStatus[]> = {
 
 /** Acciones que además exigen que no se haya jugado ninguna partida. */
 const REQUIRES_NO_PLAYED_MATCHES: readonly TournamentAction[] = [
-  'generateFixture', 'moveGroupPlayers', 'delete', 'generateBracket', 'editCategoryDistances',
+  'generateFixture', 'moveGroupPlayers', 'generateBracket', 'editCategoryDistances',
 ];
 
 /** Mensajes propios cuando la acción se bloquea por partidas jugadas. */

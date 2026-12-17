@@ -166,9 +166,12 @@ describe('permisos por estado', () => {
     expect(played?.message).toContain('partida(s) de eliminación');
   });
 
-  it('FINALIZADO es de solo lectura', () => {
-    for (const a of ['editInfo', 'editConfig', 'enroll', 'generateFixture', 'moveGroupPlayers', 'delete'] as const) {
+  it('FINALIZADO es de solo lectura (salvo eliminar el torneo)', () => {
+    for (const a of ['editInfo', 'editConfig', 'enroll', 'generateFixture', 'moveGroupPlayers'] as const) {
       expect(checkAction(a, 'FINALIZADO')).not.toBeNull();
+    }
+    for (const s of ['BORRADOR', 'PROGRAMADO', 'EN_CURSO', 'FINALIZADO'] as const) {
+      expect(checkAction('delete', s, { playedMatches: 10 })).toBeNull();
     }
   });
 });

@@ -70,6 +70,7 @@ export const TOURNAMENT_DETAIL_INCLUDE = {
         orderBy: [{ order: 'asc' }],
         include: {
           slots: true,
+          sets: { orderBy: { setNumber: 'asc' } },
           playerA: { select: PUBLIC_PLAYER_SELECT },
           playerB: { select: PUBLIC_PLAYER_SELECT },
         },
@@ -110,6 +111,24 @@ export interface MatchSideView {
   rank: number | null;
 }
 
+export interface MatchSetView {
+  id: number;
+  setNumber: number;
+  breakSide: 'A' | 'B';
+  caromsA: number;
+  caromsB: number;
+  inningsA: number;
+  inningsB: number;
+  highRunA: number;
+  highRunB: number;
+  highRunInningA: number | null;
+  highRunInningB: number | null;
+  tiebreakA: number | null;
+  tiebreakB: number | null;
+  winnerId: number | null;
+  winnerSide: 'A' | 'B' | null;
+}
+
 export interface MatchView {
   id: number;
   order: number | null;
@@ -140,6 +159,10 @@ export interface MatchView {
     highRunInningB: number | null;
     tiebreakA: number | null;
     tiebreakB: number | null;
+    setsA: number | null;
+    setsB: number | null;
+    setTiebreakAction: string | null;
+    sets: MatchSetView[];
     winnerId: number | null;
     /** null = sin ganador (empate o partida sin terminar). */
     winnerSide: 'A' | 'B' | null;
@@ -175,6 +198,9 @@ export interface OverallStandingView {
   caromsFor: number;
   caromsAgainst: number;
   caromDiff: number;
+  setsWon: number;
+  setsLost: number;
+  setDiff: number;
   innings: number;
   average: number;
   highRun: number;
@@ -334,6 +360,33 @@ function toMatchView(storage: StorageService, m: MatchRow, ctx: MatchContext): M
       highRunInningB: m.highRunInningB,
       tiebreakA: m.tiebreakA,
       tiebreakB: m.tiebreakB,
+      setsA: m.setsA,
+      setsB: m.setsB,
+      setTiebreakAction: m.setTiebreakAction,
+      sets: (m.sets ?? []).map((s) => ({
+        id: s.id,
+        setNumber: s.setNumber,
+        breakSide: s.breakSide,
+        caromsA: s.caromsA,
+        caromsB: s.caromsB,
+        inningsA: s.inningsA,
+        inningsB: s.inningsB,
+        highRunA: s.highRunA,
+        highRunB: s.highRunB,
+        highRunInningA: s.highRunInningA,
+        highRunInningB: s.highRunInningB,
+        tiebreakA: s.tiebreakA,
+        tiebreakB: s.tiebreakB,
+        winnerId: s.winnerId,
+        winnerSide:
+          s.winnerId === null
+            ? null
+            : s.winnerId === m.playerAId
+              ? ('A' as const)
+              : s.winnerId === m.playerBId
+                ? ('B' as const)
+                : null,
+      })),
       winnerId: m.winnerId,
       winnerSide,
       outcome: m.outcome,

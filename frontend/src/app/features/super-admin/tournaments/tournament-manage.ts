@@ -160,13 +160,16 @@ export class TournamentManage {
   protected askDelete() {
     const t = this.t()!;
     this.confirmation.set({
-      title: '¿Eliminar torneo?',
-      message: `Se eliminará "${t.name}" con sus inscripciones y su fixture. No se puede deshacer.`,
-      confirmLabel: 'Eliminar',
+      title: '¿Eliminar torneo por completo?',
+      message:
+        `Se eliminará definitivamente "${t.name}" (${t.playerCount} inscritos, ${t.matchCounts.playedMatches} partidas jugadas), ` +
+        'junto con sus inscripciones, fases, grupos, partidas, sets, fotos e historial. ' +
+        'Los jugadores conservarán su ficha personal, pero su historial en este torneo desaparecerá. Esta acción no se puede deshacer.',
+      confirmLabel: 'Eliminar definitivamente',
       danger: true,
       run: async () => {
         await this.api.remove(t.id);
-        this.toast.success('Torneo eliminado.');
+        this.toast.success('Torneo eliminado por completo.');
         await this.router.navigateByUrl('/super-admin/torneos');
       },
     });

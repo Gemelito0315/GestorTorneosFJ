@@ -55,4 +55,33 @@ describe('MatchCard', () => {
     expect(el.querySelector('.match')?.classList).toContain('is-live');
     expect(text(el)).toContain('En juego · Mesa 3');
   });
+
+  it('muestra el marcador en sets y el detalle de cada set', () => {
+    const el = render(
+      makeMatch(
+        { status: 'FINALIZADA' },
+        {
+          caromsA: 42,
+          caromsB: 33,
+          inningsA: 30,
+          inningsB: 30,
+          highRunA: 5,
+          highRunB: 4,
+          setsA: 2,
+          setsB: 1,
+          sets: [
+            { id: 1, setNumber: 1, breakSide: 'A', caromsA: 15, caromsB: 10, inningsA: 10, inningsB: 10, highRunA: 5, highRunB: 3, highRunInningA: 2, highRunInningB: 4, tiebreakA: null, tiebreakB: null, winnerId: 1, winnerSide: 'A' },
+            { id: 2, setNumber: 2, breakSide: 'B', caromsA: 12, caromsB: 15, inningsA: 10, inningsB: 10, highRunA: 4, highRunB: 4, highRunInningA: 1, highRunInningB: 3, tiebreakA: null, tiebreakB: null, winnerId: 2, winnerSide: 'B' },
+            { id: 3, setNumber: 3, breakSide: 'A', caromsA: 15, caromsB: 8, inningsA: 10, inningsB: 10, highRunA: 4, highRunB: 2, highRunInningA: 3, highRunInningB: 2, tiebreakA: null, tiebreakB: null, winnerId: 1, winnerSide: 'A' },
+          ],
+          winnerId: 1,
+          winnerSide: 'A',
+          outcome: 'NORMAL',
+        },
+      ),
+    );
+    const scores = [...el.querySelectorAll('.match__score')].map((s) => s.textContent?.trim());
+    expect(scores).toEqual(['2', '1']);
+    expect(text(el)).toContain('Sets: 15-10, 12-15, 15-8');
+  });
 });

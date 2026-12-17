@@ -95,7 +95,10 @@
       <div class="head__titles">
         <h1 class="page-title">{{ isCorrection() ? 'Corregir resultado' : 'Cargar resultado' }}</h1>
         <p class="head__rules text-muted">
-          A <strong>{{ d.rules.distance }}</strong> carambolas
+          @if (isSetsMatch()) {
+            Al mejor de <strong>{{ d.rules.bestOfSets }}</strong> sets (gana <strong>{{ d.rules.setsToWin }}</strong>) ·
+          }
+          A <strong>{{ d.rules.distance }}</strong> carambolas{{ isSetsMatch() ? ' por set' : '' }}
           @if (d.rules.inningsLimit) { · límite <strong>{{ d.rules.inningsLimit }}</strong> entradas }
           · {{ d.rules.equalizingInning ? 'con contrasalida' : 'sin contrasalida' }}
           · {{ d.rules.allowDraws ? 'se permite empate' : 'sin empate (desempate obligatorio)' }}
@@ -129,7 +132,14 @@
     }
 
     @if (ready()) {
-      <form class="result-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
+      @if (isSetsMatch()) {
+        <div class="result-form">
+          <app-sets-result-panel [detail]="d" [canEdit]="canEdit()" [busy]="busy()"
+                                 (savePartial)="saveSets($event)" (saveFinal)="saveSets($event)" />
+          <app-sheet-photo-field [savedUrl]="m.result.sheetPhotoUrl ?? null" [canEdit]="canEdit()" [(file)]="photoFile" [(removed)]="photoRemoved" />
+        </div>
+      } @else {
+        <form class="result-form" [formGroup]="form" (ngSubmit)="save()" novalidate>
         <!-- Tablero digital estilo marcador oficial -->
         <div class="scoreboard card">
           <!-- Salida: la define el arrime y la anota el juez en la planilla -->
@@ -209,6 +219,7 @@
           }
         </div>
       </form>
+      }
 
       <!-- ACCIONES ADICIONALES -->
       @if (d.allowedActions.enterResults && !isAutomatic()) {
@@ -220,7 +231,7 @@
             </button>
           }
           <button type="button" class="btn btn--ghost btn--sm" [disabled]="busy()" (click)="openModal('wo')">Registrar W.O.</button>
-          @if (m.status === 'FINALIZADA') {
+          @if (m.status === 'FINALIZADA' || hasSavedSets()) {
             <button type="button" class="btn btn--ghost btn--sm text-danger" [disabled]="busy()" (click)="openModal('annul')">Anular resultado</button>
           }
         </div>

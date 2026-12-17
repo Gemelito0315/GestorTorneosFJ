@@ -27,7 +27,29 @@
             <input class="form-control" type="number" min="0" max="10" aria-label="Puntos por derrota"
                    [value]="config().rules.points.loss" (change)="setPoints('loss', num($event))" />
           </span>
+          @if ((config().rules.bestOfSets ?? 1) > 1 && (config().rules.points.win !== 3 || config().rules.points.draw !== 2 || config().rules.points.loss !== 1)) {
+            <button type="button" class="link-btn" (click)="applySetsPoints()">Usar 3 / 2 / 1 (torneo por sets)</button>
+          }
         </div>
+        <label class="form-field">
+          <span class="form-label">Modalidad de partida</span>
+          <select class="form-control" (change)="setBestOfSets($event)">
+            @for (opt of setFormatOptions; track opt.value) {
+              <option [value]="opt.value" [selected]="(config().rules.bestOfSets ?? 1) === opt.value">{{ opt.label }}</option>
+            }
+          </select>
+          <span class="form-hint">En sets, la distancia aplica a cada set.</span>
+        </label>
+        @if ((config().rules.bestOfSets ?? 1) > 1) {
+          <label class="form-field">
+            <span class="form-label">Si empatan la serie en sets</span>
+            <select class="form-control" (change)="setSetTiebreakMode($event)">
+              @for (m of setTiebreakModes; track m) {
+                <option [value]="m" [selected]="(config().rules.setTiebreakMode ?? 'CHOICE') === m">{{ setTiebreakLabels[m] }}</option>
+              }
+            </select>
+          </label>
+        }
       </div>
       <div class="checks">
         <label><input type="checkbox" [checked]="config().rules.allowDraws" (change)="setRule('allowDraws', !config().rules.allowDraws)" /> Se permite empate (en grupos/liga)</label>
@@ -240,6 +262,28 @@
                 <option value="false" [selected]="phase.overrides?.equalizingInning === false">No: la amarilla queda con una entrada menos</option>
               </select>
             </label>
+            <label class="form-field">
+              <span class="form-label">Modalidad de partida</span>
+              <select class="form-control" (change)="phaseBestOfSets(i, $event)">
+                <option value="" [selected]="phase.overrides?.bestOfSets === undefined">Como la general</option>
+                @for (opt of setFormatOptions; track opt.value) {
+                  <option [value]="opt.value" [selected]="phase.overrides?.bestOfSets === opt.value">{{ opt.label }}</option>
+                }
+              </select>
+            </label>
+            @if ((phase.overrides?.bestOfSets ?? config().rules.bestOfSets ?? 1) > 1) {
+              <label class="form-field">
+                <span class="form-label">Desempate de la serie</span>
+                <select class="form-control" (change)="phaseSetTiebreakMode(i, $event)">
+                  <option value="" [selected]="phase.overrides?.setTiebreakMode === undefined">Como la general</option>
+                  @for (m of setTiebreakModes; track m) {
+                    @if (phase.type !== 'ELIMINACION' || m !== 'DRAW') {
+                      <option [value]="m" [selected]="phase.overrides?.setTiebreakMode === m">{{ setTiebreakLabels[m] }}</option>
+                    }
+                  }
+                </select>
+              </label>
+            }
           </div>
         </details>
 

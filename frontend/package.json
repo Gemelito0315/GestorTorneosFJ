@@ -1,10 +1,14 @@
 {
   "name": "frontend",
   "version": "0.0.0",
+  "type": "module",
   "scripts": {
     "ng": "ng",
     "start": "ng serve",
     "build": "ng build",
+    "build:cloudflare": "ng build && node scripts/prepare-cloudflare.mjs",
+    "cf:deploy:dry": "npm run build:cloudflare && cf deploy --prebuilt --dry-run",
+    "cf:deploy": "npm run build:cloudflare && cf deploy --prebuilt",
     "watch": "ng build --watch --configuration development",
     "test": "ng test",
     "serve:ssr:frontend": "node dist/frontend/server/server.mjs"
@@ -30,8 +34,10 @@
     "@angular/build": "^22.2.7",
     "@angular/cli": "^22.2.7",
     "@angular/compiler-cli": "^22.2.0",
+    "@cloudflare/workers-types": "^5.20261216.1",
     "@types/express": "^5.0.1",
     "@types/node": "^22.12.0",
+    "cf": "^1.1.0",
     "jsdom": "^30.0.0",
     "prettier": "^3.8.1",
     "typescript": "~6.0.2",

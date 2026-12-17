@@ -1,8 +1,10 @@
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Transform, Type } from 'class-transformer';
 import {
+  ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsDateString,
   IsIn,
   IsInt,
@@ -13,6 +15,7 @@ import {
   Min,
   MinLength,
   ValidateIf,
+  ValidateNested,
 } from 'class-validator';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -120,6 +123,112 @@ export class MatchResultDto {
   tiebreakB?: number | null;
 
   @ApiPropertyOptional({ description: 'updatedAt de la partida que vio el admin (evita pisar cambios de otro admin)' })
+  @IsOptional()
+  @IsDateString({}, { message: 'expectedUpdatedAt debe ser una fecha válida' })
+  expectedUpdatedAt?: string;
+}
+
+export class MatchSetInputDto {
+  @ApiProperty({ example: 1, description: 'Número del set (1, 2, 3...)' })
+  @Type(() => Number)
+  @IsInt({ message: 'setNumber debe ser un número entero' })
+  @Min(1, { message: 'setNumber debe ser 1 o mayor' })
+  @Max(20, { message: 'setNumber es demasiado grande' })
+  setNumber: number;
+
+  @ApiProperty({ enum: ['A', 'B'] })
+  @IsIn(['A', 'B'], { message: 'Indica quién salió con la bola blanca en este set (A o B)' })
+  breakSide: 'A' | 'B';
+
+  @ApiProperty({ example: 15 })
+  @apply(...count('caromsA'))
+  caromsA: number;
+
+  @ApiProperty({ example: 10 })
+  @apply(...count('caromsB'))
+  caromsB: number;
+
+  @ApiProperty({ example: 12 })
+  @apply(...count('inningsA'))
+  inningsA: number;
+
+  @ApiProperty({ example: 11 })
+  @apply(...count('inningsB'))
+  inningsB: number;
+
+  @ApiProperty({ example: 4 })
+  @apply(...count('highRunA'))
+  highRunA: number;
+
+  @ApiProperty({ example: 3 })
+  @apply(...count('highRunB'))
+  highRunB: number;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('highRunInningA'))
+  highRunInningA?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('highRunInningB'))
+  highRunInningB?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('tiebreakA'))
+  tiebreakA?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('tiebreakB'))
+  tiebreakB?: number | null;
+}
+
+export class SaveSetMatchDto {
+  @ApiProperty({ type: [MatchSetInputDto] })
+  @IsArray({ message: 'sets debe ser una lista de sets' })
+  @ArrayMinSize(1, { message: 'Registra al menos un set' })
+  @ArrayMaxSize(20, { message: 'Demasiados sets' })
+  @ValidateNested({ each: true })
+  @Type(() => MatchSetInputDto)
+  sets: MatchSetInputDto[];
+
+  @ApiPropertyOptional({ enum: ['EXTRA_SET', 'PENALTIES', 'DRAW'], nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @IsIn(['EXTRA_SET', 'PENALTIES', 'DRAW'], { message: 'setTiebreakAction debe ser EXTRA_SET, PENALTIES o DRAW' })
+  setTiebreakAction?: 'EXTRA_SET' | 'PENALTIES' | 'DRAW' | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('tiebreakA'))
+  tiebreakA?: number | null;
+
+  @ApiPropertyOptional({ nullable: true })
+  @IsOptional()
+  @Transform(emptyToNull)
+  @ValidateIf((_, v) => v !== null)
+  @apply(...count('tiebreakB'))
+  tiebreakB?: number | null;
+
+  @ApiPropertyOptional({ description: 'true para guardar sets parciales mientras la partida sigue EN_JUEGO' })
+  @IsOptional()
+  @IsBoolean({ message: 'allowPartial debe ser true o false' })
+  allowPartial?: boolean;
+
+  @ApiPropertyOptional()
   @IsOptional()
   @IsDateString({}, { message: 'expectedUpdatedAt debe ser una fecha válida' })
   expectedUpdatedAt?: string;

@@ -6,6 +6,8 @@ import {
   type PhaseConfig,
   type PhaseType,
   type TournamentConfig,
+  effectiveBestOfSets,
+  resolveRules,
 } from './config.types.js';
 import { adjustmentRound, bracketRoundNames, isPowerOfTwo, knockoutMatchCount, knockoutRoundName, nextPowerOfTwo } from './bracket.js';
 import { groupLayout } from './groups.js';
@@ -128,6 +130,9 @@ export function validateTournamentConfig(
     if (phase.overrides?.tiebreakers && new Set(phase.overrides.tiebreakers).size !== phase.overrides.tiebreakers.length) {
       error(`${path}.overrides.tiebreakers`, 'Los criterios de desempate no se pueden repetir.');
     }
+    if (phase.type === 'ELIMINACION' && phase.overrides?.setTiebreakMode === 'DRAW') {
+      error(`${path}.overrides.setTiebreakMode`, 'En eliminación directa no se puede dejar empate como desempate.');
+    }
 
     let summary: PhaseSummary;
     switch (phase.type) {
@@ -140,6 +145,11 @@ export function validateTournamentConfig(
       case 'ELIMINACION':
         summary = checkKnockout(phase, index, path, actual.autoKnockoutEntrants?.get(index) ?? incoming, prev, phases[index - 1], error, warn);
         break;
+    }
+    const phaseRules = resolveRules(config.rules, phase);
+    const sets = effectiveBestOfSets(phaseRules);
+    if (sets > 1) {
+      summary.description = `${summary.description} · al mejor de ${sets} sets (${phaseRules.distance} car./set)`;
     }
     phases.push(summary);
     incoming = summary.qualifiers;

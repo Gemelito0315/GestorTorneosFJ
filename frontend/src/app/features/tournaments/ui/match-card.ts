@@ -57,11 +57,14 @@ import { formatAverage, formatDateTime, hasPlayedResult, scoreText } from '../..
             <span class="match__name">{{ side.data.label }}</span>
           }
           @if (side.score) {
-            <span class="match__score numeric" [attr.title]="side.data.advantage ? 'Carambolas (+ventaja por hándicap) = puntaje' : null">{{ side.score }}</span>
+            <span class="match__score numeric" [attr.title]="side.scoreTitle">{{ side.score }}</span>
           } @else if (side.winner && m.result.outcome !== 'NORMAL') {
             <span class="match__score">✓</span>
           }
         </div>
+      }
+      @if (setsLine(); as line) {
+        <p class="match__foot match__sets numeric">{{ line }}</p>
       }
       @if (played()) {
         <p class="match__foot numeric">
@@ -115,14 +118,33 @@ export class MatchCard {
     return inningsA === inningsB ? `${inningsA}` : `${inningsA} / ${inningsB}`;
   });
 
+  protected readonly setsLine = computed(() => {
+    const sets = this.match().result.sets;
+    if (!sets?.length) return null;
+    return `Sets: ${sets.map((s) => `${s.caromsA}-${s.caromsB}`).join(', ')}`;
+  });
+
   protected readonly sides = computed(() => {
     const m = this.match();
-    const build = (data: MatchSide, side: 'A' | 'B', caroms: number | null) => ({
+    const hasSets = m.result.setsA !== null && m.result.setsA !== undefined && m.result.setsB !== null && m.result.setsB !== undefined;
+    const build = (data: MatchSide, side: 'A' | 'B', caroms: number | null, sets: number | null | undefined) => ({
       data,
-      score: m.result.outcome === 'NORMAL' ? scoreText(caroms, data.advantage) : '',
+      score: hasSets
+        ? `${sets}`
+        : m.result.outcome === 'NORMAL'
+          ? scoreText(caroms, data.advantage)
+          : '',
+      scoreTitle: hasSets
+        ? 'Sets ganados'
+        : data.advantage
+          ? 'Carambolas (+ventaja por hándicap) = puntaje'
+          : null,
       winner: m.status === 'FINALIZADA' && m.result.winnerSide === side,
       direct: this.knockout() && (m.round ?? 1) > 1 && data.sourceType === 'PLAYER',
     });
-    return [build(m.a, 'A', m.result.caromsA), build(m.b, 'B', m.result.caromsB)];
+    return [
+      build(m.a, 'A', m.result.caromsA, m.result.setsA),
+      build(m.b, 'B', m.result.caromsB, m.result.setsB),
+    ];
   });
 }

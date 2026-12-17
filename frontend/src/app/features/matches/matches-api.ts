@@ -3,7 +3,7 @@ import { Injectable, inject } from '@angular/core';
 import { firstValueFrom } from 'rxjs';
 import { environment } from '../../../environments/environment';
 import type { AdminMatchDetail, RetirementPreview } from '../../core/api/api.types';
-import type { ResultInput, Side } from './result-rules';
+import type { ResultInput, SetMatchInput, Side } from './result-rules';
 
 export const ADMIN_MATCHES_URL = `${environment.apiUrl}/admin/matches`;
 const ADMIN_TOURNAMENTS_URL = `${environment.apiUrl}/admin/tournaments`;
@@ -25,6 +25,10 @@ export class MatchesApi {
     return firstValueFrom(
       this.http.put<AdminMatchDetail>(`${ADMIN_MATCHES_URL}/${id}/result`, { ...result, expectedUpdatedAt }),
     );
+  }
+
+  saveSetsResult(id: number, body: SetMatchInput & { expectedUpdatedAt?: string }) {
+    return firstValueFrom(this.http.put<AdminMatchDetail>(`${ADMIN_MATCHES_URL}/${id}/sets`, body));
   }
 
   walkover(id: number, winnerSide: Side, note?: string, expectedUpdatedAt?: string) {

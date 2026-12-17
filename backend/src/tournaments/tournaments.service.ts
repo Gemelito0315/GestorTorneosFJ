@@ -248,10 +248,39 @@ export class TournamentsService {
 
   async remove(id: number) {
     const t = await this.getOrThrow(id);
-    this.assertPolicy('delete', t.status, (await this.matchCounts(id)).playedMatches);
-    await this.prisma.tournament.delete({ where: { id } });
-    // El archivo se borra solo después de que la base confirmó el borrado
-    if (t.coverPhotoKey) await this.storage.delete(t.coverPhotoKey).catch(() => {});
+    this.assertPolicy('delete', t.status);
+
+    const filesToDelete = await this.prisma.$transaction(async (tx) => {
+      await lockTournament(tx, id);
+      const current = await tx.tournament.findUnique({
+        where: { id },
+        select: { coverPhotoKey: true },
+      });
+      if (!current) throw this.notFound(id);
+
+      const sheetMatches = await tx.match.findMany({
+        where: { phase: { tournamentId: id }, sheetPhotoKey: { not: null } },
+        select: { sheetPhotoKey: true },
+      });
+
+      // Borramos fases e inscripciones antes que el torneo para evitar restricciones FK entre
+      // tournament_players.shiftId (Restrict) y tournament_shifts (Cascade).
+      await tx.phase.deleteMany({ where: { tournamentId: id } });
+      await tx.tournamentPlayer.deleteMany({ where: { tournamentId: id } });
+      await tx.tournament.delete({ where: { id } });
+
+      const keys: string[] = [];
+      if (current.coverPhotoKey) keys.push(current.coverPhotoKey);
+      for (const m of sheetMatches) {
+        if (m.sheetPhotoKey) keys.push(m.sheetPhotoKey);
+      }
+      return keys;
+    });
+
+    // Los archivos se borran solo después de que la base confirmó el borrado
+    for (const key of filesToDelete) {
+      await this.storage.delete(key).catch(() => {});
+    }
   }
 
   async uploadCover(id: number, file: Express.Multer.File) {

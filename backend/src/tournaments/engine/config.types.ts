@@ -12,11 +12,23 @@ export const TIEBREAKERS = [
   'POINTS', // puntos
   'WINS', // partidas ganadas
   'HEAD_TO_HEAD', // enfrentamiento directo
+  'SET_DIFFERENCE', // diferencia de sets (ganados − perdidos)
   'GENERAL_AVERAGE', // promedio general (carambolas / entradas)
   'HIGH_RUN', // mayor serie
   'CAROM_DIFFERENCE', // carambolas a favor − en contra
 ] as const;
 export type Tiebreaker = (typeof TIEBREAKERS)[number];
+
+/** Cómo se resuelve un empate cuando una partida se juega por sets. */
+export const SET_TIEBREAK_MODES = [
+  'CHOICE', // el árbitro/admin elige al momento: set extra, penaltis o dejar empate (si aplica)
+  'EXTRA_SET', // jugar un set más decisivo
+  'PENALTIES', // tiros de salida ("penaltis")
+  'DRAW', // dejar empate en la tabla (solo en fases que admiten empate)
+] as const;
+export type SetTiebreakMode = (typeof SET_TIEBREAK_MODES)[number];
+
+export const SET_FORMAT_SIZES = [1, 3, 5, 7] as const;
 
 /** Cómo entran los jugadores a una eliminación. */
 export const PAIRINGS = ['SEEDED', 'GROUP_CROSS', 'RANKED'] as const;
@@ -47,10 +59,35 @@ export interface Rules {
    * Sin valor = según la fase (sí en grupos y liga, no en eliminación); ver `hasEqualizingInning`.
    */
   equalizingInning?: boolean;
+  /**
+   * Partidas por sets: 1 (o sin valor) = partida única; 3 = al mejor de 3 (2 de 3);
+   * 5 = al mejor de 5 (3 de 5); 7 = al mejor de 7 (4 de 7).
+   */
+  bestOfSets?: number;
+  /** Qué se hace si una partida por sets queda empatada (set extra, penaltis, dejar empate o elegir). */
+  setTiebreakMode?: SetTiebreakMode;
 }
 
 /** Contrasalida por defecto según el tipo de fase: sí en grupos y liga, no en eliminación. */
 export const defaultEqualizingInning = (type: PhaseType) => type !== 'ELIMINACION';
+
+/** Cantidad de sets máximos reglamentarios (1 = partida única). */
+export function effectiveBestOfSets(rules: Partial<Rules>): number {
+  return rules.bestOfSets && rules.bestOfSets > 1 ? rules.bestOfSets : 1;
+}
+
+/** ¿La partida se juega por sets (al mejor de 3, 5, 7…)? */
+export const isSetsMatch = (rules: Partial<Rules>): boolean => effectiveBestOfSets(rules) > 1;
+
+/** Sets que necesita un jugador para ganar una serie al mejor de `bestOfSets` (3 → 2, 5 → 3, 7 → 4). */
+export const setsNeededToWin = (bestOfSets: number): number => Math.floor(Math.max(1, bestOfSets) / 2) + 1;
+
+/** Modo de desempate en sets efectivo (en eliminación nunca queda en DRAW). */
+export function effectiveSetTiebreakMode(rules: Partial<Rules>, type?: PhaseType): SetTiebreakMode {
+  const mode = rules.setTiebreakMode ?? 'CHOICE';
+  if (type === 'ELIMINACION' && mode === 'DRAW') return 'CHOICE';
+  return mode;
+}
 
 /**
  * ¿La fase tiene contrasalida? Las fases guardadas antes de esta regla no tienen el dato
@@ -121,7 +158,12 @@ export function resolveRules(rules: Rules, phase: PhaseConfig): Rules {
     tiebreakers: o.tiebreakers ?? rules.tiebreakers,
     handicap: o.handicap ?? rules.handicap,
     equalizingInning: o.equalizingInning ?? rules.equalizingInning ?? defaultEqualizingInning(phase.type),
+    bestOfSets: o.bestOfSets ?? rules.bestOfSets ?? 1,
+    setTiebreakMode: o.setTiebreakMode ?? rules.setTiebreakMode ?? 'CHOICE',
   };
-  if (phase.type === 'ELIMINACION') resolved.allowDraws = false;
+  if (phase.type === 'ELIMINACION') {
+    resolved.allowDraws = false;
+    if (resolved.setTiebreakMode === 'DRAW') resolved.setTiebreakMode = 'CHOICE';
+  }
   return resolved;
 }

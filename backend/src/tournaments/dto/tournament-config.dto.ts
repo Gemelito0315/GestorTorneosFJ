@@ -30,6 +30,9 @@ import {
   type Pairing,
   PHASE_TYPES,
   type PhaseType,
+  SET_FORMAT_SIZES,
+  SET_TIEBREAK_MODES,
+  type SetTiebreakMode,
   TIEBREAKERS,
   type Tiebreaker,
 } from '../engine/config.types.js';
@@ -90,6 +93,16 @@ export class RulesDto {
   @IsOptional()
   @IsBoolean({ message: 'equalizingInning debe ser true o false' })
   equalizingInning?: boolean;
+
+  @ApiPropertyOptional({ enum: SET_FORMAT_SIZES, description: '1 = partida única; 3 = al mejor de 3 sets (2 de 3); 5 = mejor de 5; 7 = mejor de 7' })
+  @IsOptional()
+  @IsIn(SET_FORMAT_SIZES, { message: `bestOfSets debe ser uno de: ${SET_FORMAT_SIZES.join(', ')}` })
+  bestOfSets?: number;
+
+  @ApiPropertyOptional({ enum: SET_TIEBREAK_MODES, description: 'Desempate en series por sets: CHOICE, EXTRA_SET, PENALTIES o DRAW' })
+  @IsOptional()
+  @IsIn(SET_TIEBREAK_MODES, { message: `setTiebreakMode inválido. Opciones: ${SET_TIEBREAK_MODES.join(', ')}` })
+  setTiebreakMode?: SetTiebreakMode;
 }
 
 /** Lo que una fase puede sobrescribir (el hándicap es solo general). */
@@ -119,6 +132,16 @@ export class RulesOverrideDto {
   @IsOptional()
   @IsBoolean({ message: 'equalizingInning debe ser true o false' })
   equalizingInning?: boolean;
+
+  @ApiPropertyOptional({ enum: SET_FORMAT_SIZES, description: '1 = partida única; 3 = al mejor de 3; 5 = mejor de 5; 7 = mejor de 7' })
+  @IsOptional()
+  @IsIn(SET_FORMAT_SIZES, { message: `bestOfSets debe ser uno de: ${SET_FORMAT_SIZES.join(', ')}` })
+  bestOfSets?: number;
+
+  @ApiPropertyOptional({ enum: SET_TIEBREAK_MODES })
+  @IsOptional()
+  @IsIn(SET_TIEBREAK_MODES, { message: `setTiebreakMode inválido. Opciones: ${SET_TIEBREAK_MODES.join(', ')}` })
+  setTiebreakMode?: SetTiebreakMode;
 }
 
 export class GroupSizingDto {

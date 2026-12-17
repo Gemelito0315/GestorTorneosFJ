@@ -95,7 +95,16 @@ export interface City {
 
 export type TournamentStatus = 'BORRADOR' | 'PROGRAMADO' | 'EN_CURSO' | 'FINALIZADO';
 export type PhaseType = 'GRUPOS' | 'TODOS_CONTRA_TODOS' | 'ELIMINACION';
-export type Tiebreaker = 'POINTS' | 'WINS' | 'HEAD_TO_HEAD' | 'GENERAL_AVERAGE' | 'HIGH_RUN' | 'CAROM_DIFFERENCE';
+export type Tiebreaker =
+  | 'POINTS'
+  | 'WINS'
+  | 'HEAD_TO_HEAD'
+  | 'SET_DIFFERENCE'
+  | 'GENERAL_AVERAGE'
+  | 'HIGH_RUN'
+  | 'CAROM_DIFFERENCE';
+export type SetTiebreakMode = 'CHOICE' | 'EXTRA_SET' | 'PENALTIES' | 'DRAW';
+export type SetTiebreakAction = 'EXTRA_SET' | 'PENALTIES' | 'DRAW';
 export type Pairing = 'SEEDED' | 'GROUP_CROSS' | 'RANKED';
 
 export interface TournamentVenue {
@@ -116,6 +125,10 @@ export interface Rules {
   handicap: boolean;
   /** Contrasalida. Sin valor: sí en grupos y liga, no en eliminación (ver `hasEqualizingInning`). */
   equalizingInning?: boolean;
+  /** Partidas por sets: 1 = partida única; 3 = al mejor de 3; 5 = mejor de 5; 7 = mejor de 7. */
+  bestOfSets?: number;
+  /** Cómo resolver un empate cuando la serie por sets queda igualada. */
+  setTiebreakMode?: SetTiebreakMode;
 }
 
 export type RulesOverride = Partial<Omit<Rules, 'points' | 'handicap'>> & {
@@ -235,6 +248,24 @@ export type MatchOutcome = 'NORMAL' | 'WO' | 'RETIRO';
 
 export type MatchStatus = 'PENDIENTE' | 'EN_JUEGO' | 'FINALIZADA';
 
+export interface MatchSetView {
+  id: number;
+  setNumber: number;
+  breakSide: 'A' | 'B';
+  caromsA: number;
+  caromsB: number;
+  inningsA: number;
+  inningsB: number;
+  highRunA: number;
+  highRunB: number;
+  highRunInningA: number | null;
+  highRunInningB: number | null;
+  tiebreakA: number | null;
+  tiebreakB: number | null;
+  winnerId: number | null;
+  winnerSide: 'A' | 'B' | null;
+}
+
 export interface TournamentMatch {
   id: number;
   order: number | null;
@@ -267,6 +298,10 @@ export interface TournamentMatch {
     highRunInningB: number | null;
     tiebreakA: number | null;
     tiebreakB: number | null;
+    setsA?: number | null;
+    setsB?: number | null;
+    setTiebreakAction?: SetTiebreakAction | null;
+    sets?: MatchSetView[];
     winnerId: number | null;
     winnerSide: 'A' | 'B' | null;
     outcome: MatchOutcome | null;
@@ -301,6 +336,9 @@ export interface StandingRow {
   caromsFor: number;
   caromsAgainst: number;
   caromDiff: number;
+  setsWon?: number;
+  setsLost?: number;
+  setDiff?: number;
   innings: number;
   /** Promedio general: carambolas ÷ entradas de la fase. */
   average: number;
@@ -569,6 +607,9 @@ export interface AdminMatchDetail {
     allowDraws: boolean;
     /** Contrasalida: si la blanca llega, la amarilla tiene una última entrada para igualar. */
     equalizingInning: boolean;
+    bestOfSets?: number;
+    setsToWin?: number;
+    setTiebreakMode?: SetTiebreakMode;
     targetA: number;
     targetB: number;
     advantageA: number;

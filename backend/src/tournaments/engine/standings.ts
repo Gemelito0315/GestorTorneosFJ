@@ -33,6 +33,9 @@ export interface StandingMatch {
   /** Entrada de la mayor serie de cada jugador (null en resultados viejos o con serie 0). */
   highRunInningA?: number | null;
   highRunInningB?: number | null;
+  /** Sets ganados en la partida (null si es partida única o W.O.). */
+  setsA?: number | null;
+  setsB?: number | null;
   /** Para elegir la PRIMERA vez que hizo su mayor serie: cuándo se jugó y el id (desempate estable). */
   playedAt?: Date | null;
   matchId?: number;
@@ -61,6 +64,9 @@ export interface StandingStats {
   caromsFor: number;
   caromsAgainst: number;
   caromDiff: number;
+  setsWon: number;
+  setsLost: number;
+  setDiff: number;
   innings: number;
   /** Partidas con números (sin W.O. ni retiros). */
   playedWithStats: number;
@@ -131,7 +137,7 @@ export function rankingCriteria(tiebreakers: readonly Tiebreaker[]): Tiebreaker[
 export function emptyStats(): StandingStats {
   return {
     played: 0, won: 0, drawn: 0, lost: 0, points: 0,
-    caromsFor: 0, caromsAgainst: 0, caromDiff: 0, innings: 0,
+    caromsFor: 0, caromsAgainst: 0, caromDiff: 0, setsWon: 0, setsLost: 0, setDiff: 0, innings: 0,
     playedWithStats: 0, average: 0, highRun: 0, highRunInning: null, bestMatchAverage: 0,
   };
 }
@@ -154,7 +160,13 @@ export function computeStats(playerId: number, matches: readonly StandingMatch[]
       s.points += points.draw;
     } else {
       s.lost++;
-      s.points += points.loss;
+      // Quien sí jugó la partida (NORMAL) recibe los puntos de derrota (p. ej. 1 pto en sets);
+      // quien pierde por W.O. o retiro no suma punto por no presentarse.
+      if (m.outcome === 'NORMAL') s.points += points.loss;
+    }
+    if (m.outcome === 'NORMAL' && m.setsA !== undefined && m.setsA !== null && m.setsB !== undefined && m.setsB !== null) {
+      s.setsWon += isA ? m.setsA : m.setsB;
+      s.setsLost += isA ? m.setsB : m.setsA;
     }
     // Mismo criterio que playerMatchRows() ("withStats"): NORMAL, con números y con entradas propias
     const ownInnings = isA ? m.inningsA : m.inningsB;
@@ -178,6 +190,7 @@ export function computeStats(playerId: number, matches: readonly StandingMatch[]
     }
   }
   s.caromDiff = s.caromsFor - s.caromsAgainst;
+  s.setDiff = s.setsWon - s.setsLost;
   s.average = s.innings > 0 ? Math.round((s.caromsFor / s.innings) * 1000) / 1000 : 0;
   s.bestMatchAverage = best ? Math.round((best.n / best.d) * 1000) / 1000 : 0;
   return s;
@@ -211,6 +224,8 @@ function criterionValue(c: Exclude<Tiebreaker, 'HEAD_TO_HEAD'>, s: StandingStats
       return { n: s.points, d: 1 };
     case 'WINS':
       return { n: s.won, d: 1 };
+    case 'SET_DIFFERENCE':
+      return { n: s.setDiff, d: 1 };
     case 'GENERAL_AVERAGE':
       return s.innings > 0 ? { n: s.caromsFor, d: s.innings } : { n: 0, d: 1 };
     case 'HIGH_RUN':

@@ -1,13 +1,15 @@
 import { httpResource } from '@angular/common/http';
-import { ChangeDetectionStrategy, Component, computed, input, linkedSignal, signal } from '@angular/core';
+import { ChangeDetectionStrategy, Component, computed, inject, input, linkedSignal, signal } from '@angular/core';
 import { RouterLink } from '@angular/router';
 import { toFriendlyError } from '../../../core/api/api-error';
 import type { Page, TournamentStatus, TournamentSummary } from '../../../core/api/api.types';
+import { ToastService } from '../../../core/ui/toast.service';
 import { Alert } from '../../../shared/alert/alert';
 import { Icon } from '../../../shared/icon/icon';
+import { Modal } from '../../../shared/modal/modal';
 import { Pagination } from '../../../shared/pagination/pagination';
 import { STATUS_BADGE, STATUS_LABELS, formatDateRange } from '../../tournaments/tournament-labels';
-import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
+import { ADMIN_TOURNAMENTS_URL, TournamentsApi } from '../../tournaments/tournaments-api';
 
 /**
  * Listado de torneos del panel (todos los estados, incluidos borradores).
@@ -15,7 +17,7 @@ import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
  */
 @Component({
   selector: 'app-panel-tournaments',
-  imports: [RouterLink, Alert, Icon, Pagination],
+  imports: [RouterLink, Alert, Icon, Modal, Pagination],
   changeDetection: ChangeDetectionStrategy.OnPush,
   template: `
     <header class="page-head">
@@ -77,6 +79,11 @@ import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
                         </a>
                       }
                     }
+                    @if (mode() === 'manage') {
+                      <button type="button" class="btn btn--ghost btn--sm danger-text" (click)="deleting.set(t)" [attr.aria-label]="'Eliminar torneo ' + t.name">
+                        <app-icon name="trash" [size]="16" /> Eliminar
+                      </button>
+                    }
                   </td>
                 </tr>
               }
@@ -88,10 +95,30 @@ import { ADMIN_TOURNAMENTS_URL } from '../../tournaments/tournaments-api';
     } @else {
       <p class="text-muted" role="status">Cargando torneos…</p>
     }
+
+    <app-modal [open]="!!deleting()" (closed)="deleting.set(null)" title="¿Eliminar torneo por completo?">
+      @if (deleting(); as t) {
+        <p>
+          Se eliminará definitivamente <strong>{{ t.name }}</strong> ({{ statusLabels[t.status].toLowerCase() }}, {{ t.playerCount }} inscritos),
+          junto con todas sus inscripciones, fases, grupos, partidas, sets, fotos e historial.
+          Los jugadores conservarán su ficha personal, pero su historial en este torneo desaparecerá.
+          <strong>Esta acción no se puede deshacer.</strong>
+        </p>
+      }
+      <div modal-actions>
+        <button type="button" class="btn btn--ghost" [disabled]="busy()" (click)="deleting.set(null)">Cancelar</button>
+        <button type="button" class="btn btn--danger" [disabled]="busy()" (click)="confirmDelete()">
+          {{ busy() ? 'Eliminando…' : 'Eliminar definitivamente' }}
+        </button>
+      </div>
+    </app-modal>
   `,
-  styles: `.fmt { font-size: var(--fs-xs); } .actions-cell { white-space: nowrap; }`,
+  styles: `.fmt { font-size: var(--fs-xs); } .actions-cell { white-space: nowrap; } .danger-text { color: var(--color-danger); }`,
 })
 export class PanelTournaments {
+  private readonly api = inject(TournamentsApi);
+  private readonly toast = inject(ToastService);
+
   /** 'manage' = SUPER_ADMIN; 'enroll' = inscripciones; 'matches' = partidas y resultados. Viene de data de la ruta. */
   readonly mode = input<'manage' | 'enroll' | 'matches'>('enroll');
 
@@ -111,6 +138,8 @@ export class PanelTournaments {
   /** En "partidas" arranca mostrando los torneos en curso. */
   protected readonly status = linkedSignal<TournamentStatus | null>(() => (this.mode() === 'matches' ? 'EN_CURSO' : null));
   protected readonly page = signal(1);
+  protected readonly deleting = signal<TournamentSummary | null>(null);
+  protected readonly busy = signal(false);
   protected readonly statusLabels = { ...STATUS_LABELS, PROGRAMADO: 'Programado' };
   protected readonly statusBadge = STATUS_BADGE;
   protected readonly dateRange = formatDateRange;
@@ -121,4 +150,20 @@ export class PanelTournaments {
   }));
   protected readonly result = computed(() => (this.resource.hasValue() ? this.resource.value() : undefined));
   protected readonly error = computed(() => (this.resource.error() ? toFriendlyError(this.resource.error()) : null));
+
+  protected async confirmDelete() {
+    const t = this.deleting();
+    if (!t) return;
+    this.busy.set(true);
+    try {
+      await this.api.remove(t.id);
+      this.toast.success(`Torneo "${t.name}" eliminado por completo.`);
+      this.deleting.set(null);
+      this.resource.reload();
+    } catch (err) {
+      this.toast.error(toFriendlyError(err).message);
+    } finally {
+      this.busy.set(false);
+    }
+  }
 }

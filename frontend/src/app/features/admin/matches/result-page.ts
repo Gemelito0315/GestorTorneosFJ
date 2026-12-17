@@ -13,7 +13,8 @@ import { Modal } from '../../../shared/modal/modal';
 import { PlayerAvatar } from '../../../shared/player-avatar/player-avatar';
 import { ADMIN_MATCHES_URL, MatchesApi } from '../../matches/matches-api';
 import { LOG_ACTION_LABELS, OUTCOME_LABELS, formatAverage, formatDateTime } from '../../matches/match-format';
-import { type ResultField, type ResultInput, type Side, evaluateResult, expectedYellowInnings, otherSide } from '../../matches/result-rules';
+import { type ResultField, type ResultInput, type SetMatchInput, type Side, evaluateResult, expectedYellowInnings, otherSide } from '../../matches/result-rules';
+import { SetsResultPanel } from './sets-result-panel';
 import { SheetPhotoField } from './sheet-photo-field';
 
 type NumberField =
@@ -31,7 +32,7 @@ const OPTIONAL_FIELDS: readonly ResultField[] = ['tiebreakA', 'tiebreakB', 'high
  */
 @Component({
   selector: 'app-result-page',
-  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PlayerAvatar, SheetPhotoField],
+  imports: [NgTemplateOutlet, ReactiveFormsModule, RouterLink, Alert, Icon, Modal, PlayerAvatar, SheetPhotoField, SetsResultPanel],
   changeDetection: ChangeDetectionStrategy.OnPush,
   templateUrl: './result-page.html',
   styleUrl: './result-page.scss',
@@ -92,6 +93,8 @@ export class ResultPage {
   protected readonly isAutomatic = computed(() => !!this.match()?.result.isAutomatic && this.match()?.status === 'FINALIZADA');
   protected readonly canEdit = computed(() => !!this.d()?.allowedActions.enterResults && this.ready() && !this.isAutomatic());
   protected readonly isCorrection = computed(() => this.match()?.status === 'FINALIZADA');
+  protected readonly isSetsMatch = computed(() => (this.d()?.rules.bestOfSets ?? 1) > 1);
+  protected readonly hasSavedSets = computed(() => (this.match()?.result.sets?.length ?? 0) > 0);
 
   /** Reglas efectivas (con la distancia de cada jugador si hay hándicap). */
   protected readonly ctx = computed(() => {
@@ -145,8 +148,16 @@ export class ResultPage {
     if (!e.valid) return e.needsTiebreak ? 'Terminaron igualados: carga los tiros de desempate.' : null;
     if (!e.winnerSide) return 'Empate';
     const name = (e.winnerSide === 'A' ? m.a : m.b).label;
-    const why = { DISTANCIA: 'llegó a su distancia', LIMITE_ENTRADAS: 'mayor puntaje al límite de entradas', DESEMPATE: 'por desempate', EMPATE: '' }[e.decidedBy!];
-    return `Gana ${name}${why ? ` (${why})` : ''}`;
+    const why: Record<NonNullable<typeof e.decidedBy>, string> = {
+      DISTANCIA: 'llegó a su distancia',
+      LIMITE_ENTRADAS: 'mayor puntaje al límite de entradas',
+      DESEMPATE: 'por desempate',
+      EMPATE: '',
+      SETS: 'por sets',
+      EXTRA_SET: 'en set extra',
+    };
+    const reason = why[e.decidedBy!];
+    return `Gana ${name}${reason ? ` (${reason})` : ''}`;
   });
 
   constructor() {
@@ -249,6 +260,28 @@ export class ResultPage {
       await this.savePhoto(id);
       this.toast.success(this.isCorrection() ? 'Resultado corregido.' : 'Resultado guardado.');
       await this.router.navigateByUrl(this.backUrl());
+    } catch (err) {
+      const friendly = toFriendlyError(err);
+      this.toast.error(friendly.message);
+      if (apiErrorCode(err) === 'STALE_MATCH') this.resource.reload();
+    } finally {
+      this.busy.set(false);
+    }
+  }
+
+  protected async saveSets(payload: SetMatchInput) {
+    this.busy.set(true);
+    try {
+      const id = this.match()!.id;
+      await this.api.saveSetsResult(id, { ...payload, expectedUpdatedAt: this.match()!.updatedAt });
+      await this.savePhoto(id);
+      if (payload.allowPartial) {
+        this.toast.success('Progreso de sets guardado (en juego).');
+        this.resource.reload();
+      } else {
+        this.toast.success(this.isCorrection() ? 'Resultado corregido.' : 'Resultado guardado.');
+        await this.router.navigateByUrl(this.backUrl());
+      }
     } catch (err) {
       const friendly = toFriendlyError(err);
       this.toast.error(friendly.message);

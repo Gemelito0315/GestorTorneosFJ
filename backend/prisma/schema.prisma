@@ -172,6 +172,7 @@ model Player {
   matchesAsA  Match[]            @relation("MatchPlayerA")
   matchesAsB  Match[]            @relation("MatchPlayerB")
   matchesWon  Match[]            @relation("MatchWinner")
+  setsWon     MatchSet[]         @relation("MatchSetWinner")
 
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
@@ -413,6 +414,11 @@ model Match {
   tiebreakA Int?
   tiebreakB Int?
 
+  /// Partidas por sets: marcador en sets (null en partida única o W.O.) y cómo se resolvió un empate.
+  setsA             Int?
+  setsB             Int?
+  setTiebreakAction String?
+
   winnerId Int? // null = sin ganador aún, o empate (si el formato lo permite)
 
   outcome     MatchOutcome?
@@ -434,6 +440,7 @@ model Match {
   dependentSlots MatchSlot[] @relation("SlotSourceMatch")
 
   logs MatchResultLog[]
+  sets MatchSet[]
 
   phase   Phase   @relation(fields: [phaseId], references: [id], onDelete: Cascade)
   group   Group?  @relation(fields: [groupId], references: [id], onDelete: Cascade)
@@ -450,6 +457,35 @@ model Match {
   @@index([playerBId])
   @@index([status])
   @@map("matches")
+}
+
+/// Set individual dentro de una partida jugada por sets (ej. mejor de 3, mejor de 5)
+model MatchSet {
+  id             Int       @id @default(autoincrement())
+  matchId        Int
+  setNumber      Int
+  breakSide      MatchSide
+  caromsA        Int
+  caromsB        Int
+  inningsA       Int
+  inningsB       Int
+  highRunA       Int
+  highRunB       Int
+  highRunInningA Int?
+  highRunInningB Int?
+  tiebreakA      Int?
+  tiebreakB      Int?
+  winnerId       Int?
+
+  match  Match   @relation(fields: [matchId], references: [id], onDelete: Cascade)
+  winner Player? @relation("MatchSetWinner", fields: [winnerId], references: [id], onDelete: Restrict)
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([matchId, setNumber])
+  @@index([matchId])
+  @@map("match_sets")
 }
 
 /// De dónde sale el jugador de cada lado de una partida. Permite crear partidas

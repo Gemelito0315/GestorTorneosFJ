@@ -92,7 +92,7 @@ export class TournamentsController {
   @Roles(Role.SUPER_ADMIN)
   @Delete(':id')
   @HttpCode(HttpStatus.NO_CONTENT)
-  @ApiOperation({ summary: 'Eliminar torneo (solo BORRADOR o PROGRAMADO)' })
+  @ApiOperation({ summary: 'Eliminar torneo y todos sus datos (inscripciones, fases, partidas y archivos)' })
   remove(@IdParam() id: number) {
     return this.tournaments.remove(id);
   }

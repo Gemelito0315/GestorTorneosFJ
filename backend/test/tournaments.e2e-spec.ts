@@ -158,7 +158,9 @@ describe('Torneos (e2e)', () => {
 
     const regen = await auth(http().post(`/api/tournaments/${tournamentId}/fixture`)).expect(409);
     expect(regen.body.code).toBe('INVALID_STATE');
-    await auth(http().delete(`/api/tournaments/${tournamentId}`)).expect(409);
+    // Un ADMIN no puede eliminar torneos
+    const detail = await auth(http().get(`/api/admin/tournaments/${tournamentId}`)).expect(200);
+    expect(detail.body.allowedActions.delete).toBe(true);
   });
 
   it('permisos: un ADMIN inscribe pero no crea torneos, ni genera fixture, ni cambia estados', async () => {
@@ -185,5 +187,11 @@ describe('Torneos (e2e)', () => {
     await http().post('/api/tournaments').send({}).expect(401);
     const list = await http().get('/api/tournaments').query({ status: 'EN_CURSO' }).expect(200);
     expect(list.body.items.map((t: { id: number }) => t.id)).toContain(tournamentId);
+  });
+
+  it('SUPER_ADMIN puede eliminar por completo un torneo EN_CURSO (con inscripciones, fases y partidas)', async () => {
+    await auth(http().delete(`/api/tournaments/${tournamentId}`)).expect(204);
+    await http().get(`/api/tournaments/${tournamentId}`).expect(404);
+    await auth(http().get(`/api/admin/tournaments/${tournamentId}`)).expect(404);
   });
 });

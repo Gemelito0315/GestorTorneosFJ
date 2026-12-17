@@ -41,3 +41,6 @@ backend/src/generated/
 
 # --- Archivos subidos (fotos de jugadores) ---
 uploads/
+
+# --- Cloudflare ---
+.cloudflare/

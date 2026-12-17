@@ -67,6 +67,9 @@ export interface StateMatch {
   /** Entrada de la mayor serie de cada jugador (para ENT. SERIE en las tablas). */
   highRunInningA?: number | null;
   highRunInningB?: number | null;
+  /** Sets ganados (null en partida única o W.O.). */
+  setsA?: number | null;
+  setsB?: number | null;
   slots: StateSlot[];
 }
 
@@ -388,6 +391,7 @@ export function computeTournamentState(input: StateInput): TournamentState {
               playerAId: m.playerAId, playerBId: m.playerBId, outcome: m.outcome ?? 'NORMAL', winnerId: m.winnerId,
               caromsA: m.caromsA, caromsB: m.caromsB, inningsA: m.inningsA, inningsB: m.inningsB, highRunA: m.highRunA, highRunB: m.highRunB,
               highRunInningA: m.highRunInningA ?? null, highRunInningB: m.highRunInningB ?? null,
+              setsA: m.setsA ?? null, setsB: m.setsB ?? null,
               playedAt: m.playedAt ?? null, matchId: m.id,
             },
       );

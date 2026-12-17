@@ -20,6 +20,7 @@ import type {
   PhaseType,
   Rules,
   RulesOverride,
+  SetTiebreakMode,
   Tiebreaker,
   TournamentConfig,
 } from '../../../../core/api/api.types';
@@ -29,6 +30,9 @@ import {
   ALL_TIEBREAKERS,
   PAIRING_LABELS,
   PHASE_TYPE_LABELS,
+  SET_FORMAT_OPTIONS,
+  SET_TIEBREAK_LABELS,
+  SET_TIEBREAK_MODES,
   TIEBREAKER_LABELS,
 } from '../../../tournaments/tournament-labels';
 import { TournamentsApi } from '../../../tournaments/tournaments-api';
@@ -68,6 +72,9 @@ export class FormatEditor {
   protected readonly pairingLabels = PAIRING_LABELS;
   protected readonly tiebreakerLabels = TIEBREAKER_LABELS;
   protected readonly allTiebreakers = ALL_TIEBREAKERS;
+  protected readonly setFormatOptions = SET_FORMAT_OPTIONS;
+  protected readonly setTiebreakLabels = SET_TIEBREAK_LABELS;
+  protected readonly setTiebreakModes = SET_TIEBREAK_MODES;
   protected readonly num = ops.readNumber;
 
   private timer: ReturnType<typeof setTimeout> | undefined;
@@ -110,6 +117,30 @@ export class FormatEditor {
   }
   protected setPoints(key: keyof Rules['points'], value: number | null) {
     this.config.update((c) => ops.updateRules(c, { points: { ...c.rules.points, [key]: value ?? 0 } }));
+  }
+  protected applySetsPoints() {
+    this.config.update((c) => ops.updateRules(c, { points: { win: 3, draw: 2, loss: 1 } }));
+  }
+  protected setBestOfSets(event: Event) {
+    const bestOfSets = Number((event.target as HTMLSelectElement).value) || 1;
+    this.config.update((c) =>
+      ops.updateRules(c, {
+        bestOfSets,
+        setTiebreakMode: bestOfSets > 1 ? (c.rules.setTiebreakMode ?? 'CHOICE') : undefined,
+      }),
+    );
+  }
+  protected setSetTiebreakMode(event: Event) {
+    const mode = (event.target as HTMLSelectElement).value as SetTiebreakMode;
+    this.config.update((c) => ops.updateRules(c, { setTiebreakMode: mode }));
+  }
+  protected phaseBestOfSets(index: number, event: Event) {
+    const raw = (event.target as HTMLSelectElement).value;
+    this.setOverride(index, 'bestOfSets', raw === '' ? undefined : Number(raw));
+  }
+  protected phaseSetTiebreakMode(index: number, event: Event) {
+    const raw = (event.target as HTMLSelectElement).value;
+    this.setOverride(index, 'setTiebreakMode', raw === '' ? undefined : (raw as SetTiebreakMode));
   }
   protected moveTiebreaker(index: number, dir: -1 | 1) {
     this.config.update((c) => ops.moveTiebreaker(c, index, dir));
