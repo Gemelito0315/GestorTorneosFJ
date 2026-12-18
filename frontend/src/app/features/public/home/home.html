@@ -1,57 +1,117 @@
 <div class="container stack home">
   <section class="hero card">
-    <span class="balls" aria-hidden="true"><i></i><i></i><i></i></span>
+    <div class="hero__top">
+      <span class="balls" aria-hidden="true"><i></i><i></i><i></i></span>
+      @if (activeCount() > 0) {
+        <span class="badge badge--success">
+          <span class="live-dot" aria-hidden="true"></span>
+          {{ activeCount() === 1 ? '1 torneo en curso' : activeCount() + ' torneos en curso' }}
+        </span>
+      }
+    </div>
     <h1>Torneos de billar a tres bandas</h1>
     <p class="hero__lead">
-      Sigue los torneos, consulta resultados partida a partida y descubre las estadísticas de
-      cada jugador, desde tu celular.
+      Sigue los torneos en tiempo real, revisa mesas, grupos y cuadros eliminatorios. El historial
+      individual y estadísticas de cada deportista se consultan en el panel de jugadores.
     </p>
     <div class="row">
       <a class="btn btn--primary" routerLink="/torneos"><app-icon name="trophy" [size]="18" /> Ver torneos</a>
-      <a class="btn btn--secondary" routerLink="/jugadores"><app-icon name="users" [size]="18" /> Buscar jugadores</a>
+      <a class="btn btn--secondary" routerLink="/jugadores"><app-icon name="users" [size]="18" /> Panel de jugadores</a>
     </div>
   </section>
 
-  <section aria-labelledby="stats-title">
-    <div class="section-head">
-      <h2 id="stats-title">En números</h2>
-      <span class="badge badge--warning">Datos de ejemplo</span>
-    </div>
-    <dl class="stats">
-      @for (stat of stats; track stat.label) {
-        <div class="stat">
-          <dt class="stat__label">{{ stat.label }}</dt>
-          <dd class="stat__value">{{ stat.value }}</dd>
+  @if (error(); as err) {
+    <app-alert kind="error">
+      <div class="error-row">
+        <span>{{ err.message }}</span>
+        <button type="button" class="btn btn--secondary btn--sm" (click)="retry()">
+          <app-icon name="refresh" [size]="15" /> Reintentar
+        </button>
+      </div>
+    </app-alert>
+  } @else {
+    <section aria-labelledby="stats-title">
+      <div class="section-head">
+        <h2 id="stats-title">Panorama actual</h2>
+        <span class="text-muted section-hint">Datos en vivo de la plataforma</span>
+      </div>
+      <dl class="stats">
+        @for (stat of stats(); track stat.label) {
+          <a
+            class="stat stat--link"
+            [class.stat--accent]="stat.accent"
+            routerLink="/torneos"
+            [queryParams]="stat.estado ? { estado: stat.estado } : null"
+          >
+            <dt class="stat__label">{{ stat.label }}</dt>
+            <dd class="stat__value numeric">{{ stat.value !== null ? stat.value : '—' }}</dd>
+          </a>
+        }
+      </dl>
+    </section>
+
+    <section aria-labelledby="tournaments-title">
+      <div class="section-head section-head--between">
+        <div>
+          <h2 id="tournaments-title">Torneos en la plataforma</h2>
+          <p class="text-muted section-sub">Activos, próximos a iniciar y recién finalizados.</p>
         </div>
-      }
-    </dl>
-  </section>
+        <a class="btn btn--ghost btn--sm" routerLink="/torneos">
+          Ver todos <app-icon name="chevron-right" [size]="16" />
+        </a>
+      </div>
 
-  <section aria-labelledby="tournaments-title">
-    <div class="section-head">
-      <h2 id="tournaments-title">Próximos torneos</h2>
-      <span class="badge badge--warning">Datos de ejemplo</span>
-    </div>
-    <ul class="tournaments solid">
-      @for (t of tournaments; track t.name) {
-        <li>
-          <div>
-            <strong>{{ t.name }}</strong>
-            <span class="text-muted">{{ t.city }} · {{ t.dates }}</span>
-          </div>
-          <span class="badge" [class]="'badge badge--' + t.kind">{{ t.status }}</span>
-        </li>
+      @if (!ready() && isLoading()) {
+        <div class="empty card" role="status">
+          <p class="text-muted">Cargando torneos publicados…</p>
+        </div>
+      } @else if (featuredTournaments().length === 0) {
+        <div class="empty card">
+          <app-icon name="trophy" [size]="30" />
+          <strong>No hay torneos publicados en este momento</strong>
+          <p class="text-muted">
+            Cuando se publique un torneo nuevo aparecerá automáticamente aquí con sus horarios y llaves.
+          </p>
+          <a class="btn btn--secondary btn--sm" routerLink="/torneos">Ir al listado de torneos</a>
+        </div>
+      } @else {
+        <ul class="tlist" [class.is-loading]="isLoading()">
+          @for (t of featuredTournaments(); track t.id) {
+            <li>
+              <a class="tcard card" [routerLink]="['/torneos', t.id]">
+                @if (t.coverPhotoUrl) {
+                  <div class="tcard__cover">
+                    <img [src]="t.coverPhotoUrl" [alt]="t.name" loading="lazy" />
+                  </div>
+                }
+                <span class="tcard__top">
+                  <span class="badge" [class]="'badge ' + statusBadge[t.status]">{{ statusLabels[t.status] }}</span>
+                  <span class="tcard__date numeric">
+                    <app-icon name="calendar" [size]="14" /> {{ dateRange(t.startDate, t.endDate) }}
+                  </span>
+                </span>
+                <strong class="tcard__name">{{ t.name }}</strong>
+                <span class="tcard__meta text-muted">
+                  @if (t.venue) { <app-icon name="map-pin" [size]="14" /> {{ t.venue }} · }
+                  {{ t.playerCount }} {{ t.playerCount === 1 ? 'jugador' : 'jugadores' }}
+                </span>
+                <span class="tcard__format">{{ t.formatSummary }}</span>
+              </a>
+            </li>
+          }
+        </ul>
       }
-    </ul>
-  </section>
+    </section>
+  }
 
-  <section class="grid features" aria-label="Características">
-    @for (f of features; track f.title) {
-      <article class="card feature">
-        <span class="feature__icon"><app-icon [name]="f.icon" /></span>
-        <h3>{{ f.title }}</h3>
-        <p class="text-muted">{{ f.text }}</p>
-      </article>
+  <section class="grid shortcuts" aria-label="Accesos rápidos">
+    @for (s of shortcuts; track s.route) {
+      <a class="card shortcut" [routerLink]="s.route">
+        <span class="shortcut__icon"><app-icon [name]="s.icon" /></span>
+        <h3>{{ s.title }}</h3>
+        <p class="text-muted">{{ s.text }}</p>
+        <span class="shortcut__cta">Abrir <app-icon name="chevron-right" [size]="15" /></span>
+      </a>
     }
   </section>
 </div>
